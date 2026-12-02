@@ -50,6 +50,11 @@ export function renderInspectorHtml(nonce: string, cspSource: string): string {
   details { margin: 4px 0; }
   summary { cursor: pointer; }
   .empty { padding: 16px 14px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+  .action { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); padding: 3px 10px; border-radius: 3px; }
+  .action:hover { background: var(--vscode-button-secondaryHoverBackground); }
+  th { text-align: left; font-weight: 600; padding: 1px 8px 1px 0; }
+  .diff td:first-child { white-space: normal; }
 </style>
 </head>
 <body>
@@ -202,6 +207,34 @@ export function renderInspectorHtml(nonce: string, cspSource: string): string {
     return null;
   }
 
+  function comparisonBlock() {
+    var wrap = el('div'), c = scenario.comparison;
+    wrap.appendChild(el('h2', '', 'Compared with the last passing run'));
+    if (!c) { wrap.appendChild(el('p', 'muted', 'No earlier recording of this scenario passing was found.')); return wrap; }
+    wrap.appendChild(el('p', 'muted', 'Passed ' + new Date(c.baselineAt).toLocaleString() + '. A difference is not proof of the cause.'));
+    if (!c.exchanges.length) wrap.appendChild(el('p', 'muted', 'Requests and responses match.'));
+    c.exchanges.forEach(function (x) {
+      var line = el('div', 'request-line'); line.appendChild(openLink(x.file, x.line)); line.appendChild(document.createTextNode('  ' + x.request));
+      wrap.appendChild(line);
+      if (x.only) wrap.appendChild(el('p', '', x.only === 'after' ? 'This request was not made in the passing run.' : 'The passing run made this request; this run did not.'));
+      if (x.differences.length) {
+        var t = el('table', 'diff'), head = el('tr');
+        ['Field', 'Passing run', 'This run'].forEach(function (h) { head.appendChild(el('th', '', h)); });
+        t.appendChild(head);
+        x.differences.forEach(function (d) {
+          var tr = el('tr', d.volatile ? 'muted' : '');
+          tr.appendChild(el('td', '', d.path + (d.volatile ? ' (usually changes)' : '')));
+          tr.appendChild(el('td', '', d.before === undefined ? '\u2013' : d.before));
+          tr.appendChild(el('td', '', d.after === undefined ? '\u2013' : d.after));
+          t.appendChild(tr);
+        });
+        wrap.appendChild(t);
+      }
+      x.notComparable.forEach(function (n) { wrap.appendChild(el('p', 'muted', 'Not compared: ' + n + '.')); });
+    });
+    return wrap;
+  }
+
   function renderDetail() {
     var pane = $('detail'); clear(pane); pane.scrollTop = 0;
     if (scenario.failureMessage) pane.appendChild(el('pre', 'error', scenario.failureMessage));
@@ -212,6 +245,15 @@ export function renderInspectorHtml(nonce: string, cspSource: string): string {
     where.appendChild(openLink(selected.file, selected.line));
     where.appendChild(document.createTextNode('  ' + [selected.status, ms(selected.durationMs)].filter(Boolean).join(' \\u00b7 ')));
     pane.appendChild(where);
+    if (selected.status === 'failed' && selected.kind === 'step') {
+      var actions = el('div', 'actions');
+      [['workbench', 'Run to this step in Workbench'], ['debug', 'Debug to this step']].forEach(function (a) {
+        var b = el('button', 'action', a[1]); b.type = 'button'; b.title = 'Runs the requests again against your environment';
+        b.onclick = function () { vscode.postMessage({ type: 'replay', mode: a[0], scenario: scenario.id, key: selected.key }); };
+        actions.appendChild(b);
+      });
+      pane.appendChild(actions);
+    }
     (selected.callChain || []).forEach(function (frame) {
       var line = el('div', 'muted'); line.appendChild(document.createTextNode('called from '));
       line.appendChild(openLink(frame.file, frame.line));
@@ -242,6 +284,7 @@ export function renderInspectorHtml(nonce: string, cspSource: string): string {
         pane.appendChild(d);
       });
     }
+    if (selected.status === 'failed') pane.appendChild(comparisonBlock());
     pane.appendChild(el('p', 'muted', 'Secret-looking values are masked in recordings.'));
   }
 

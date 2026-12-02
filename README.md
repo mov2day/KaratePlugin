@@ -143,6 +143,10 @@ If you maintain `common/auth.feature`, declare the supported OpenAPI security-sc
 
 All existing command IDs remain available. Several generation settings are deprecated in favor of `.karate-generator.json`; they still work.
 
+## Record runs and inspect failures
+
+On Karate 2.1+ and Java 21+, runs are recorded locally. **Karate: Inspect Last Run** opens on the failing step with the exact request, response and variables, even inside `callSingle`, and shows what changed since the last passing run. Compare two runs, create a mock from one, or bring recordings back from CI. See the [recording guide](docs/recorder.md).
+
 ## What you can do
 
 | Workflow | Capabilities |

@@ -325,6 +325,8 @@ export class KarateMcpHostService implements vscode.Disposable {
                 return this.toolService.listFlaky(args);
             case 'run_feature':
                 return this.toolService.runFeature(args);
+            case 'get_run_evidence':
+                return this.toolService.getRunEvidence();
             default:
                 return {
                     ok: false,
@@ -459,6 +461,16 @@ export class KarateMcpHostService implements vscode.Disposable {
                         }
                     },
                     required: ['scenarios']
+                }
+            },
+            {
+                name: 'get_run_evidence',
+                description: 'Failures of the newest recorded Karate run: failing step location, error, last request and response, and variables. Secret-looking values are masked.',
+                inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+                outputSchema: {
+                    type: 'object',
+                    properties: { summary: { type: 'object' }, failures: { type: 'array' } },
+                    required: ['summary', 'failures']
                 }
             },
             {

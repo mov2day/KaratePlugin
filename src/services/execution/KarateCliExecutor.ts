@@ -147,13 +147,13 @@ export class KarateCliExecutor {
             return;
         }
 
-        const major = await this.getJavaMajorVersion();
+        const major = await this.javaMajorVersion();
         if (major !== undefined && major < 21) {
             throw new Error(`Karate ${version} requires Java 21+. Current Java major version: ${major}`);
         }
     }
 
-    private static async getJavaMajorVersion(): Promise<number | undefined> {
+    static async javaMajorVersion(): Promise<number | undefined> {
         return new Promise((resolve) => {
             let output = '';
             const process = spawn('java', ['-version'], { shell: false, windowsHide: true });

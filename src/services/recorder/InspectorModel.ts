@@ -1,4 +1,5 @@
 import { RecordedExchange, RecordedRuntime, RecordedStep, RunBundle, failedSteps, passRateLabel } from './RunBundle';
+import { ScenarioComparison, compareScenario, findLastGreen } from './RunDiff';
 
 /** The view model of the Run Inspector: a bundle flattened into one ordered timeline per scenario. No vscode dependency. */
 
@@ -35,6 +36,8 @@ export interface InspectorScenario {
     /** Set when the scenario failed but no step was recorded as failing. */
     failureMessage?: string;
     truncated?: boolean;
+    /** For a failed scenario: what differs from the last earlier run in which it passed. */
+    comparison?: ScenarioComparison & { baselineAt: number };
 }
 
 export interface InspectorModel {
@@ -189,4 +192,34 @@ export function inspectorFiles(model: InspectorModel): Set<string> {
         }
     }
     return files;
+}
+
+/** Adds "compared with the last passing run" to every failed scenario that has one. `older` is newest first. */
+export function addLastGreenComparisons(model: InspectorModel, bundle: RunBundle, older: RunBundle[]): void {
+    for (const scenario of model.scenarios) {
+        if (scenario.status !== 'failed') { continue; }
+        const green = findLastGreen(bundle, scenario.id, older);
+        const runtime = bundle.runtimes.find(r => r.id === scenario.id);
+        if (green && runtime) {
+            scenario.comparison = { ...compareScenario(green.bundle, green.runtime, bundle, runtime), baselineAt: green.bundle.startedAt };
+        }
+    }
+}
+
+export interface ReplayTarget {
+    /** The top-level feature to run, and the line of the step (or call) inside it. */
+    feature: string;
+    featureLine?: number;
+    /** The step itself, which may be inside a called feature. */
+    file: string;
+    line?: number;
+}
+
+export function replayTarget(model: InspectorModel, scenarioId: string, key: string): ReplayTarget | undefined {
+    const row = model.scenarios.find(s => s.id === scenarioId)?.rows.find(r => r.key === key && r.kind === 'step');
+    if (!row || !row.file) { return undefined; }
+    const chain = row.callChain;
+    if (row.depth === 0) { return { feature: row.file, featureLine: row.line, file: row.file, line: row.line }; }
+    const top = chain?.[chain.length - 1];
+    return top ? { feature: top.file, featureLine: top.line, file: row.file, line: row.line } : undefined;
 }

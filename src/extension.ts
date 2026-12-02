@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { RunInspectorPanel } from './webview/RunInspectorPanel';
+import { RecorderCommands } from './webview/RecorderCommands';
 import * as path from 'path';
 import * as fs from 'fs';
 import { generateFromOpenAPI } from './commands/generateFromOpenAPI';
@@ -274,11 +274,8 @@ async function activateExtension(context: vscode.ExtensionContext) {
         .get<boolean>('autoOpenReport', true);
 
     const reviewPrompt = new ReviewPrompt(context);
-    const runInspector = new RunInspectorPanel();
-    context.subscriptions.push(
-        runInspector,
-        vscode.commands.registerCommand('karate-dsl.openRunInspector', (bundle?: unknown) => runInspector.show(typeof bundle === 'string' ? bundle : undefined))
-    );
+    const recorder = new RecorderCommands(context);
+    context.subscriptions.push(recorder);
     const showExecutionNotification = (result: TestExecutionResult, label: string): void => {
         if (result.status === 'success') {
             void reviewPrompt.success();
@@ -286,7 +283,8 @@ async function activateExtension(context: vscode.ExtensionContext) {
         } else if (result.status === 'failed') {
             const inspect = 'Inspect run';
             void vscode.window.showErrorMessage(`${label}: ${result.summary.failed} failed, ${result.summary.passed} passed`, ...(result.recording ? [inspect] : []))
-                .then(choice => { if (choice === inspect) { void runInspector.show(result.recording); } });
+                .then(choice => { if (choice === inspect) { void recorder.inspector.show(result.recording); } });
+            void recorder.offerAfterRun(result);
         } else {
             vscode.window.showErrorMessage(`${label}: ${result.error || 'execution failed'}`);
         }

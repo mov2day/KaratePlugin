@@ -1,0 +1,57 @@
+# Run recording and the Run Inspector
+
+Every recorded run keeps what happened: each step, each request and response, and your variables at the step that
+failed, including inside called features and `callSingle`.
+
+## Requirements
+
+- Karate **2.1 or newer** and **Java 21 or newer**.
+- The extension's default jar is still Karate 1.5.0.RC3, which cannot be recorded. After a failed run the extension
+  offers to switch the folder to Karate 2.1.4, or run **Karate: Set Up Run Recording (Karate 2.1)**. It changes
+  `karateDsl.execution.karateVersion` for that folder only; clear it to go back. Some Karate 1.x features need changes.
+- Works with the standalone CLI and Gradle runs. Maven is wired through `maven.test.additionalClasspath` but has not yet
+  been verified against a real Maven build.
+- Gradle and Maven recording uses Karate's `karate-boot.js`. If your project has its own, add
+  `boot.ext('flightrecorder');` to it; otherwise the run is not recorded (the log says why). A POM that sets
+  `additionalClasspathElements` itself also prevents recording.
+
+## Using it
+
+- **Karate: Inspect Last Run**, **Inspect run** on the failure notification, or the link on a Test Explorer failure.
+- The Inspector opens on the innermost failing step: error, `file:line`, call chain, request, response, variables.
+- **Compared with the last passing run** lists what differs from the newest earlier recording in which the scenario
+  passed. Fields that usually change (ids, dates, tokens) are marked. Masked, truncated or binary values are reported as
+  not compared. A difference is not proof of the cause.
+- **Run to this step in Workbench** and **Debug to this step** run the scenario again. The requests are sent again;
+  recorded values are not injected. Workbench does not support Scenario Outlines.
+
+## More commands
+
+| Command | What it does |
+|---|---|
+| Karate: Browse Recorded Runs | Pick an earlier recording |
+| Karate: Open Run Recording File | Open a `run-bundle.json` from anywhere |
+| Karate: Compare Two Recorded Runs | Markdown report: newly failing, still failing, fixed, changed (needs review), no change observed, inconclusive. It covers only the recorded scenarios |
+| Karate: Create Mock from Recorded Run | A Karate mock feature that replays the recorded responses. Review it before use |
+| Karate: Export Recorder for CI | Copies the recorder into `.karate-recorder/` with CI steps |
+| Karate: Open Recording from GitHub Actions | Finds recordings in the artifacts of failed runs (uses the CI repair GitHub settings and token) |
+
+Agents connected to the extension's MCP server can call `get_run_evidence` to read the failures of the newest recording.
+
+## Settings
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `karateDsl.execution.recordRuns` | `true` | Record Karate 2.1+ runs |
+| `karateDsl.execution.keepRecordings` | `20` | Recordings kept per project |
+
+## What is stored
+
+Recordings are `target/karate-plugin-runs/<run>/run-bundle.json`. See [Privacy](PRIVACY.md#run-recordings).
+
+Masked before writing: authorization, cookie, token, password, API key and similar headers, query parameters, JSON
+fields and variables; Bearer and JWT values; and any repeat of those values elsewhere in the recording, including error
+messages. Masking works by name and pattern: **a secret under an innocent name, or in non-JSON text, can be recorded.**
+
+Limits: bodies are cut at 64 KB, error text at 8 KB, binary bodies are not stored. Paths in a recording are those of
+the machine that ran it.

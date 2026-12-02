@@ -68,6 +68,8 @@ const required = [
   'resources/workbench/host/KarateDebugHost.class',
   'resources/workbench/host/KarateRecorderListener.class',
   'resources/workbench/host/KarateRecorder.class',
+  'resources/workbench/boot/karate-boot.js',
+  'resources/workbench/boot/io/karatelabs/ext/flightrecorder/FlightrecorderExt.class',
   'skills/manifest.json',
   'skills/karate-v2-core.md',
   'syntaxes/karate.tmLanguage.json',

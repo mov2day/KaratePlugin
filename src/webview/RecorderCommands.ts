@@ -1,0 +1,273 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import * as vscode from 'vscode';
+import { TestExecutionResult } from '../types';
+import { logger } from '../utils/logger';
+import { CiFailureExtractor } from '../services/ci/CiFailureExtractor';
+import { GitHubActionsClient } from '../services/ci/GitHubActionsClient';
+import { KarateCliExecutor } from '../services/execution/KarateCliExecutor';
+import { readExecutionSettings } from '../services/execution/ExecutionSettings';
+import { mockFromRun } from '../services/recorder/MockFromRun';
+import { parseRunBundle, passRateLabel, readRunBundle } from '../services/recorder/RunBundle';
+import { compareRuns, comparisonMarkdown } from '../services/recorder/RunDiff';
+import { RECORDING_KARATE_VERSION, shouldOfferKarate2 } from '../services/recorder/RecordingOffer';
+import { RUN_BUNDLE_FILE, karateSupportsRecorder, recorderBootDirectory, recorderHostDirectory } from '../services/recorder/RunRecorder';
+import { RunInspectorPanel } from './RunInspectorPanel';
+
+const DISMISSED_KEY = 'karateDsl.recording.offerDismissed';
+const GITHUB_TOKEN_KEY = 'karateDsl.github.token';
+
+/** The flight recorder's commands: set up, inspect, compare, mock, and recordings from CI. */
+export class RecorderCommands implements vscode.Disposable {
+    readonly inspector = new RunInspectorPanel();
+    private offered = false;
+    private readonly subscriptions: vscode.Disposable[] = [this.inspector];
+
+    constructor(private readonly context: vscode.ExtensionContext) {
+        const command = (id: string, run: (arg?: unknown) => Promise<unknown>): vscode.Disposable =>
+            vscode.commands.registerCommand(id, async (arg?: unknown) => {
+                try { await run(arg); } catch (error) {
+                    logger.error(`${id} failed`, error as Error);
+                    vscode.window.showErrorMessage((error as Error).message);
+                }
+            });
+        this.subscriptions.push(
+            command('karate-dsl.openRunInspector', arg => this.inspector.show(typeof arg === 'string' ? arg : undefined)),
+            command('karate-dsl.enableRunRecording', () => this.enableRecording()),
+            // Internal: lets Test Explorer runs make the same offer.
+            command('karate-dsl.offerRecording', async result => this.offerAfterRun(result as TestExecutionResult)),
+            command('karate-dsl.browseRecordedRuns', async () => {
+                const picked = await this.pickRun('Select a recorded run to inspect');
+                if (picked) { await this.inspector.show(picked); }
+            }),
+            command('karate-dsl.openRecordingFile', async () => {
+                const picked = await vscode.window.showOpenDialog({ title: 'Open a run recording', filters: { 'Run recording': ['json'] }, canSelectMany: false });
+                if (picked?.[0]) { await this.inspector.show(picked[0].fsPath); }
+            }),
+            command('karate-dsl.createMockFromRun', () => this.createMock()),
+            command('karate-dsl.compareRecordedRuns', () => this.compare()),
+            command('karate-dsl.openCiRecording', () => this.openCiRecording()),
+            command('karate-dsl.exportRecorderForCi', () => this.exportForCi())
+        );
+    }
+
+    /** After a failed run that could not be recorded, offers Karate 2.1 once per window. */
+    async offerAfterRun(result: TestExecutionResult): Promise<void> {
+        if (!shouldOfferKarate2({
+            status: result.status, needsKarate2: !!result.recordingNeedsKarate2,
+            dismissed: this.context.globalState.get<boolean>(DISMISSED_KEY, false), offeredThisSession: this.offered
+        })) { return; }
+        this.offered = true;
+        const setUp = 'Set up Karate 2.1';
+        const never = "Don't ask again";
+        const choice = await vscode.window.showInformationMessage(
+            'See the request, response and variables behind a failure like this: run recording needs Karate 2.1.', setUp, 'Not now', never);
+        if (choice === never) { await this.context.globalState.update(DISMISSED_KEY, true); }
+        if (choice === setUp) { await this.enableRecording(); }
+    }
+
+    private async enableRecording(): Promise<void> {
+        const folder = vscode.window.activeTextEditor && vscode.workspace.getWorkspaceFolder(vscode.window.activeTextEditor.document.uri)
+            || vscode.workspace.workspaceFolders?.[0];
+        if (!folder) { vscode.window.showWarningMessage('Open a workspace folder first.'); return; }
+        const config = vscode.workspace.getConfiguration('karateDsl.execution', folder.uri);
+        const settings = readExecutionSettings(folder.uri.fsPath);
+        if (['pom.xml', 'build.gradle', 'build.gradle.kts'].some(f => fs.existsSync(path.join(folder.uri.fsPath, f))) && settings.defaultBuildTool !== 'cli') {
+            await config.update('recordRuns', true, vscode.ConfigurationTarget.WorkspaceFolder);
+            vscode.window.showInformationMessage('Recording is on. Maven and Gradle runs are recorded when the project itself uses Karate 2.1 or newer.');
+            return;
+        }
+        if (settings.jarPath.trim()) {
+            const jar = KarateCliExecutor.resolveJar(this.context.extensionPath, settings, folder.uri.fsPath);
+            vscode.window.showWarningMessage(karateSupportsRecorder(jar.version)
+                ? 'Your configured Karate jar supports recording.'
+                : 'karateDsl.execution.jarPath is set and takes priority. Point it at a karate-2.1 or newer jar, or clear it.');
+            if (karateSupportsRecorder(jar.version)) { await config.update('recordRuns', true, vscode.ConfigurationTarget.WorkspaceFolder); }
+            return;
+        }
+        const java = await KarateCliExecutor.javaMajorVersion();
+        if (java === undefined || java < 21) {
+            vscode.window.showWarningMessage(`Run recording uses Karate ${RECORDING_KARATE_VERSION}, which needs Java 21 or newer${java ? ` (found Java ${java})` : ''}.`);
+            return;
+        }
+        const use = `Use Karate ${RECORDING_KARATE_VERSION}`;
+        const choice = await vscode.window.showInformationMessage(
+            `Use Karate ${RECORDING_KARATE_VERSION} for "${folder.name}"?`,
+            { modal: true, detail: 'This sets karateDsl.execution.karateVersion for this folder. Some Karate 1.x features need changes (see "Karate: Migrate Feature to v2"). Clear the setting to go back.' },
+            use);
+        if (choice !== use) { return; }
+        const previous = config.inspect<string>('karateVersion')?.workspaceFolderValue;
+        await config.update('karateVersion', RECORDING_KARATE_VERSION, vscode.ConfigurationTarget.WorkspaceFolder);
+        try {
+            await KarateCliExecutor.ensureKarateJar(this.context.extensionPath, undefined, folder.uri.fsPath);
+        } catch (error) {
+            // No jar, no switch: leave the folder as it was.
+            await config.update('karateVersion', previous, vscode.ConfigurationTarget.WorkspaceFolder);
+            throw error;
+        }
+        await config.update('recordRuns', true, vscode.ConfigurationTarget.WorkspaceFolder);
+        vscode.window.showInformationMessage(`Karate ${RECORDING_KARATE_VERSION} is ready. Run your tests again, then use "Karate: Inspect Last Run".`);
+    }
+
+    private async pickRun(placeHolder: string, exclude?: string): Promise<string | undefined> {
+        const runs = (await RunInspectorPanel.findBundles()).filter(r => r.path !== exclude).slice(0, 50);
+        if (!runs.length) {
+            vscode.window.showInformationMessage(exclude ? 'There is no other recorded run.' : 'No recorded runs yet.');
+            return undefined;
+        }
+        const items = runs.map(run => {
+            const bundle = readRunBundle(run.path);
+            const s = bundle?.summary;
+            return {
+                label: new Date(run.modified).toLocaleString(),
+                description: s ? `${s.scenariosPassed} passed, ${s.scenariosFailed} failed (${passRateLabel(s.scenariosPassed, s.scenariosFailed)})${bundle!.env ? ` · ${bundle!.env}` : ''}` : 'unreadable',
+                detail: bundle?.runtimes.filter(r => !r.called).slice(0, 3).map(r => `${path.basename(r.file)} ${r.name}`).join(', '),
+                run: run.path
+            };
+        });
+        return (await vscode.window.showQuickPick(items, { placeHolder, matchOnDetail: true }))?.run;
+    }
+
+    private async createMock(): Promise<void> {
+        const file = await this.pickRun('Select the run to turn into a mock');
+        const bundle = file ? readRunBundle(file) : undefined;
+        if (!bundle) { return; }
+        const mock = mockFromRun(bundle);
+        if (!mock.routes) { vscode.window.showWarningMessage('This run recorded no responses that can be mocked.'); return; }
+        const document = await vscode.workspace.openTextDocument({ content: mock.feature, language: 'karate-dsl' });
+        await vscode.window.showTextDocument(document);
+        const notes = [mock.skipped.length ? `${mock.skipped.length} request(s) left out` : '', mock.masked ? 'some values are masked' : ''].filter(Boolean);
+        vscode.window.showInformationMessage(`Mock with ${mock.routes} route(s)${notes.length ? `; ${notes.join(', ')}` : ''}. Review and save it, then run it with "karate mock -m <file>".`);
+    }
+
+    private async compare(): Promise<void> {
+        const baseline = await this.pickRun('Baseline run (the behaviour you trust)');
+        if (!baseline) { return; }
+        const candidate = await this.pickRun('Candidate run (what you are checking)', baseline);
+        if (!candidate) { return; }
+        const before = readRunBundle(baseline);
+        const after = readRunBundle(candidate);
+        if (!before || !after) { vscode.window.showErrorMessage('One of these recordings could not be read.'); return; }
+        const report = comparisonMarkdown(compareRuns(before, after), {
+            baseline: `${new Date(before.startedAt).toLocaleString()} ${before.env}`.trim(),
+            candidate: `${new Date(after.startedAt).toLocaleString()} ${after.env}`.trim()
+        });
+        const document = await vscode.workspace.openTextDocument({ content: report, language: 'markdown' });
+        await vscode.window.showTextDocument(document);
+    }
+
+    private async openCiRecording(): Promise<void> {
+        const config = vscode.workspace.getConfiguration('karateDsl');
+        const owner = config.get<string>('ciRepair.github.owner', '').trim();
+        const repo = config.get<string>('ciRepair.github.repo', '').trim();
+        const token = await this.context.secrets.get(GITHUB_TOKEN_KEY);
+        if (!owner || !repo || !token) {
+            vscode.window.showWarningMessage('Set karateDsl.ciRepair.github.owner and .repo, and run "Karate: Set GitHub Token". Or download the artifact yourself and use "Karate: Open Run Recording File".');
+            return;
+        }
+        const client = new GitHubActionsClient(token);
+        const runs = await client.listFailedRuns({
+            owner, repo,
+            workflow: config.get<string>('ciRepair.github.workflow', '').trim() || undefined,
+            branch: config.get<string>('ciRepair.github.branch', 'main').trim() || undefined,
+            lookbackMinutes: 7 * 24 * 60
+        });
+        if (!runs.length) { vscode.window.showInformationMessage('No failed workflow runs in the last 7 days.'); return; }
+        const run = await vscode.window.showQuickPick(
+            runs.map(r => ({ label: r.display_title || r.name || String(r.id), description: `${r.head_branch ?? ''} ${r.updated_at ?? ''}`.trim(), id: r.id })),
+            { placeHolder: 'Failed workflow run' });
+        if (!run) { return; }
+        const saved = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Looking for run recordings in the artifacts…' }, async () => {
+            const files: string[] = [];
+            const extractor = new CiFailureExtractor();
+            for (const artifact of await client.listRunArtifacts(owner, repo, run.id)) {
+                const entries = extractor.zipEntries(await client.downloadArtifactArchive(owner, repo, artifact.id), RUN_BUNDLE_FILE);
+                for (const entry of entries) {
+                    if (!parseRunBundle(entry.text)) { continue; }
+                    const target = path.join(this.context.globalStorageUri.fsPath, 'ci-recordings', String(run.id), `${artifact.id}-${files.length}`, RUN_BUNDLE_FILE);
+                    fs.mkdirSync(path.dirname(target), { recursive: true });
+                    fs.writeFileSync(target, entry.text);
+                    files.push(target);
+                }
+            }
+            return files;
+        });
+        if (!saved.length) {
+            vscode.window.showInformationMessage('That run uploaded no recording. "Karate: Export Recorder for CI" sets one up.');
+            return;
+        }
+        const file = saved.length === 1 ? saved[0] : (await vscode.window.showQuickPick(
+            saved.map(f => { const s = readRunBundle(f)!.summary; return { label: `${s.scenariosPassed} passed, ${s.scenariosFailed} failed`, file: f }; }),
+            { placeHolder: 'Recording' }))?.file;
+        if (file) { await this.inspector.show(file); }
+    }
+
+    /** Copies the recorder classes into the repository, with the steps that record a run on a CI runner. */
+    private async exportForCi(): Promise<void> {
+        const folder = vscode.workspace.workspaceFolders?.[0];
+        if (!folder) { vscode.window.showWarningMessage('Open a workspace folder first.'); return; }
+        const target = path.join(folder.uri.fsPath, '.karate-recorder');
+        const go = 'Add files';
+        const choice = await vscode.window.showInformationMessage('Add the run recorder to this repository for CI?',
+            { modal: true, detail: `Writes compiled Java classes and instructions to ${target}. Recordings uploaded from CI contain request and response data; secret-looking values are masked, but review who can read your artifacts.` }, go);
+        if (choice !== go) { return; }
+        const host = recorderHostDirectory(this.context.extensionPath);
+        fs.mkdirSync(path.join(target, 'host'), { recursive: true });
+        for (const name of fs.readdirSync(host).filter(f => /^(?:KarateRecorder|KarateWorkbenchHost\$Json)/.test(f))) {
+            fs.copyFileSync(path.join(host, name), path.join(target, 'host', name));
+        }
+        fs.cpSync(recorderBootDirectory(this.context.extensionPath), path.join(target, 'boot'), { recursive: true });
+        const readme = path.join(target, 'README.md');
+        fs.writeFileSync(readme, ciReadme());
+        await vscode.window.showTextDocument(vscode.Uri.file(readme));
+    }
+
+    dispose(): void {
+        this.subscriptions.forEach(s => s.dispose());
+    }
+}
+
+export function ciReadme(): string {
+    return `# Karate run recorder for CI
+
+Compiled recorder classes from the Karate extension (Java 21+, Karate 2.1+). Secret-looking values are masked before
+anything is written, but a recording still holds request and response data: check who can read your artifacts.
+
+## GitHub Actions with the standalone jar
+
+\`\`\`yaml
+- name: Run Karate
+  run: |
+    java -DkarateRecorder.out=target/karate-recording/run-bundle.json \\
+      -cp karate.jar:.karate-recorder/host com.intuit.karate.Main \\
+      --listener KarateRecorderListener src/test
+- name: Upload the run recording
+  if: always()
+  uses: actions/upload-artifact@v4
+  with:
+    name: karate-recording
+    path: target/karate-recording/run-bundle.json
+\`\`\`
+
+## Maven
+
+\`\`\`bash
+mvn test -Dmaven.test.additionalClasspath=$PWD/.karate-recorder/boot,$PWD/.karate-recorder/host -DkarateRecorder.out=$PWD/target/karate-recording/run-bundle.json
+\`\`\`
+
+If your project already has a \`karate-boot.js\`, add \`boot.ext('flightrecorder');\` to it.
+
+## Gradle
+
+Add to the test task, then upload the same file:
+
+\`\`\`groovy
+test {
+    classpath += files("$rootDir/.karate-recorder/boot", "$rootDir/.karate-recorder/host")
+    systemProperty 'karateRecorder.out', "$buildDir/karate-recording/run-bundle.json"
+}
+\`\`\`
+
+Open a failed run in the editor with **Karate: Open Recording from GitHub Actions**.
+`;
+}

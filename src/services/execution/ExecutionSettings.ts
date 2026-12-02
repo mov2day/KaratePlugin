@@ -12,6 +12,8 @@ export interface ExecutionRuntimeSettings extends ExecutionPreferences {
     gradleTask: string;
     /** Record every Karate 2 CLI run to a local run bundle (requests, responses, variables at failure). */
     recordRuns: boolean;
+    /** How many recordings to keep per project. */
+    keepRecordings: number;
 }
 
 export function readExecutionSettings(scopePath: string): ExecutionRuntimeSettings {
@@ -29,6 +31,7 @@ export function readExecutionSettings(scopePath: string): ExecutionRuntimeSettin
         karateVersion: config.get<string>('karateVersion', ''),
         mavenGoal: config.get<string>('mavenGoal', 'test'),
         gradleTask: config.get<string>('gradleTask', 'test'),
-        recordRuns: config.get<boolean>('recordRuns', true)
+        recordRuns: config.get<boolean>('recordRuns', true),
+        keepRecordings: config.get<number>('keepRecordings', 20)
     };
 }

@@ -7,6 +7,9 @@ const path = require('path');
 const sourceDir = path.join(__dirname, '..', 'workbench-host');
 const sources = fs.readdirSync(sourceDir).filter(file => file.endsWith('.java')).map(file => path.join(sourceDir, file));
 const output = path.join(__dirname, '..', 'resources', 'workbench', 'host');
+// The boot extension used for Gradle and Maven runs: its own classpath directory, with the karate-boot.js that loads it.
+const extDir = path.join(sourceDir, 'ext');
+const bootOutput = path.join(__dirname, '..', 'resources', 'workbench', 'boot');
 // Compile-time stand-ins for Karate interfaces (for classes Karate loads by name, such as the recorder's --listener).
 // They compile into a scratch directory and are never copied to the package: the real interfaces come from Karate.
 const stubDir = path.join(sourceDir, 'stubs');
@@ -37,7 +40,7 @@ if (!compiler) {
 fs.rmSync(output, { recursive: true, force: true });
 fs.mkdirSync(output, { recursive: true });
 const scratch = fs.mkdtempSync(path.join(require('os').tmpdir(), 'karate-host-'));
-const result = childProcess.spawnSync(compiler, ['--release', '21', '-Xlint:all', '-d', scratch, ...sources, ...stubSources(stubDir)], { encoding: 'utf8' });
+const result = childProcess.spawnSync(compiler, ['--release', '21', '-Xlint:all', '-d', scratch, ...sources, ...stubSources(extDir), ...stubSources(stubDir)], { encoding: 'utf8' });
 if (result.status !== 0) {
   fs.rmSync(scratch, { recursive: true, force: true });
   console.error(result.stderr || result.stdout || 'javac failed');
@@ -47,6 +50,10 @@ if (result.status !== 0) {
 for (const file of fs.readdirSync(scratch).filter(name => name.endsWith('.class'))) {
   fs.copyFileSync(path.join(scratch, file), path.join(output, file));
 }
+fs.rmSync(bootOutput, { recursive: true, force: true });
+fs.mkdirSync(bootOutput, { recursive: true });
+fs.cpSync(path.join(scratch, 'io', 'karatelabs', 'ext'), path.join(bootOutput, 'io', 'karatelabs', 'ext'), { recursive: true });
+fs.writeFileSync(path.join(bootOutput, 'karate-boot.js'), "boot.ext('flightrecorder');\n");
 fs.rmSync(scratch, { recursive: true, force: true });
 const classes = fs.readdirSync(output).filter(file => file.endsWith('.class'));
 console.log(`Workbench host built (${classes.length} classes) -> ${path.relative(process.cwd(), output)}`);

@@ -5,6 +5,18 @@ All notable changes to the Karate Test Generator extension will be documented in
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Theme: Run recording and the Run Inspector
+
+### Added
+- **Run recording** for Karate 2.1+ on the standalone CLI and Gradle (Maven is wired but not yet verified): every step, request and response, and variables at a failed step, with secret-looking values masked. Called features and `callSingle` are included. Setting `karateDsl.execution.recordRuns` (on by default) and `karateDsl.execution.keepRecordings`.
+- **Run Inspector** (**Karate: Inspect Last Run**): opens on the failing step with its request, response, variables and call chain, compares with the last passing run, and re-runs to that step in Workbench or the debugger. Linked from failure notifications and Test Explorer.
+- **Set up prompt** offering Karate 2.1 after a failed run on the default 1.x jar, and **Karate: Set Up Run Recording (Karate 2.1)**.
+- Commands to browse recordings, compare two runs, create a Karate mock from a run, export the recorder for CI and open recordings from GitHub Actions artifacts.
+- MCP tool `get_run_evidence`.
+- See the [recording guide](docs/recorder.md).
+
 ## [2.1.0] - 2026-11-05
 
 ### Theme: Free Karate language support

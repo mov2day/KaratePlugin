@@ -70,3 +70,72 @@ export function planRecorder(input: RecorderPlanInput): RecorderPlan {
         launch: { systemProperties, classpath: [hostDir], karateArgs: ['--listener', RECORDER_LISTENER_CLASS] }
     };
 }
+
+export function recorderBootDirectory(extensionPath: string): string {
+    return path.join(extensionPath, 'resources', 'workbench', 'boot');
+}
+
+export interface BuildToolRecorderInput {
+    enabled: boolean;
+    tool: 'maven' | 'gradle';
+    extensionPath: string;
+    projectRoot: string;
+    outputDirectory: string;
+    exists?: (file: string) => boolean;
+}
+
+export interface BuildToolRecorderPlan {
+    bundlePath: string;
+    /** Extra command line arguments for Maven or Gradle. */
+    args: string[];
+    /** A Gradle init script to write before running. */
+    initScript?: { path: string; content: string };
+    skipReason?: string;
+}
+
+const BOOT_FILE_LOCATIONS = ['', 'src/test/java', 'src/test/resources', 'src/main/resources'];
+
+/** Groovy single-quoted string literal. */
+function groovy(value: string): string {
+    return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+}
+
+/**
+ * Records a Maven or Gradle run by adding the recorder to the test classpath, where Karate 2 picks it up through
+ * `karate-boot.js`. The project's own files are not touched. Karate 1.x ignores the boot file, so nothing happens there.
+ */
+export function planBuildToolRecorder(input: BuildToolRecorderInput): BuildToolRecorderPlan {
+    const bundlePath = path.join(input.outputDirectory, RUN_BUNDLE_FILE);
+    const exists = input.exists ?? ((file: string) => fs.existsSync(file));
+    const skip = (skipReason: string): BuildToolRecorderPlan => ({ bundlePath, args: [], skipReason });
+    if (!input.enabled) { return skip('run recording is turned off (karateDsl.execution.recordRuns)'); }
+    const own = BOOT_FILE_LOCATIONS.map(dir => path.join(input.projectRoot, dir, 'karate-boot.js')).find(exists);
+    if (own) { return skip(`the project has its own karate-boot.js (${own}); add boot.ext('flightrecorder') to it to record runs`); }
+    const bootDir = recorderBootDirectory(input.extensionPath);
+    const hostDir = recorderHostDirectory(input.extensionPath);
+    if (!exists(path.join(bootDir, 'karate-boot.js')) || !exists(path.join(hostDir, `${RECORDER_LISTENER_CLASS}.class`))) {
+        return skip('the recorder classes are not built (run npm run build:host)');
+    }
+    if (input.tool === 'maven') {
+        return {
+            bundlePath,
+            args: [`-Dmaven.test.additionalClasspath=${bootDir},${hostDir}`, `-DkarateRecorder.out=${bundlePath}`]
+        };
+    }
+    const script = path.join(input.outputDirectory, 'karate-recorder.init.gradle');
+    const content = [
+        '// Written by the Karate extension: records this run. It changes nothing in the project.',
+        'allprojects {',
+        '    tasks.withType(Test).configureEach { task ->',
+        // Appended when the task starts: at configuration time the Java plugin may not have set the classpath yet.
+        '        task.doFirst {',
+        `            task.classpath = task.classpath + files(${groovy(bootDir)}, ${groovy(hostDir)})`,
+        '        }',
+        `        task.systemProperty 'karateRecorder.out', ${groovy(bundlePath)}`,
+        '        task.outputs.upToDateWhen { false }',
+        '    }',
+        '}',
+        ''
+    ].join('\n');
+    return { bundlePath, args: ['--init-script', script], initScript: { path: script, content } };
+}

@@ -40,6 +40,10 @@ public class KarateRecorder {
     private static final int VARIABLE_CHAR_BUDGET = 64 * 1024;
     private static final int VARIABLE_STRING_LIMIT = 4096;
     private static final int MAX_VARIABLES = 200;
+    private static final int MAX_ERROR_CHARS = 8 * 1024;
+    private static final int MAX_REMEMBERED_SECRETS = 500;
+    /** Values seen under secret-looking names. They are scrubbed from the whole bundle, including error messages that repeat them. */
+    private static final Set<String> SEEN_SECRETS = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private static final Object LOCK = new Object();
     private static final Map<Object, Map<String, Object>> RUNTIMES = new IdentityHashMap<>();
@@ -90,8 +94,41 @@ public class KarateRecorder {
             summary.put("scenariosFailed", failed != null ? failed : derivedFailed);
             bundle.put("summary", summary);
             bundle.put("runtimes", ORDERED);
-            return KarateWorkbenchHost.Json.write(bundle);
+            return scrub(KarateWorkbenchHost.Json.write(bundle));
         }
+    }
+
+    private static void remember(Object value, int depth) {
+        if (value instanceof CharSequence) {
+            String text = value.toString();
+            if (text.length() >= 4 && !MASK.equals(text) && SEEN_SECRETS.size() < MAX_REMEMBERED_SECRETS) { SEEN_SECRETS.add(text); }
+        } else if (depth < 6 && value instanceof Map) {
+            for (Object child : ((Map<?, ?>) value).values()) { remember(child, depth + 1); }
+        } else if (depth < 6 && value instanceof Iterable) {
+            for (Object child : (Iterable<?>) value) { remember(child, depth + 1); }
+        }
+    }
+
+    private static String scrub(String json) {
+        List<String> secrets = new ArrayList<>(SEEN_SECRETS);
+        secrets.sort((a, b) -> b.length() - a.length());
+        for (String secret : secrets) {
+            String quoted = KarateWorkbenchHost.Json.write(secret);
+            // Bodies are JSON inside JSON, so also look for the twice-escaped form.
+            String once = quoted.substring(1, quoted.length() - 1);
+            String twiceQuoted = KarateWorkbenchHost.Json.write(once);
+            json = json.replace(twiceQuoted.substring(1, twiceQuoted.length() - 1), MASK).replace(once, MASK);
+        }
+        return json;
+    }
+
+    private static String bounded(String text) {
+        return text == null || text.length() <= MAX_ERROR_CHARS ? text : text.substring(0, MAX_ERROR_CHARS) + "\n\u2026 (truncated)";
+    }
+
+    /** Error text: bounded, with secret-looking assignments and tokens masked. */
+    private static String errorText(String text) {
+        return text == null ? null : maskStep(bounded(text));
     }
 
     /** Atomically writes the bundle JSON. */
@@ -156,7 +193,7 @@ public class KarateRecorder {
                     step.put("status", status);
                     step.put("durationMs", call(result, "getDurationMillis"));
                     if ("failed".equals(status)) {
-                        step.put("error", mask(String.valueOf(call(result, "getErrorMessage"))));
+                        step.put("error", errorText(String.valueOf(call(result, "getErrorMessage"))));
                         step.put("variables", variables(rt));
                     }
                     break;
@@ -165,7 +202,7 @@ public class KarateRecorder {
                     Object rt = call(event, "scenarioRuntime");
                     if (rt != null) {
                         Throwable t = (Throwable) call(event, "error");
-                        runtime(rt).put("error", mask(String.valueOf(t)));
+                        runtime(rt).put("error", errorText(String.valueOf(t)));
                     }
                     break;
                 }
@@ -179,7 +216,7 @@ public class KarateRecorder {
                         Map<String, Object> where = new LinkedHashMap<>();
                         where.put("location", String.valueOf(call(result, "getFailedStepLocation")));
                         where.put("line", call(result, "getFailedStepLine"));
-                        where.put("message", mask(String.valueOf(call(result, "getFailureMessage"))));
+                        where.put("message", errorText(String.valueOf(call(result, "getFailureMessage"))));
                         rec.put("failure", where);
                     }
                     break;
@@ -436,6 +473,7 @@ public class KarateRecorder {
 
     private static Object maskValue(Object value, boolean keyIsSecret, int depth) {
         if (keyIsSecret && value != null) {
+            remember(value, 0);
             return MASK;
         }
         if (value instanceof String && SECRET_VALUE.matcher(((String) value).trim()).find()) {
@@ -474,6 +512,7 @@ public class KarateRecorder {
                     out.put("…", "more variables omitted");
                     break;
                 }
+                if (SECRET_KEY.matcher(name).find()) { remember(e.getValue(), 0); }
                 out.put(name, SECRET_KEY.matcher(name).find() ? MASK : safe(e.getValue(), 0, budget));
             }
         } catch (Throwable t) {
@@ -504,6 +543,7 @@ public class KarateRecorder {
             for (Map.Entry<?, ?> e : ((Map<?, ?>) value).entrySet()) {
                 String key = String.valueOf(e.getKey());
                 budget[0] -= key.length();
+                if (SECRET_KEY.matcher(key).find()) { remember(e.getValue(), 0); }
                 out.put(key, SECRET_KEY.matcher(key).find() ? MASK : safe(e.getValue(), depth + 1, budget));
             }
             return out;

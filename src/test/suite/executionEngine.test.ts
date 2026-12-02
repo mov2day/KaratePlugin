@@ -24,7 +24,8 @@ const defaults: ExecutionRuntimeSettings = {
     karateVersion: '',
     mavenGoal: 'test',
     gradleTask: 'test',
-    recordRuns: true
+    recordRuns: true,
+    keepRecordings: 20
 };
 
 suite('Execution engine', () => {

@@ -202,6 +202,7 @@ export class KarateTestController {
 
             await new TestHistoryService(workspaceRoot).saveResult(result);
             if (result.status !== 'error') await this.publishZephyrResult(result);
+            if (result.recordingNeedsKarate2) void vscode.commands.executeCommand('karate-dsl.offerRecording', result);
 
             // Get the feature item to update children
             const featureTestItem = isScenario ? test.parent : test;
@@ -217,7 +218,7 @@ export class KarateTestController {
                     } else if (scenarioResult.status === 'passed') {
                         run.passed(test, scenarioResult.duration);
                     } else if (scenarioResult.status === 'failed') {
-                        run.failed(test, new vscode.TestMessage(scenarioResult.error || 'Scenario failed'), scenarioResult.duration);
+                        run.failed(test, this.failureMessage(scenarioResult.error || 'Scenario failed', result.recording), scenarioResult.duration);
                     } else {
                         run.skipped(test);
                     }
@@ -228,7 +229,7 @@ export class KarateTestController {
                 if (featureResult.status === 'passed') {
                     run.passed(featureTestItem, featureResult.duration);
                 } else {
-                    run.failed(featureTestItem, new vscode.TestMessage(featureResult.error || 'Feature failed'), featureResult.duration);
+                    run.failed(featureTestItem, this.failureMessage(featureResult.error || 'Feature failed', result.recording), featureResult.duration);
                 }
 
                 // Update all scenarios
@@ -252,7 +253,7 @@ export class KarateTestController {
                                 }
                             }
 
-                            const message = new vscode.TestMessage(detailedMsg);
+                            const message = this.failureMessage(detailedMsg, result.recording);
 
                             // Add location if line number is available
                             if (scenarioResult.line) {
@@ -284,6 +285,16 @@ export class KarateTestController {
             logger.error('Test execution failed', error as Error);
             run.errored(test, new vscode.TestMessage(`Execution failed: ${error}`));
         }
+    }
+
+    /** A failure message, with a link to the Run Inspector when the run was recorded. */
+    private failureMessage(text: string, recording?: string): vscode.TestMessage {
+        if (!recording) return new vscode.TestMessage(text);
+        const markdown = new vscode.MarkdownString();
+        markdown.appendCodeblock(text);
+        markdown.appendMarkdown(`\n[Inspect this run](command:karate-dsl.openRunInspector?${encodeURIComponent(JSON.stringify([recording]))})`);
+        markdown.isTrusted = { enabledCommands: ['karate-dsl.openRunInspector'] };
+        return new vscode.TestMessage(markdown);
     }
 
     private async publishZephyrResult(result: Awaited<ReturnType<TestExecutor['execute']>>) {

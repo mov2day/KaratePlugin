@@ -7,6 +7,9 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 const VOLATILE_KEY = /^(?:id|uuid|guid)$|Id$|_id$|created|updated|modified|timestamp|date|time$|token|expires|etag|nonce/i;
+/** Fields that usually change on every response (ids, dates, tokens). */
+export const isVolatileKey = (key: string): boolean => VOLATILE_KEY.test(key);
+
 const RESERVED = new Set(['response', 'request', 'karate', 'responseStatus', 'responseHeaders', 'responseTime', 'read', 'call', 'url', 'path', 'baseUrl']);
 
 export function jsPath(root: string, path: PathSegment[]): string {

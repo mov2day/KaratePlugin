@@ -12,7 +12,8 @@ import { readExecutionSettings } from './ExecutionSettings';
 import { ProcessResult } from './ProcessRunner';
 import { ConfigDiscovery } from './ConfigDiscovery';
 import { karateV2Preflight } from './KarateV2Preflight';
-import { RUN_BUNDLE_FILE } from '../recorder/RunRecorder';
+import { RUN_BUNDLE_FILE, karateSupportsRecorder, planBuildToolRecorder } from '../recorder/RunRecorder';
+import { pruneRecordings } from '../recorder/RunHistory';
 
 /**
  * Main orchestrator for Karate test execution
@@ -80,6 +81,16 @@ export class TestExecutor {
                 const plan = project.strategy === 'maven'
                     ? BuildToolExecutor.buildMavenPlan(resolvedOptions, project, settings, outputDirectory)
                     : BuildToolExecutor.buildGradlePlan(resolvedOptions, project, settings, outputDirectory);
+                const recorder = planBuildToolRecorder({
+                    enabled: settings.recordRuns,
+                    tool: project.strategy as 'maven' | 'gradle',
+                    extensionPath: this.extensionPath,
+                    projectRoot: project.projectRoot,
+                    outputDirectory
+                });
+                if (recorder.skipReason) { logger.info(`Run recording off: ${recorder.skipReason}`); }
+                if (recorder.initScript) { fs.writeFileSync(recorder.initScript.path, recorder.initScript.content); }
+                plan.args.push(...recorder.args);
                 processResult = await BuildToolExecutor.execute(plan, cancellationToken);
             }
 
@@ -131,8 +142,14 @@ export class TestExecutor {
                 status: parsedResult.status!
             };
             const bundle = path.join(outputDirectory, RUN_BUNDLE_FILE);
-            if (project.strategy === 'cli' && fs.existsSync(bundle)) {
+            if (fs.existsSync(bundle)) {
                 result.recording = bundle;
+                pruneRecordings(path.dirname(outputDirectory), settings.keepRecordings);
+            } else if (project.strategy === 'cli' && settings.recordRuns) {
+                const jar = KarateCliExecutor.resolveJar(this.extensionPath, settings, project.projectRoot);
+                if (jar.bundled && !karateSupportsRecorder(jar.version)) {
+                    result.recordingNeedsKarate2 = true;
+                }
             }
 
             logger.info(`Test execution completed: ${result.status}`);

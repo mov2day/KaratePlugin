@@ -174,6 +174,34 @@
         "title": "Karate: Inspect Last Run"
       },
       {
+        "command": "karate-dsl.enableRunRecording",
+        "title": "Karate: Set Up Run Recording (Karate 2.1)"
+      },
+      {
+        "command": "karate-dsl.browseRecordedRuns",
+        "title": "Karate: Browse Recorded Runs"
+      },
+      {
+        "command": "karate-dsl.openRecordingFile",
+        "title": "Karate: Open Run Recording File"
+      },
+      {
+        "command": "karate-dsl.openCiRecording",
+        "title": "Karate: Open Recording from GitHub Actions"
+      },
+      {
+        "command": "karate-dsl.exportRecorderForCi",
+        "title": "Karate: Export Recorder for CI"
+      },
+      {
+        "command": "karate-dsl.compareRecordedRuns",
+        "title": "Karate: Compare Two Recorded Runs"
+      },
+      {
+        "command": "karate-dsl.createMockFromRun",
+        "title": "Karate: Create Mock from Recorded Run"
+      },
+      {
         "command": "karate-dsl.showTestHistory",
         "title": "Karate: Show Test History"
       },
@@ -574,7 +602,13 @@
         "karateDsl.execution.recordRuns": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Record each Karate 2.1+ run made with the standalone CLI to `target/karate-plugin-runs/<run>/run-bundle.json`: every request and response, and the variables at a failed step. Secret-looking values are masked and nothing leaves your machine. Needs Karate 2.1 or newer; ignored otherwise."
+          "markdownDescription": "Record each Karate 2.1+ run (standalone CLI, Gradle or Maven) to `target/karate-plugin-runs/<run>/run-bundle.json`: every request and response, and the variables at a failed step. Secret-looking values are masked and nothing leaves your machine. Needs Karate 2.1 or newer; ignored otherwise."
+        },
+        "karateDsl.execution.keepRecordings": {
+          "type": "number",
+          "default": 20,
+          "minimum": 1,
+          "markdownDescription": "How many run recordings to keep per project. Older `run-bundle.json` files are deleted after a recorded run; reports are left alone."
         },
         "karateDsl.execution.jarPath": {
           "type": "string",
@@ -1144,7 +1178,8 @@
     "test:language": "npm run compile && node ./scripts/test-language.cjs",
     "test:grammar": "vscode-tmgrammar-test -g syntaxes/karate.tmLanguage.json 'src/test/fixtures/language/*.feature'",
     "test:debug": "npm run compile && npm run build:host && node ./scripts/test-debug-host.cjs",
-    "test:recorder": "npm run compile && npm run build:host && node ./scripts/test-recorder-engine.cjs && node ./scripts/test-recorder-host.cjs",
+    "test:recorder:vscode": "npm run compile && npm run build:host && npm run build:extension && node ./scripts/test-recorder-vscode.cjs",
+    "test:recorder": "npm run compile && npm run build:host && node ./scripts/test-recorder-engine.cjs && node ./scripts/test-recorder-host.cjs && node ./scripts/test-recorder-gradle.cjs",
     "test:language:vscode": "npm run compile && npm run build:host && npm run build:extension && node ./scripts/test-language-vscode.cjs"
   },
   "devDependencies": {
