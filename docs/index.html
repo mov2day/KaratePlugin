@@ -1,62 +1,481 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Karate Runner &amp; Workbench 2.1.0 for VS Code</title>
-  <meta name="description" content="Run Karate one step at a time against real responses and click a field to write the assertion. Generate higher-quality Karate 2.x tests from OpenAPI, Postman, HAR, Jira and Scout, checked by a quality gate and written without overwriting your edits.">
-  <meta name="theme-color" content="#0b1018">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="Karate Runner &amp; Workbench 2.1.0">
-  <meta property="og:description" content="Karate Workbench runs steps against your real config and turns response fields into assertions. Plus one generation pipeline, a quality gate, and Scout for Karate 2.x.">
-  <meta property="og:image" content="https://mov2day.github.io/KaratePlugin/og.png">
-  <meta property="og:url" content="https://mov2day.github.io/KaratePlugin/">
-  <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Karate Runner &amp; Workbench 2.1.0">
-  <meta name="twitter:description" content="Karate Workbench runs steps against your real config and turns response fields into assertions. Plus one generation pipeline, a quality gate, and Scout for Karate 2.x.">
-  <meta name="twitter:image" content="https://mov2day.github.io/KaratePlugin/og.png">
-  <link rel="icon" href="icon.png">
-  <style>
-    :root{--ink:#f4f7fb;--muted:#9ba9bb;--dim:#748399;--line:rgba(255,255,255,.1);--surface:#111824;--night:#080c12;--blue:#6ea8fe;--blue2:#2878ff;--mint:#65d6a8;--max:1180px}
-    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;color:var(--ink);background:radial-gradient(circle at 72% -8%,rgba(40,120,255,.22),transparent 32rem),radial-gradient(circle at 5% 35%,rgba(101,214,168,.08),transparent 26rem),var(--night);font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.55;-webkit-font-smoothing:antialiased}a{color:inherit}img{display:block;max-width:100%}.shell{width:min(calc(100% - 40px),var(--max));margin:auto}
-    .nav{position:sticky;top:0;z-index:20;border-bottom:1px solid rgba(255,255,255,.07);background:rgba(8,12,18,.78);backdrop-filter:blur(18px)}.nav-inner{min-height:70px;display:flex;align-items:center;justify-content:space-between;gap:24px}.brand{display:inline-flex;align-items:center;gap:11px;text-decoration:none;font-weight:720}.brand-mark{width:34px;height:34px;display:grid;place-items:center;border:1px solid rgba(110,168,254,.34);border-radius:10px;color:var(--blue);background:linear-gradient(145deg,rgba(110,168,254,.19),rgba(101,214,168,.08));font-weight:850}.nav-links{display:flex;align-items:center;gap:26px}.nav-links>a:not(.button){color:var(--muted);font-size:14px;text-decoration:none}.nav-links>a:hover{color:var(--ink)}
-    .button{display:inline-flex;min-height:46px;align-items:center;justify-content:center;gap:9px;padding:0 18px;border:1px solid var(--line);border-radius:11px;color:var(--ink);background:rgba(255,255,255,.04);font-size:14px;font-weight:700;text-decoration:none;transition:transform .18s,border-color .18s,background .18s}.button:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.22);background:rgba(255,255,255,.07)}.button.primary{border-color:transparent;background:var(--blue2);box-shadow:0 14px 36px rgba(40,120,255,.24)}.button.primary:hover{background:#438cff}
-    .hero{padding:92px 0 62px;overflow:hidden}.hero-copy{max-width:840px;text-align:center;margin:auto}.eyebrow{display:inline-flex;align-items:center;gap:9px;margin-bottom:24px;padding:7px 11px 7px 8px;border:1px solid rgba(110,168,254,.22);border-radius:999px;color:#c8d9f4;background:rgba(110,168,254,.07);font-size:13px;font-weight:650}.eyebrow span{padding:2px 8px;border-radius:999px;color:#06120d;background:var(--mint);font-size:11px;font-weight:850}h1{margin:0;font-size:clamp(46px,7.2vw,84px);letter-spacing:-.064em;line-height:.98;font-weight:760}.gradient-text{color:transparent;background:linear-gradient(105deg,#f7f9fc 15%,#8bb9ff 64%,#70dab0);background-clip:text}.hero-copy>p{max-width:680px;margin:28px auto 0;color:var(--muted);font-size:clamp(18px,2vw,21px)}.hero-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:34px}.proof{display:flex;flex-wrap:wrap;justify-content:center;gap:18px 30px;margin-top:29px;color:var(--dim);font-size:13px}.proof span:before{content:"✓";margin-right:8px;color:var(--mint);font-weight:900}
-    .product-frame{position:relative;margin-top:68px;padding:9px;border:1px solid rgba(255,255,255,.14);border-radius:19px;background:linear-gradient(135deg,rgba(255,255,255,.11),rgba(255,255,255,.025));box-shadow:0 34px 100px rgba(0,0,0,.44)}.product-frame:before{content:"";position:absolute;inset:-18% 15% auto;height:45%;z-index:-1;border-radius:50%;background:rgba(40,120,255,.28);filter:blur(80px)}.window-bar{display:flex;align-items:center;gap:7px;height:34px;padding:0 10px}.window-bar i{width:8px;height:8px;border-radius:50%;background:#465164}.window-bar i:first-child{background:#ef6a66}.window-bar i:nth-child(2){background:#e8bb5b}.window-bar i:nth-child(3){background:#5fc88c}.product-frame img{width:100%;border-radius:11px;border:1px solid rgba(255,255,255,.08)}
-    .section{padding:106px 0}.section.alt{border-block:1px solid rgba(255,255,255,.06);background:rgba(255,255,255,.018)}.kicker{margin:0 0 12px;color:var(--mint);font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}.section h2{max-width:760px;margin:0;font-size:clamp(34px,5vw,56px);letter-spacing:-.045em;line-height:1.04}.lede{max-width:620px;margin:20px 0 0;color:var(--muted);font-size:18px}
-    .release-grid{display:grid;grid-template-columns:.86fr 1.14fr;gap:64px;align-items:start}.release-note{position:sticky;top:104px}.version-stamp{display:inline-flex;align-items:baseline;gap:10px;margin-top:30px;color:var(--blue)}.version-stamp strong{font-size:58px;letter-spacing:-.06em}.version-stamp span{color:var(--dim);font-size:13px}.release-list{display:grid;gap:14px}.release-item{display:grid;grid-template-columns:42px 1fr;gap:17px;padding:24px;border:1px solid var(--line);border-radius:16px;background:rgba(17,24,36,.74)}.release-icon{width:42px;height:42px;display:grid;place-items:center;border-radius:11px;color:var(--blue);background:rgba(110,168,254,.1);font-weight:850}.release-item h3{margin:0 0 6px;font-size:17px}.release-item p{margin:0;color:var(--muted);font-size:14px}
-    .feature-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:54px}.feature-card{min-height:270px;padding:27px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(150deg,rgba(21,31,45,.92),rgba(12,18,27,.82))}.feature-card.wide{grid-column:span 2}.card-num{color:var(--blue);font:750 12px ui-monospace,SFMono-Regular,Menlo,monospace}.feature-card h3{margin:40px 0 11px;font-size:22px;letter-spacing:-.025em}.feature-card p{max-width:45ch;margin:0;color:var(--muted);font-size:15px}.tag-row{display:flex;flex-wrap:wrap;gap:7px;margin-top:22px}.tag{padding:6px 9px;border-radius:7px;color:#aab8ca;background:rgba(255,255,255,.045);font-size:11px}
-    .workflow{display:grid;grid-template-columns:repeat(4,1fr);margin-top:58px;border:1px solid var(--line);border-radius:18px;overflow:hidden}.workflow-step{min-height:190px;padding:27px;border-right:1px solid var(--line);background:rgba(17,24,36,.64)}.workflow-step:last-child{border:0}.workflow-step span{color:var(--mint);font:800 12px ui-monospace,SFMono-Regular,Menlo,monospace}.workflow-step h3{margin:34px 0 8px;font-size:19px}.workflow-step p{margin:0;color:var(--muted);font-size:13px}
-    .cta{position:relative;overflow:hidden;padding:58px;border:1px solid rgba(110,168,254,.22);border-radius:24px;background:linear-gradient(135deg,rgba(40,120,255,.16),rgba(101,214,168,.07))}.cta:after{content:"K";position:absolute;right:24px;bottom:-94px;color:rgba(255,255,255,.025);font-size:310px;font-weight:900;line-height:1}.cta h2{max-width:690px}.cta p{max-width:590px;margin:18px 0 30px;color:var(--muted);font-size:17px}.cta .hero-actions{justify-content:flex-start;margin:0}
-    footer{padding:34px 0 46px;color:var(--dim)}.footer-inner{display:flex;align-items:center;justify-content:space-between;gap:24px;padding-top:30px;border-top:1px solid var(--line);font-size:13px}.footer-links{display:flex;gap:22px}.footer-links a{text-decoration:none}.footer-links a:hover{color:var(--ink)}
-    .scout-preview img{height:auto;max-height:800px;object-fit:cover;object-position:top}.release-list .product-frame{margin-top:6px}.release-list .product-frame img{height:auto}.preview-caption{margin:14px 10px 8px;color:var(--muted);font-size:13px}.preview-caption a{color:var(--mint)}.compatibility-note{max-width:820px;margin:28px 0 0;color:var(--muted);font-size:14px}a:focus-visible{outline:2px solid var(--mint);outline-offset:5px}.footer-links{flex-wrap:wrap}
-    @media(max-width:900px){.release-grid{grid-template-columns:1fr;gap:42px}.release-note{position:static}.feature-grid{grid-template-columns:repeat(2,1fr)}.feature-card.wide{grid-column:span 1}.workflow{grid-template-columns:repeat(2,1fr)}.workflow-step:nth-child(2){border-right:0}.workflow-step:nth-child(-n+2){border-bottom:1px solid var(--line)}}@media(max-width:680px){.shell{width:min(calc(100% - 28px),var(--max))}.nav-links>a:not(.button){display:none}.nav .button{min-height:40px;padding-inline:13px}.hero{padding-top:64px}.hero-actions{flex-direction:column}.hero-actions .button{width:100%}.product-frame{margin-top:46px;padding:5px;border-radius:13px}.window-bar{height:27px}.section{padding:78px 0}.feature-grid,.workflow{grid-template-columns:1fr}.workflow-step{min-height:155px;border-right:0;border-bottom:1px solid var(--line)}.workflow-step:nth-child(3){border-bottom:1px solid var(--line)}.cta{padding:36px 24px}.footer-inner{align-items:flex-start;flex-direction:column}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition-duration:.01ms!important}}
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Karate Runner &amp; Workbench 2.2.0: free Karate for Cursor and VS Code</title>
+<meta name="description" content="See what your failing Karate test sent and got back. Run recording and Run Inspector, step-by-step Workbench, debugger, smart suggestions and test generation. Free and MIT.">
+<meta name="theme-color" content="#f4f4f4">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Karate Runner &amp; Workbench 2.2.0">
+<meta property="og:description" content="See what your failing Karate test sent and got back. Free Karate for Cursor and VS Code.">
+<meta property="og:image" content="https://mov2day.github.io/KaratePlugin/og.png">
+<meta property="og:url" content="https://mov2day.github.io/KaratePlugin/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Karate Runner &amp; Workbench 2.2.0">
+<meta name="twitter:description" content="See what your failing Karate test sent and got back. Free Karate for Cursor and VS Code.">
+<meta name="twitter:image" content="https://mov2day.github.io/KaratePlugin/og.png">
+<link rel="icon" href="icon.png">
+<style>
+:root{
+  --bg:#f4f4f4;--tile:#fff;--ink:#141414;--soft:#4a4a4a;--muted:#666;--line:#e4e4e4;--ghost:#e8e8e8;
+  --red:#d5341c;--red-bg:#fdecea;--green:#14753d;--green-bg:#e6f5ec;--code:#f6f6f6;
+  --ease:cubic-bezier(.16,1,.3,1);--max:1180px;--r:22px;
+  --sans:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,"Cascadia Code",Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit}
+img{display:block;max-width:100%;height:auto}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:6px}
+.shell{width:min(calc(100% - 32px),var(--max));margin-inline:auto}
+.skip{position:absolute;left:-999px}.skip:focus{left:16px;top:12px;z-index:50;background:var(--tile);padding:8px 14px}
+
+/* masthead */
+.wordmark{padding-top:22px}
+.wordmark svg{display:block;width:min(100%,900px);margin-inline:auto;height:auto;fill:var(--ghost);overflow:hidden}
+.wordmark path{transform-box:fill-box;animation:rise .9s var(--ease) backwards}
+.wordmark path:nth-child(2){animation-delay:.05s}.wordmark path:nth-child(3){animation-delay:.1s}.wordmark path:nth-child(4){animation-delay:.15s}.wordmark path:nth-child(5){animation-delay:.2s}.wordmark path:nth-child(6){animation-delay:.25s}
+@keyframes rise{from{transform:translateY(38%)}}
+.bar{position:sticky;top:0;z-index:20;background:var(--bg);border-block:1px solid var(--line)}
+.bar nav{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;min-height:62px;gap:16px}
+.bar ul{display:flex;gap:22px;margin:0;padding:0;list-style:none;font-size:14px;font-weight:550;color:var(--soft)}
+.bar ul:last-child{justify-content:flex-end}
+.bar a{text-decoration:none}.bar ul a:hover{color:var(--ink)}
+.bar sup{margin-left:2px;font-size:10px;color:var(--muted)}
+.mark{width:36px;height:36px;border-radius:11px;background:var(--ink);display:grid;place-items:center;transition:transform .5s var(--ease)}
+.mark:hover{transform:rotate(-8deg) scale(1.08)}
+.mark svg{width:15px;height:20px;fill:#fff}
+
+.intro{text-align:center;padding:34px 0 28px}
+.intro h1{margin:0 auto;max-width:24ch;font-size:clamp(32px,4.2vw,50px);line-height:1.07;letter-spacing:-.03em;text-wrap:balance}
+.intro p{margin:14px auto 0;max-width:66ch;color:var(--soft);font-size:17px;text-wrap:pretty}
+.actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:20px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 20px;border-radius:999px;border:1px solid var(--line);background:var(--tile);font-weight:650;font-size:14px;text-decoration:none;transition:transform .35s var(--ease),box-shadow .35s var(--ease)}
+.btn:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(0,0,0,.09)}
+.btn:active{transform:translateY(0) scale(.98)}
+.btn.solid{background:var(--ink);border-color:var(--ink);color:#fff}
+
+/* tiles */
+.tile{position:relative;background:var(--tile);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;min-width:0;display:flex;flex-direction:column}
+.tile-top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px 0;font-size:12.5px;color:var(--muted)}
+.tile-top b{font-weight:600;color:var(--soft)}
+.replay{border:1px solid var(--line);background:var(--tile);border-radius:999px;padding:4px 12px;font-size:12px;font-weight:600;min-height:28px}
+.replay:hover{background:var(--code)}
+.stage{flex:1;display:flex;flex-direction:column;justify-content:center;padding:16px 18px;min-width:0}
+.stage>.replayer,.replayer.stage{display:grid}
+.tile-foot{padding:0 18px 18px}
+.tile-foot h3{margin:0 0 3px;font-size:19px;letter-spacing:-.015em}
+.tile-foot p{margin:0;color:var(--soft);font-size:14.5px;max-width:62ch;text-wrap:pretty}
+.mono{font-family:var(--mono);font-size:12.5px;line-height:1.7}
+pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono);font-size:12.5px;line-height:1.7}
+.box{background:var(--code);border-radius:12px;padding:12px 14px}
+
+/* scripted demos: everything is visible by default; playing hides what has not happened yet */
+[data-at]{transition:opacity .45s var(--ease),transform .55s var(--ease),background-color .3s}
+.playing [data-at]:not(.on){opacity:0;transform:translateY(8px)}
+
+/* hero replay */
+.hero-tile{margin-bottom:14px}
+.replayer{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:14px}
+.steps{list-style:none;margin:0;padding:6px 0;font-family:var(--mono);font-size:12.5px}
+.steps li{display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:9px;min-width:0}
+.steps code{font:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.steps .nest{padding-left:30px}
+.tick{width:16px;height:16px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:10px;font-weight:800;background:var(--green-bg);color:var(--green)}
+.tick.no{background:var(--red-bg);color:var(--red)}
+.steps .failed{background:var(--red-bg)}.steps .failed .tick{background:var(--red);color:#fff}
+.tag{font:600 10.5px var(--sans);color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px;background:var(--tile)}
+.detail{display:grid;gap:10px;align-content:start;min-width:0}
+.where{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.where b{color:var(--ink);font-family:var(--mono);font-size:12.5px}
+.error{background:var(--red-bg);color:#8f1f0e}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.label{display:block;font:600 11.5px var(--sans);color:var(--muted);margin-bottom:4px}
+.status{color:var(--green);font-weight:700}
+.diff{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12.5px}
+.diff th{font:600 11.5px var(--sans);color:var(--muted);text-align:left;padding:0 8px 4px 0}
+.diff td{padding:3px 8px 3px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.was{color:var(--green)}.now{color:var(--red);font-weight:700}
+
+/* chips */
+.chips{display:flex;gap:8px;overflow-x:auto;padding:30px 2px 18px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;border:1px solid var(--line);background:var(--tile);border-radius:999px;padding:0 16px;min-height:40px;font-size:14px;font-weight:600;transition:transform .35s var(--ease),background-color .2s}
+.chip:hover{transform:translateY(-2px)}
+.chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+.chip sup{font-size:10px;margin-left:3px;opacity:.75}
+
+.gallery{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+.w7{grid-column:span 7}.w5{grid-column:span 5}.w4{grid-column:span 4}.w8{grid-column:span 8}.w6{grid-column:span 6}.w12{grid-column:span 12}
+.gallery.filtered>.tile{grid-column:span 6}
+.tile[hidden]{display:none}
+.gallery .tile{transition:box-shadow .45s var(--ease),transform .45s var(--ease)}
+.gallery .tile:hover{box-shadow:0 18px 40px rgba(0,0,0,.07);transform:translateY(-3px)}
+
+/* workbench demo */
+.field{display:flex;justify-content:space-between;gap:10px;padding:3px 8px;border-radius:7px}
+.playing .field.pick.on,.field.pick{background:#fff3c9}
+.pill{font:600 10.5px var(--sans);background:var(--ink);color:#fff;border-radius:6px;padding:2px 8px;align-self:center}
+.written{margin-top:10px;background:var(--green-bg)}
+
+/* call tree */
+.tree{font-family:var(--mono);font-size:12.5px;line-height:2}
+.tree div{display:flex;gap:8px;align-items:center;white-space:nowrap;overflow:hidden}
+.tree .d1{padding-left:26px}.tree .d2{padding-left:52px}
+
+/* mask */
+.mask td{padding:5px 12px 5px 0;font-family:var(--mono);font-size:12.5px;vertical-align:top;overflow-wrap:anywhere}
+.mask td:first-child{color:var(--muted)}
+.dots{letter-spacing:.12em;font-weight:700}
+
+/* suggestion */
+.ghost{color:#6b6b6b}
+.key{display:inline-block;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:0 7px;font:600 11px var(--sans);background:var(--tile)}
+.caret{display:inline-block;width:2px;height:1.1em;background:var(--ink);vertical-align:text-bottom}
+
+/* compare outcomes */
+.outcomes{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.outcomes li{display:flex;justify-content:space-between;gap:10px;align-items:center;background:var(--code);border-radius:10px;padding:8px 12px;font-size:13px}
+.outcomes code{font:12.5px var(--mono);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{flex:none;font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 9px;background:var(--tile);border:1px solid var(--line)}
+.badge.bad{background:var(--red);border-color:var(--red);color:#fff}.badge.good{background:var(--green);border-color:var(--green);color:#fff}
+
+/* sources */
+.sources{display:flex;flex-wrap:wrap;gap:8px;align-content:center}
+.sources span{border:1px solid var(--line);border-radius:12px;padding:9px 14px;font-weight:600;font-size:14px;background:var(--code)}
+.sources .out{background:var(--ink);border-color:var(--ink);color:#fff;font-family:var(--mono);font-size:12.5px}
+
+.shot{border-radius:12px;border:1px solid var(--line);overflow:hidden;background:var(--code)}
+.shot img{width:100%}
+.shot.crop{height:440px}.shot.crop img{height:100%;object-fit:cover;object-position:top;transition:object-position 3.5s var(--ease)}
+.shot.crop:hover img,.shot.crop:focus-visible img{object-position:bottom}
+
+section.block{padding:84px 0 0}
+section.block>h2{margin:0 0 8px;font-size:clamp(28px,3.8vw,44px);letter-spacing:-.03em;line-height:1.08;text-wrap:balance}
+section.block>p{margin:0 0 28px;color:var(--soft);max-width:62ch}
+
+.needs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px;margin:0}
+.needs div{padding:16px 0;border-top:1px solid var(--line)}
+.needs dt{font-weight:700}.needs dd{margin:4px 0 0;color:var(--soft);font-size:14.5px}
+
+.log{list-style:none;margin:0;padding:0}
+.log li{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:18px;padding:18px 0;border-top:1px solid var(--line);align-items:baseline}
+.log b{font-size:26px;letter-spacing:-.03em}.log p{margin:0;color:var(--soft)}.log time{color:var(--muted);font-size:13px}
+
+.end{margin-top:90px;background:var(--ink);color:#fff;border-radius:calc(var(--r) + 6px);padding:clamp(34px,6vw,72px) 22px;text-align:center}
+.end h2{margin:0 auto;max-width:16ch;font-size:clamp(32px,4.8vw,56px);letter-spacing:-.035em;line-height:1.06;text-wrap:balance}
+.end p{color:#c9c9c9;margin:16px auto 0;max-width:52ch}
+.end .btn{background:transparent;border-color:#555;color:#fff}.end .btn.solid{background:#fff;color:var(--ink);border-color:#fff}
+.end :focus-visible{outline-color:#fff}
+
+footer{padding:34px 0 44px;color:var(--muted);font-size:13.5px}
+footer .shell{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap}
+footer nav{display:flex;gap:18px;flex-wrap:wrap}
+
+@media(max-width:960px){
+  .gallery>.tile,.gallery.filtered>.tile{grid-column:span 12}
+  .replayer{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:680px){
+  :root{--r:18px}
+  .wordmark{padding-top:14px}
+  .bar nav{grid-template-columns:auto 1fr;min-height:56px}
+  .bar ul:first-of-type{display:none}
+  .bar ul{gap:14px}
+  .bar .wide{display:none}
+  .intro{padding:40px 0 28px}
+  .pair,.needs{grid-template-columns:minmax(0,1fr)}
+  .log li{grid-template-columns:minmax(0,1fr);gap:4px}
+  .actions .btn{flex:1 1 100%}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .replay{display:none}
+}
+</style>
 </head>
 <body>
-  <nav class="nav" aria-label="Main navigation"><div class="shell nav-inner"><a class="brand" href="#top" aria-label="Karate Test Management home"><span class="brand-mark" aria-hidden="true">K</span><span>Karate Test Management</span></a><div class="nav-links"><a href="#new">What’s new</a><a href="#features">Features</a><a href="https://github.com/mov2day/KaratePlugin" target="_blank" rel="noreferrer">GitHub</a><a class="button primary" href="https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator" target="_blank" rel="noreferrer">Install for VS Code</a></div></div></nav>
-  <main id="top">
-    <section class="hero"><div class="shell"><div class="hero-copy"><div class="eyebrow"><span>NEW</span> Free Karate language support · Version 2.1.0</div><h1><span class="gradient-text">Free Karate</span><br>for Cursor and VS Code.</h1><p>Syntax highlighting, folding, completion, Run and Test Explorer, and a step-by-step Workbench with click-to-assert. MIT, no account, no license key. Karate Workbench runs your scenario one step at a time against your real config, shows the response beside your code, and turns any field into an assertion with a click. One pipeline for OpenAPI, Postman, HAR, Jira, Confluence and Scout still generates Karate 2.x suites, checked by a quality gate before anything is written.</p><div class="hero-actions"><a class="button primary" href="https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator" target="_blank" rel="noreferrer">Install Karate <span aria-hidden="true">↗</span></a><a class="button" href="https://open-vsx.org/extension/MuthuKumarKoodalingam/karate-test-generator" target="_blank" rel="noreferrer">Open VSX (Cursor)</a><a class="button" href="https://github.com/mov2day/KaratePlugin/blob/main/docs/workbench.md" target="_blank" rel="noreferrer">Workbench guide</a><a class="button" href="https://github.com/mov2day/KaratePlugin/blob/main/docs/generation.md" target="_blank" rel="noreferrer">Generation guide</a></div><div class="proof" aria-label="Product highlights"><span>Karate 2.x &amp; Java 21+</span><span>Click-to-assert</span><span>Quality gate</span><span>Edit-safe regeneration</span></div></div><div class="product-frame workbench-preview" aria-label="Karate Workbench preview"><div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div><img src="karate-workbench-demo.gif" width="1100" height="610" alt="Karate Workbench in VS Code: click Send to run to a step, add a status check and a variable from the response, choose a starts-with assertion from the more list, then send the next request"><p class="preview-caption">Karate Workbench: run to a step, click response fields to add assertions, then send the next request. <a href="https://github.com/mov2day/KaratePlugin/blob/main/docs/workbench.md" target="_blank" rel="noreferrer">Read the Workbench guide ↗</a></p></div></div></section>
-    <section class="section alt" id="new"><div class="shell release-grid"><div class="release-note"><p class="kicker">New in 2.1.0</p><h2>Free Karate support, built in.</h2><p class="lede">Write, run and debug Karate in VS Code, Cursor, Windsurf and VSCodium without another extension, an account or a license key.</p><div class="version-stamp"><strong>2.1.0</strong><span>November 5<br>2026</span></div></div><div class="release-list">
-      <article class="release-item"><div class="release-icon" aria-hidden="true">01</div><div><h3>Karate language mode</h3><p>Syntax highlighting for steps, match operators, fuzzy markers, embedded expressions, tags, example tables and embedded JSON, XML and JavaScript, plus folding for features, scenarios and doc-strings. It only turns on when the official Karate extension is absent and the file looks like Karate.</p></div></article>
-      <article class="release-item"><div class="release-icon" aria-hidden="true">02</div><div><h3>Smart suggestions, no AI model</h3><p>A local engine predicts the next step from workflow rules and from patterns in your file, and completes keywords, your variables, object keys and response fields it learned from your match lines. No network, no telemetry.</p></div></article>
-      <article class="release-item"><div class="release-icon" aria-hidden="true">03</div><div><h3>Step debugger</h3><p>Set breakpoints on Gherkin steps, then continue, step over, step in and step out. Inspect variables, evaluate expressions, or pause a running feature before its next step. Run Karate: Debug Feature or use a karate-dsl launch configuration.</p></div></article>
-      <article class="release-item"><div class="release-icon" aria-hidden="true">04</div><div><h3>Karate 2 runs report results again</h3><p>Runs no longer end with "Karate did not produce a report". Results now come from Karate 2's Cucumber JSON for the standalone CLI, Gradle and Maven, so Run and Test Explorer show real pass and fail counts.</p></div></article>
-      <article class="release-item"><div class="release-icon" aria-hidden="true">05</div><div><h3>Still Workbench, still generating</h3><p>Step-by-step Workbench with click-to-assert, the shared OpenAPI, Postman, HAR, Jira, Confluence and Scout pipeline, the V2-* quality gate and edit-safe regeneration are unchanged. Workbench needs Karate 2.1+ and Java 21+.</p></div></article>
-      <figure class="product-frame"><div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div><img src="karate-language.png" loading="lazy" alt="A Karate feature file with syntax highlighting and a smart step suggestion in VS Code"></figure>
-      <figure class="product-frame"><div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div><img src="karate-debugger.png" loading="lazy" alt="The Karate step debugger paused on a breakpoint with the variables view open"></figure>
-    </div></div></section>
-    <section class="section" id="features"><div class="shell"><p class="kicker">The workspace</p><h2>One place for the full testing loop.</h2><p class="lede">The 2.0 workspace turns scattered commands into a connected system for everyday API quality work.</p><div class="feature-grid">
-      <article class="feature-card wide"><div class="card-num">01 / MANAGE</div><h3>A searchable test library</h3><p>Browse scenarios with tags, ownership, lifecycle status, stability, source location, and Zephyr traceability—all backed by Git-friendly workspace data.</p><div class="tag-row"><span class="tag">Ownership</span><span class="tag">Lifecycle</span><span class="tag">Zephyr</span><span class="tag">Multi-root</span></div></article>
-      <article class="feature-card"><div class="card-num">02 / RUN</div><h3>Execution that fits the project</h3><p>Run a feature, exact scenario, folder, tag set, or saved profile through standalone Karate, Maven, Gradle, or your configured runner. Or step through a scenario in Workbench.</p></article>
-      <article class="feature-card"><div class="card-num">03 / CREATE</div><h3>From source to Karate</h3><p>Teach a live browser journey with Scout, or generate from OpenAPI, Confluence, Postman, HAR, GraphQL, Jira, and captured sessions. AI enhancement is optional.</p></article>
-      <article class="feature-card wide"><div class="card-num">04 / IMPROVE</div><h3>Quality findings become a workflow</h3><p>Bring coverage gaps, specification changes, project health, flakiness, execution failures, and Bug Hunter results into one guarded queue.</p><div class="tag-row"><span class="tag">New</span><span class="tag">Investigating</span><span class="tag">Fixed</span><span class="tag">Verified</span></div></article>
-      <article class="feature-card wide"><div class="card-num">05 / AI</div><h3>AI routing without surprises</h3><p>Choose Copilot, another VS Code model provider, Claude API, or local Ollama. Efficient routing is the default; premium models remain an explicit choice.</p><div class="tag-row"><span class="tag">Same-provider fallback</span><span class="tag">Live model discovery</span><span class="tag">Task-focused prompts</span></div></article>
-      <article class="feature-card"><div class="card-num">06 / OPERATE</div><h3>Connected team workflows</h3><p>Route CI repair work, publish outcomes to Zephyr Scale, expose MCP tools, learn shared styles, and report bugs with redacted diagnostics.</p></article>
-    </div></div></section>
-    <section class="section alt" id="workflow"><div class="shell"><p class="kicker">Try the sample shop</p><h2>Find the second checkout that should never happen.</h2><p class="lede">The local sample contains a deliberate duplicate-order defect. Teach one successful checkout, then confirm that repeating it must leave the order count at one.</p><div class="product-frame scout-preview" aria-label="Karate Scout workspace preview"><div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div><a href="scout-journey.png" aria-label="View the full Scout journey and failure evidence"><img src="scout-journey.png" width="1360" height="2357" alt="Karate Scout sample checkout: linked browser actions and API calls, a passing baseline, and a failed repeat-checkout assertion"></a><p class="preview-caption">The sample checkout in Scout. Browser results, branch evidence, and independent API verification stay distinct. <a href="scout-journey.png">View the full journey ↗</a></p></div><div class="workflow"><article class="workflow-step"><span>01</span><h3>Sign in &amp; teach</h3><p>Start teaching after sign-in. Change quantity, create a cart, and check out once.</p></article><article class="workflow-step"><span>02</span><h3>Confirm the rule</h3><p>Review the captured journey and confirm an order count of at most one for repeated checkout.</p></article><article class="workflow-step"><span>03</span><h3>Explore &amp; inspect</h3><p>Reset the test data and run the variation. Inspect the response showing a duplicate order.</p></article><article class="workflow-step"><span>04</span><h3>Verify in Karate</h3><p>Save the linked suite and run it independently with supported authentication and setup.</p></article></div><p class="compatibility-note">No hosted Scout service is required. Optional AI proposals use your selected provider. HAR alone does not establish browser actions, reusable authentication, or verified tests.</p></div></section>
-    <section class="section"><div class="shell"><div class="cta"><p class="kicker">Start testing</p><h2>Your API already answers. Click to assert.</h2><p>Open a .feature file, click Send above a method step, then hover a field in the response to write the assertion. Or open Karate Scout: Teach a Browser Journey and choose Try the sample shop.</p><div class="hero-actions"><a class="button primary" href="https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator" target="_blank" rel="noreferrer">Install from Marketplace</a><a class="button" href="https://open-vsx.org/extension/MuthuKumarKoodalingam/karate-test-generator" target="_blank" rel="noreferrer">Open VSX</a><a class="button" href="https://github.com/mov2day/KaratePlugin/blob/main/docs/workbench.md" target="_blank" rel="noreferrer">Workbench guide</a><a class="button" href="https://github.com/mov2day/KaratePlugin/blob/main/docs/scout.md" target="_blank" rel="noreferrer">Scout setup guide</a></div></div></div></section>
-  </main>
-  <footer><div class="shell footer-inner"><span>Karate Runner &amp; Workbench 2.1.0 · MIT licensed</span><div class="footer-links"><a href="https://github.com/mov2day/KaratePlugin/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer">Changelog</a><a href="https://github.com/mov2day/KaratePlugin" target="_blank" rel="noreferrer">GitHub</a><a href="https://github.com/mov2day/KaratePlugin/issues" target="_blank" rel="noreferrer">Support</a><a href="https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator" target="_blank" rel="noreferrer">Marketplace</a></div></div></footer>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="wordmark shell" aria-hidden="true">
+  <svg viewBox="0 0 570 94" focusable="false">
+    <path d="M0 0H28V45L56 0H88L52 58L88 120H56L28 72V120H0Z"/>
+    <path fill-rule="evenodd" d="M126 0H158L186 120H158L153 94H131L126 120H98ZM136 70H148L142 36Z"/>
+    <path fill-rule="evenodd" d="M196 0H248C272 0 284 14 284 36C284 52 277 63 264 68L286 120H256L237 72H224V120H196ZM224 24V50H246C253 50 256 45 256 37C256 29 253 24 246 24Z"/>
+    <path fill-rule="evenodd" d="M322 0H354L382 120H354L349 94H327L322 120H294ZM332 70H344L338 36Z"/>
+    <path d="M392 0H480V27H450V120H422V27H392Z"/>
+    <path d="M490 0H570V26H518V47H562V72H518V94H570V120H490Z"/>
+  </svg>
+</header>
+
+<div class="bar">
+  <nav class="shell" aria-label="Main">
+    <ul><li><a href="#gallery">Features</a></li><li><a href="#record">Recording<sup>2.2</sup></a></li><li class="wide"><a href="#releases">Releases</a></li></ul>
+    <a class="mark" href="#main" aria-label="Karate Runner and Workbench, top of page"><svg viewBox="0 0 88 120" aria-hidden="true"><path d="M0 0H28V45L56 0H88L52 58L88 120H56L28 72V120H0Z"/></svg></a>
+    <ul><li class="wide"><a href="https://github.com/mov2day/KaratePlugin" target="_blank" rel="noreferrer">GitHub</a></li><li><a href="https://open-vsx.org/extension/MuthuKumarKoodalingam/karate-test-generator" target="_blank" rel="noreferrer">Open VSX</a></li><li><a href="https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator" target="_blank" rel="noreferrer">Install</a></li></ul>
+  </nav>
+</div>
+
+<main id="main">
+  <div class="intro shell">
+    <h1>See what your failing Karate test sent, and what came back.</h1>
+    <p>Free Karate for Cursor and VS Code. Version 2.2.0 records your runs and opens a failure on the request, the response and your variables. MIT, no account, no license key.</p>
+    <div class="actions">
+      <a class="btn solid" href="https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator" target="_blank" rel="noreferrer">Install from Marketplace</a>
+      <a class="btn" href="https://open-vsx.org/extension/MuthuKumarKoodalingam/karate-test-generator" target="_blank" rel="noreferrer">Install from Open VSX</a>
+    </div>
+  </div>
+
+  <div class="shell" id="record">
+    <article class="tile hero-tile" data-demo>
+      <div class="tile-top"><span><b>Run Inspector</b> · demo with sample data</span><button class="replay" type="button">Replay failure</button></div>
+      <div class="stage replayer">
+        <ol class="steps box" aria-label="Recorded steps">
+          <li data-at="60"><span class="tick" aria-label="passed">✓</span><code>url baseUrl</code></li>
+          <li data-at="210"><span class="tick" aria-label="passed">✓</span><code>def auth = karate.callSingle('login.feature')</code></li>
+          <li class="nest" data-at="360"><span class="tick" aria-label="passed">✓</span><code>method post</code><span class="tag">HTTP</span></li>
+          <li data-at="510"><span class="tick" aria-label="passed">✓</span><code>path 'cart'</code></li>
+          <li data-at="630"><span class="tick" aria-label="passed">✓</span><code>request { coupon: 'SAVE10', qty: 2 }</code></li>
+          <li data-at="780"><span class="tick" aria-label="passed">✓</span><code>method post</code><span class="tag">HTTP</span></li>
+          <li data-at="930"><span class="tick" aria-label="passed">✓</span><code>status 200</code></li>
+          <li class="failed" data-at="1170"><span class="tick" aria-label="failed">✗</span><code>match response.discount == 10</code></li>
+        </ol>
+        <div class="detail">
+          <div class="where" data-at="1380"><b>checkout.feature:14</b><span>failed in Apply coupon and check out</span></div>
+          <pre class="box error" data-at="1470">match failed: EQUALS
+  $ | not equal (NUMBER:NUMBER)
+  0
+  10</pre>
+          <div class="pair">
+            <div class="box" data-at="1680"><span class="label">Request</span><pre>POST /cart
+{ "coupon": "SAVE10",
+  "qty": 2 }</pre></div>
+            <div class="box" data-at="1830"><span class="label">Response <span class="status">200</span></span><pre>{ "total": 100,
+  "discount": 0,
+  "token": "••••••" }</pre></div>
+          </div>
+          <div class="box" data-at="2100">
+            <span class="label">Compared with the last passing run</span>
+            <table class="diff"><thead><tr><th>Field</th><th>Passed</th><th>Now</th></tr></thead>
+              <tbody><tr data-at="2250"><td>response.total</td><td class="was">90</td><td class="now">100</td></tr>
+              <tr data-at="2370"><td>response.discount</td><td class="was">10</td><td class="now">0</td></tr></tbody></table>
+          </div>
+        </div>
+      </div>
+      <div class="tile-foot"><h3>Open a failure on its cause</h3><p>Run, then choose <strong>Inspect run</strong>. You get the failing step with its file and line, the request and response, your variables, and what changed since the scenario last passed. A change is a lead, not proof of the cause.</p></div>
+    </article>
+  </div>
+
+  <div class="shell" id="gallery">
+    <div class="chips" role="group" aria-label="Filter features">
+      <button class="chip" type="button" data-filter="all" aria-pressed="true">Everything<sup>9</sup></button>
+      <button class="chip" type="button" data-filter="debug" aria-pressed="false">Debug a failure<sup>4</sup></button>
+      <button class="chip" type="button" data-filter="write" aria-pressed="false">Write tests<sup>3</sup></button>
+      <button class="chip" type="button" data-filter="create" aria-pressed="false">Generate tests<sup>2</sup></button>
+    </div>
+    <div class="gallery">
+
+      <article class="tile w7" data-group="write" data-demo>
+        <div class="tile-top"><b>Workbench</b><button class="replay" type="button">Replay</button></div>
+        <div class="stage">
+          <div class="box mono"><span class="label">Response 201</span>
+            <div class="field"><span>id: "7f3a9c"</span></div>
+            <div class="field pick" data-at="500"><span>status: "created"</span><span class="pill">value</span></div>
+            <div class="field"><span>items: [2]</span></div>
+          </div>
+          <pre class="box written" data-at="1300">And match response.status == 'created'</pre>
+        </div>
+        <div class="tile-foot"><h3>Click a field, get the assertion</h3><p>Run one step at a time against your real <code>karate-config.js</code>, then click the response to write plain Karate. <a href="https://github.com/mov2day/KaratePlugin/blob/main/docs/workbench.md" target="_blank" rel="noreferrer">Workbench guide</a></p></div>
+      </article>
+
+      <article class="tile w5" data-group="debug" data-demo>
+        <div class="tile-top"><b>Called features</b><button class="replay" type="button">Replay</button></div>
+        <div class="stage">
+          <div class="box tree">
+            <div data-at="150"><span class="tick no">✗</span>karate.callSingle('auth.feature')</div>
+            <div class="d1" data-at="550"><span class="tick">✓</span>path 'badlogin'</div>
+            <div class="d1" data-at="800"><span class="tick">✓</span>method post <span class="tag">401</span></div>
+            <div class="d1" data-at="1200"><span class="tick no">✗</span>status 200</div>
+            <div class="d2" data-at="1600">expected 200, actual 401</div>
+          </div>
+        </div>
+        <div class="tile-foot"><h3>Follow the failure into callSingle</h3><p>Steps and requests inside called features are recorded under the line that called them.</p></div>
+      </article>
+
+      <article class="tile w4" data-group="debug" data-demo>
+        <div class="tile-top"><b>Compare runs</b><button class="replay" type="button">Replay</button></div>
+        <div class="stage">
+          <ul class="outcomes">
+            <li data-at="150"><code>apply coupon</code><span class="badge bad">newly failing</span></li>
+            <li data-at="400"><code>search</code><span class="badge">needs review</span></li>
+            <li data-at="650"><code>refund</code><span class="badge good">fixed</span></li>
+            <li data-at="900"><code>export</code><span class="badge">inconclusive</span></li>
+          </ul>
+        </div>
+        <div class="tile-foot"><h3>Compare two runs</h3><p>Missing or masked evidence is reported as not compared, never as equal.</p></div>
+      </article>
+
+      <article class="tile w8" data-group="debug">
+        <div class="tile-top"><b>Step debugger</b></div>
+        <div class="stage"><div class="shot"><img src="karate-debugger.png" loading="lazy" alt="The Karate debugger paused on a Gherkin step in VS Code, with the variables view showing the scenario's values"></div></div>
+        <div class="tile-foot"><h3>Breakpoints on Karate steps</h3><p>Step over, in and out, pause a running feature, inspect variables and evaluate expressions. Needs Karate 2.1+ and Java 21+.</p></div>
+      </article>
+
+      <article class="tile w6" data-group="write" data-demo>
+        <div class="tile-top"><b>Smart suggestions</b><button class="replay" type="button">Replay</button></div>
+        <div class="stage">
+          <div class="box mono">
+            <div>* path 'orders'</div>
+            <div data-at="300">* method get</div>
+            <div class="ghost" data-at="900">* status 200</div>
+            <div class="ghost" data-at="1150">* match response == '#[]'</div>
+          </div>
+          <p class="mono" data-at="1600"><span class="key">Tab</span> to accept</p>
+        </div>
+        <div class="tile-foot"><h3>The next step, learned from your project</h3><p>Ghost text and completion with no AI model and nothing sent anywhere.</p></div>
+      </article>
+
+      <article class="tile w6" data-group="write">
+        <div class="tile-top"><b>Language support</b></div>
+        <div class="stage"><div class="shot"><img src="karate-language.png" loading="lazy" alt="Karate syntax highlighting and completion in a feature file"></div></div>
+        <div class="tile-foot"><h3>Highlighting, folding, Run and Test Explorer</h3><p>Turns on for Karate files when the official extension is not installed, and leaves plain Cucumber projects alone.</p></div>
+      </article>
+
+      <article class="tile w5" data-group="debug" data-demo>
+        <div class="tile-top"><b>Local recordings</b><button class="replay" type="button">Replay</button></div>
+        <div class="stage">
+          <table class="mask box" style="width:100%">
+            <tbody>
+              <tr data-at="200"><td>Authorization</td><td><span class="dots">••••••</span></td></tr>
+              <tr data-at="450"><td>password</td><td><span class="dots">••••••</span></td></tr>
+              <tr data-at="700"><td>set-cookie</td><td><span class="dots">••••••</span></td></tr>
+              <tr data-at="950"><td>user</td><td>amy</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="tile-foot"><h3>Secret-looking values are masked</h3><p>Masking works by name and pattern. A secret under an ordinary name can still be recorded, so treat recordings like test logs.</p></div>
+      </article>
+
+      <article class="tile w7" data-group="create" data-demo>
+        <div class="tile-top"><b>Mock from a run</b><button class="replay" type="button">Replay</button></div>
+        <div class="stage">
+          <pre class="box"><span data-at="150">Scenario: pathMatches('/users/1') &amp;&amp; methodIs('get')</span>
+<span data-at="500">  * def responseStatus = 200</span>
+<span data-at="800">  * def response = { id: 1, name: 'Amy' }</span></pre>
+        </div>
+        <div class="tile-foot"><h3>Turn recorded responses into a Karate mock</h3><p>It replays what was seen, not how the API behaves. Review it before you rely on it.</p></div>
+      </article>
+
+      <article class="tile w12" data-group="create" data-demo>
+        <div class="tile-top"><b>Generation</b><button class="replay" type="button">Replay</button></div>
+        <div class="stage">
+          <div class="sources">
+            <span data-at="100">OpenAPI</span><span data-at="220">Postman</span><span data-at="340">HAR</span><span data-at="460">GraphQL</span><span data-at="580">Jira</span><span data-at="700">Confluence</span><span data-at="820">Scout browser journeys</span>
+            <span class="out" data-at="1250">→ checkout.feature</span>
+          </div>
+        </div>
+        <div class="tile-foot"><h3>Generate Karate 2.x suites from what you already have</h3><p>A quality gate checks the output before anything is written, and regeneration keeps your edits. <a href="https://github.com/mov2day/KaratePlugin/blob/main/docs/generation.md" target="_blank" rel="noreferrer">Generation guide</a></p></div>
+      </article>
+    </div>
+  </div>
+
+  <section class="block shell">
+    <h2>Before you record</h2>
+    <p>Recording is new in 2.2.0. This is what it needs and where it has limits.</p>
+    <dl class="needs">
+      <div><dt>Karate 2.1+ and Java 21+</dt><dd>The default jar is still Karate 1.5.0.RC3, which is not recorded. After a failed run the extension offers to switch that folder.</dd></div>
+      <div><dt>On by default, stored locally</dt><dd>Recordings stay under <code>target/karate-plugin-runs/</code>. Turn them off with <code>karateDsl.execution.recordRuns</code>.</dd></div>
+      <div><dt>Standalone CLI and Gradle</dt><dd>Maven support is wired but has not been verified against a real Maven build.</dd></div>
+      <div><dt>CI and agents are your choice</dt><dd>You can export the recorder for CI, or let an agent read failures over MCP. The GitHub Actions download has not yet been run against GitHub.</dd></div>
+    </dl>
+    <div class="actions" style="justify-content:flex-start"><a class="btn" href="https://github.com/mov2day/KaratePlugin/blob/main/docs/recorder.md" target="_blank" rel="noreferrer">Read the recording guide</a><a class="btn" href="https://github.com/mov2day/KaratePlugin/blob/main/docs/PRIVACY.md" target="_blank" rel="noreferrer">Read the privacy note</a></div>
+  </section>
+
+  <section class="block shell">
+    <h2>Teach Scout one journey in your browser</h2>
+    <p>Scout watches a signed-in journey, maps its API calls, and saves a Karate suite you can verify independently. Hover the capture to scroll it.</p>
+    <div class="tile"><div class="stage"><a class="shot crop" style="display:block" href="scout-journey.png" aria-label="View the full Scout journey capture"><img src="scout-journey.png" width="1360" height="2357" loading="lazy" alt="Karate Scout on the sample shop: browser actions linked to API calls, a passing baseline and a failed repeat-checkout assertion"></a></div><div class="tile-foot"><p><a href="https://github.com/mov2day/KaratePlugin/blob/main/docs/scout.md" target="_blank" rel="noreferrer">Scout setup guide</a></p></div></div>
+  </section>
+
+  <section class="block shell" id="releases">
+    <h2>Recent releases</h2>
+    <ul class="log">
+      <li><b>2.2.0</b><p>Run recording and the Run Inspector, comparison with the last passing run, mocks from runs, Gradle and CI support.</p><time datetime="2026-12-02">December 2026</time></li>
+      <li><b>2.1.0</b><p>Free Karate language mode, smart suggestions and the step debugger.</p><time datetime="2026-11-05">November 2026</time></li>
+      <li><b>2.0.6</b><p>Karate Workbench: run step by step and click to assert.</p><time datetime="2026-11-04">November 2026</time></li>
+    </ul>
+    <p><a href="https://github.com/mov2day/KaratePlugin/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer">Read the full changelog</a></p>
+  </section>
+
+  <div class="shell">
+    <div class="end">
+      <h2>Open your next red test and see what happened.</h2>
+      <p>Install the extension, set up Karate 2.1 for your folder, run, and open the failure.</p>
+      <div class="actions"><a class="btn solid" href="https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator" target="_blank" rel="noreferrer">Install from Marketplace</a><a class="btn" href="https://open-vsx.org/extension/MuthuKumarKoodalingam/karate-test-generator" target="_blank" rel="noreferrer">Install from Open VSX</a></div>
+    </div>
+  </div>
+</main>
+
+<footer><div class="shell"><span>Karate Runner &amp; Workbench · MIT license</span><nav aria-label="Footer"><a href="https://github.com/mov2day/KaratePlugin" target="_blank" rel="noreferrer">GitHub</a><a href="https://github.com/mov2day/KaratePlugin/issues" target="_blank" rel="noreferrer">Report an issue</a><a href="https://github.com/mov2day/KaratePlugin/blob/main/docs/PRIVACY.md" target="_blank" rel="noreferrer">Privacy</a></nav></div></footer>
+
+<script>
+(function () {
+  var still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var demos = [].slice.call(document.querySelectorAll('[data-demo]'));
+
+  // Plays a tile's timeline once. Without script or with reduced motion the finished state is simply shown.
+  function play(tile) {
+    if (still.matches) return;
+    (tile.timers || []).forEach(clearTimeout);
+    var parts = [].slice.call(tile.querySelectorAll('[data-at]'));
+    parts.forEach(function (p) { p.style.transition = 'none'; p.classList.remove('on'); });
+    tile.classList.add('playing');
+    void tile.offsetWidth;
+    parts.forEach(function (p) { p.style.transition = ''; });
+    var last = 0;
+    tile.timers = parts.map(function (p) {
+      var at = Number(p.getAttribute('data-at')); last = Math.max(last, at);
+      return setTimeout(function () { p.classList.add('on'); }, at);
+    });
+    tile.timers.push(setTimeout(function () { tile.classList.remove('playing'); }, last + 700));
+  }
+
+  demos.forEach(function (tile) {
+    var button = tile.querySelector('.replay');
+    if (button) button.addEventListener('click', function () { play(tile); });
+  });
+
+  if ('IntersectionObserver' in window) {
+    var seen = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { seen.unobserve(e.target); play(e.target); }
+      });
+    }, { threshold: 0.35 });
+    demos.forEach(function (tile) { seen.observe(tile); });
+  }
+
+  var gallery = document.querySelector('.gallery');
+  var chips = [].slice.call(document.querySelectorAll('.chip'));
+  chips.forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      var wanted = chip.getAttribute('data-filter');
+      function apply() {
+        chips.forEach(function (c) { c.setAttribute('aria-pressed', String(c === chip)); });
+        gallery.classList.toggle('filtered', wanted !== 'all');
+        [].forEach.call(gallery.children, function (tile) {
+          tile.hidden = wanted !== 'all' && tile.getAttribute('data-group') !== wanted;
+        });
+      }
+      if (document.startViewTransition && !still.matches) document.startViewTransition(apply);
+      else apply();
+    });
+  });
+}());
+</script>
 </body>
 </html>
