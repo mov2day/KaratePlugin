@@ -5,7 +5,7 @@ All notable changes to the Karate Test Generator extension will be documented in
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.2.0] - 2026-12-02
 
 ### Theme: Run recording and the Run Inspector
 
@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Commands to browse recordings, compare two runs, create a Karate mock from a run, export the recorder for CI and open recordings from GitHub Actions artifacts.
 - MCP tool `get_run_evidence`.
 - See the [recording guide](docs/recorder.md).
+
+### Changed
+- **Runs on Karate 2.1+ are now recorded by default** under `target/karate-plugin-runs/`. Secret-looking values are masked by name and pattern; a secret under an ordinary name or in non-JSON text can still be recorded. Set `karateDsl.execution.recordRuns` to `false` to turn recording off.
+
+### Notes
+- The default jar is still Karate 1.5.0.RC3, which is not recorded.
+- Maven recording has not been verified against a real Maven build, and the GitHub Actions download and CI steps have not been run against GitHub.
+- A project with its own `karate-boot.js` needs `boot.ext('flightrecorder');` for Gradle or Maven runs to be recorded.
 
 ## [2.1.0] - 2026-11-05
 

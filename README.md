@@ -2,7 +2,7 @@
 
 **Free Karate for Cursor and VS Code.**
 
-[![Version](https://img.shields.io/badge/version-2.1.0-1688c9.svg)](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator)
+[![Version](https://img.shields.io/badge/version-2.2.0-1688c9.svg)](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator)
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.108.0+-2c9b69.svg)](https://code.visualstudio.com/)
 [![License](https://img.shields.io/badge/license-MIT-5c6370.svg)](LICENSE)
 
@@ -12,6 +12,7 @@ Everything here is free and MIT, with no account or license key:
 - **Smart suggestions, built in (no AI, nothing sent anywhere):** ghost text for the next step, learned from how your own project writes requests (the same `path` and method followed by the same `status` and `match`), plus workflow rules (`method put` after a body that was created and then changed, `method post` after form fields), plus completion for your own variables, `response.` fields seen in the file, the `karate.*` API, HTTP methods, status codes, headers, `configure` keys, tags, `path` values used elsewhere in the project, `match` operators, `#` markers and `read('...')` paths.
 - **Folding** for Feature, Rule, Background, Scenario, Scenario Outline, Examples and doc-strings.
 - **Run and Test Explorer** for features and scenarios, with CodeLens above each one.
+- **Run Inspector** (Karate 2.1+): runs are recorded locally, so a failure opens with the exact request, response and variables.
 - **Step debugger**: set breakpoints on Karate steps, step over, in and out, pause a running feature, and inspect variables or evaluate expressions. Run **Karate: Debug Feature** or use the `karate-dsl` debug type.
 - **Karate Workbench**: run a scenario one step at a time and click response fields to write assertions.
 - **Test generation** from OpenAPI, Postman, HAR, GraphQL, Confluence and Jira.
@@ -25,6 +26,17 @@ Works in VS Code, Cursor, Windsurf and VSCodium.
 *Click **Send**, click response fields to add `status`, `def` and advanced assertions, then send the next request.*
 
 **Works alongside the official Karate extension.** If it is installed, this extension leaves the language mode to it and keeps providing running, Workbench and generation. The **Karate: Use Karate Language Mode** command switches a file to this extension's mode on request, and `karateDsl.language.autoDetect` turns automatic detection off.
+
+## Version 2.2.0 highlights
+
+2.2.0 adds **run recording** and the **Run Inspector**: open a failed run and see what was sent, what came back and what your variables were.
+
+- **Opens on the cause.** The innermost failing step, with its error, `file:line`, request, response, variables and call chain, including inside called features and `callSingle`.
+- **What changed.** A failure is compared with the last passing run, and you can re-run to that step in Workbench or the debugger (the requests are sent again).
+- **Reuse a recording.** Compare two runs, create a Karate mock from one, bring recordings back from GitHub Actions, or let an agent read the failures through the `get_run_evidence` MCP tool.
+- **Local, and on by default.** Recordings stay under `target/karate-plugin-runs/`. Secret-looking values are masked by name and pattern, so a secret under an ordinary name can still be recorded. Turn it off with `karateDsl.execution.recordRuns`.
+
+Recording needs Karate 2.1+ and Java 21+. The default jar is still Karate 1.5.0.RC3: run **Karate: Set Up Run Recording (Karate 2.1)** to switch a folder. It works with the standalone CLI and Gradle; Maven support has not been verified against a real build, and the GitHub Actions download has not been run against GitHub. See the [recording guide](docs/recorder.md).
 
 ## Version 2.1.0 highlights
 
@@ -142,10 +154,6 @@ If you maintain `common/auth.feature`, declare the supported OpenAPI security-sc
 - **Visible progress for every long-running action** — generation, imports, execution, analysis, repair, Bug Hunter, and exports acknowledge the click immediately, show ongoing activity, and prevent accidental duplicate starts.
 
 All existing command IDs remain available. Several generation settings are deprecated in favor of `.karate-generator.json`; they still work.
-
-## Record runs and inspect failures
-
-On Karate 2.1+ and Java 21+, runs are recorded locally. **Karate: Inspect Last Run** opens on the failing step with the exact request, response and variables, even inside `callSingle`, and shows what changed since the last passing run. Compare two runs, create a mock from one, or bring recordings back from CI. See the [recording guide](docs/recorder.md).
 
 ## What you can do
 
