@@ -170,6 +170,10 @@
         "title": "Karate: Show Test Execution Report"
       },
       {
+        "command": "karate-dsl.openRunInspector",
+        "title": "Karate: Inspect Last Run"
+      },
+      {
         "command": "karate-dsl.showTestHistory",
         "title": "Karate: Show Test History"
       },
@@ -566,6 +570,11 @@
           },
           "default": [],
           "markdownDescription": "Custom Karate CLI arguments appended to every test run. Example: `[\"--threads\", \"5\", \"--configdir\", \"src/test/resources\"]`"
+        },
+        "karateDsl.execution.recordRuns": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Record each Karate 2.1+ run made with the standalone CLI to `target/karate-plugin-runs/<run>/run-bundle.json`: every request and response, and the variables at a failed step. Secret-looking values are masked and nothing leaves your machine. Needs Karate 2.1 or newer; ignored otherwise."
         },
         "karateDsl.execution.jarPath": {
           "type": "string",
@@ -1119,7 +1128,7 @@
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src --ext ts",
-    "verify": "npm run build:webview && node ./scripts/check-webview-assets.cjs && node ./scripts/check-webview-protocol.cjs && node ./scripts/check-management-webview-contract.cjs && node ./scripts/check-contributions.cjs && node ./scripts/test-telemetry-collector.cjs && node ./scripts/test-management-search.cjs && npm run test:execution && npm run test:language && npm run test:grammar && npm run test:debug && npm run test:ai-routing && npm run test:scout && npm run test:workbench && npm run test:generation && npm run typecheck && npm run lint && npm run package:check",
+    "verify": "npm run build:webview && node ./scripts/check-webview-assets.cjs && node ./scripts/check-webview-protocol.cjs && node ./scripts/check-management-webview-contract.cjs && node ./scripts/check-contributions.cjs && node ./scripts/test-telemetry-collector.cjs && node ./scripts/test-management-search.cjs && npm run test:execution && npm run test:language && npm run test:grammar && npm run test:debug && npm run test:recorder && npm run test:ai-routing && npm run test:scout && npm run test:workbench && npm run test:generation && npm run typecheck && npm run lint && npm run package:check",
     "test:execution": "npm run compile && node ./scripts/test-execution-engine.cjs",
     "test:generation": "npm run compile && node ./scripts/test-generation.cjs",
     "test:ai-routing": "npm run compile && node ./scripts/test-ai-routing.cjs",
@@ -1135,6 +1144,7 @@
     "test:language": "npm run compile && node ./scripts/test-language.cjs",
     "test:grammar": "vscode-tmgrammar-test -g syntaxes/karate.tmLanguage.json 'src/test/fixtures/language/*.feature'",
     "test:debug": "npm run compile && npm run build:host && node ./scripts/test-debug-host.cjs",
+    "test:recorder": "npm run compile && npm run build:host && node ./scripts/test-recorder-engine.cjs && node ./scripts/test-recorder-host.cjs",
     "test:language:vscode": "npm run compile && npm run build:host && npm run build:extension && node ./scripts/test-language-vscode.cjs"
   },
   "devDependencies": {

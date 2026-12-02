@@ -102,6 +102,8 @@ export interface TestExecutionResult {
     status: 'success' | 'failed' | 'error';
     error?: string;
     flakiness?: FlakinessSummary;
+    /** Path of the flight recorder's run bundle for this run, when one was written. */
+    recording?: string;
 }
 
 export interface TestSummary {

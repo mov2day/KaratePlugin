@@ -12,6 +12,7 @@ import { readExecutionSettings } from './ExecutionSettings';
 import { ProcessResult } from './ProcessRunner';
 import { ConfigDiscovery } from './ConfigDiscovery';
 import { karateV2Preflight } from './KarateV2Preflight';
+import { RUN_BUNDLE_FILE } from '../recorder/RunRecorder';
 
 /**
  * Main orchestrator for Karate test execution
@@ -129,6 +130,10 @@ export class TestExecutor {
                 duration,
                 status: parsedResult.status!
             };
+            const bundle = path.join(outputDirectory, RUN_BUNDLE_FILE);
+            if (project.strategy === 'cli' && fs.existsSync(bundle)) {
+                result.recording = bundle;
+            }
 
             logger.info(`Test execution completed: ${result.status}`);
             logger.info(`Summary: ${result.summary.passed} passed, ${result.summary.failed} failed, ${result.summary.skipped} skipped`);

@@ -7,6 +7,16 @@ const path = require('path');
 const sourceDir = path.join(__dirname, '..', 'workbench-host');
 const sources = fs.readdirSync(sourceDir).filter(file => file.endsWith('.java')).map(file => path.join(sourceDir, file));
 const output = path.join(__dirname, '..', 'resources', 'workbench', 'host');
+// Compile-time stand-ins for Karate interfaces (for classes Karate loads by name, such as the recorder's --listener).
+// They compile into a scratch directory and are never copied to the package: the real interfaces come from Karate.
+const stubDir = path.join(sourceDir, 'stubs');
+function stubSources(dir) {
+  if (!fs.existsSync(dir)) { return []; }
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const full = path.join(dir, entry.name);
+    return entry.isDirectory() ? stubSources(full) : entry.name.endsWith('.java') ? [full] : [];
+  });
+}
 
 function javac() {
   const home = process.env.JAVA_HOME;
@@ -26,10 +36,17 @@ if (!compiler) {
 
 fs.rmSync(output, { recursive: true, force: true });
 fs.mkdirSync(output, { recursive: true });
-const result = childProcess.spawnSync(compiler, ['--release', '21', '-Xlint:all', '-d', output, ...sources], { encoding: 'utf8' });
+const scratch = fs.mkdtempSync(path.join(require('os').tmpdir(), 'karate-host-'));
+const result = childProcess.spawnSync(compiler, ['--release', '21', '-Xlint:all', '-d', scratch, ...sources, ...stubSources(stubDir)], { encoding: 'utf8' });
 if (result.status !== 0) {
+  fs.rmSync(scratch, { recursive: true, force: true });
   console.error(result.stderr || result.stdout || 'javac failed');
   process.exit(1);
 }
+// Keep the host's own classes (top level of the scratch directory); the stub packages stay behind.
+for (const file of fs.readdirSync(scratch).filter(name => name.endsWith('.class'))) {
+  fs.copyFileSync(path.join(scratch, file), path.join(output, file));
+}
+fs.rmSync(scratch, { recursive: true, force: true });
 const classes = fs.readdirSync(output).filter(file => file.endsWith('.class'));
 console.log(`Workbench host built (${classes.length} classes) -> ${path.relative(process.cwd(), output)}`);

@@ -23,7 +23,8 @@ const defaults: ExecutionRuntimeSettings = {
     jarPath: '',
     karateVersion: '',
     mavenGoal: 'test',
-    gradleTask: 'test'
+    gradleTask: 'test',
+    recordRuns: true
 };
 
 suite('Execution engine', () => {

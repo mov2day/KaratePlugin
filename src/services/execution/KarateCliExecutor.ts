@@ -8,6 +8,7 @@ import { buildKarateArguments, reportFormatArguments } from './ExecutionArgument
 import { ExecutionRuntimeSettings, readExecutionSettings } from './ExecutionSettings';
 import { KNOWN_JAR_SHA256, downloadVerified, isSafeVersion, karateJarUrl } from './KarateJarDownloader';
 import { ProcessResult, ProcessRunner } from './ProcessRunner';
+import { planRecorder } from '../recorder/RunRecorder';
 import { ResolvedExecutionProject } from './ProjectExecutionResolver';
 
 /**
@@ -193,18 +194,30 @@ export class KarateCliExecutor {
             if (!fs.existsSync(fullPath)) throw new Error(`Configured classpath entry was not found: ${fullPath}`);
             if (!discoveredClasspath.includes(fullPath)) discoveredClasspath.push(fullPath);
         }
+        const environment = settings.systemProperties['karate.env'] || options.environment;
+        // The flight recorder observes the run through Karate's own --listener option; tags, threads, reports and the
+        // exit code are unchanged. It is skipped (never an error) when it cannot apply.
+        const recorder = planRecorder({
+            enabled: settings.recordRuns,
+            extensionPath,
+            karateVersion: jar.version,
+            outputDirectory,
+            environment,
+            userKarateArgs: settings.karateArgs
+        });
+        if (recorder.skipReason) logger.info(`Run recording off: ${recorder.skipReason}`);
         const args = [
             ...settings.jvmArgs,
             ...Object.entries(settings.systemProperties).map(([key, value]) => `-D${key}=${value}`),
-            '-cp', [jar.jarPath, ...discoveredClasspath].join(path.delimiter),
+            ...(recorder.launch?.systemProperties ?? []),
+            '-cp', [jar.jarPath, ...discoveredClasspath, ...(recorder.launch?.classpath ?? [])].join(path.delimiter),
             'com.intuit.karate.Main',
             ...buildKarateArguments(options, project.configDir)
         ];
-        const environment = settings.systemProperties['karate.env'] || options.environment;
         if (environment) args.push('--env', environment);
         // Karate 2 only writes HTML by default; the extension reads Cucumber JSON.
         const formats = jar.version.startsWith('2') || jar.customPath ? reportFormatArguments(settings.karateArgs) : [];
-        args.push('--output', outputDirectory, ...formats, ...settings.karateArgs);
+        args.push('--output', outputDirectory, ...formats, ...settings.karateArgs, ...(recorder.launch?.karateArgs ?? []));
         logger.info(`Executing Karate CLI in ${project.projectRoot}; report output ${outputDirectory}`);
         return ProcessRunner.run('java', args, project.projectRoot, cancellationToken);
     }
