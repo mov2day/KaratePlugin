@@ -1,10 +1,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { TestExecutionResult } from '../types';
+import { ScenarioResult, TestExecutionResult } from '../types';
 import { logger } from '../utils/logger';
 import { CiFailureExtractor } from '../services/ci/CiFailureExtractor';
 import { GitHubActionsClient } from '../services/ci/GitHubActionsClient';
+import { ConfigDiscovery } from '../services/execution/ConfigDiscovery';
 import { KarateCliExecutor } from '../services/execution/KarateCliExecutor';
 import { readExecutionSettings } from '../services/execution/ExecutionSettings';
 import { mockFromRun } from '../services/recorder/MockFromRun';
@@ -33,6 +34,9 @@ export class RecorderCommands implements vscode.Disposable {
             });
         this.subscriptions.push(
             command('karate-dsl.openRunInspector', arg => this.inspector.show(typeof arg === 'string' ? arg : undefined)),
+            // The result lens above a Scenario.
+            vscode.commands.registerCommand('karate-dsl.showScenarioDetails', (scenario?: ScenarioResult, recording?: string, file?: string) =>
+                this.showScenario(scenario, recording, file)),
             command('karate-dsl.enableRunRecording', () => this.enableRecording()),
             // Internal: lets Test Explorer runs make the same offer.
             command('karate-dsl.offerRecording', async result => this.offerAfterRun(result as TestExecutionResult)),
@@ -49,6 +53,19 @@ export class RecorderCommands implements vscode.Disposable {
             command('karate-dsl.openCiRecording', () => this.openCiRecording()),
             command('karate-dsl.exportRecorderForCi', () => this.exportForCi())
         );
+    }
+
+    private async showScenario(scenario?: ScenarioResult, recording?: string, file?: string): Promise<void> {
+        if (!scenario) { return; }
+        if (recording && fs.existsSync(recording)) {
+            await this.inspector.show(recording, { file, line: scenario.line, name: scenario.name });
+            return;
+        }
+        const runs = 'Open Runs';
+        const summary = `${scenario.name}: ${scenario.status} in ${(scenario.duration / 1000).toFixed(2)}s`;
+        const message = scenario.error ? `${summary}. ${scenario.error.split(/\r?\n/)[0].slice(0, 300)}` : summary;
+        const show = scenario.status === 'failed' ? vscode.window.showErrorMessage : vscode.window.showInformationMessage;
+        if (await show(message, runs) === runs) { await vscode.commands.executeCommand('karate-dsl.showExecutionReport'); }
     }
 
     /** After a failed run that could not be recorded, offers Karate 2.1 once per window. */
@@ -72,7 +89,9 @@ export class RecorderCommands implements vscode.Disposable {
         if (!folder) { vscode.window.showWarningMessage('Open a workspace folder first.'); return; }
         const config = vscode.workspace.getConfiguration('karateDsl.execution', folder.uri);
         const settings = readExecutionSettings(folder.uri.fsPath);
-        if (['pom.xml', 'build.gradle', 'build.gradle.kts'].some(f => fs.existsSync(path.join(folder.uri.fsPath, f))) && settings.defaultBuildTool !== 'cli') {
+        // A build file alone is not enough: without a Java runner, runs fall back to the standalone jar.
+        if (['pom.xml', 'build.gradle', 'build.gradle.kts'].some(f => fs.existsSync(path.join(folder.uri.fsPath, f)))
+            && settings.defaultBuildTool !== 'cli' && ConfigDiscovery.findRunnerClasses(folder.uri.fsPath).length > 0) {
             await config.update('recordRuns', true, vscode.ConfigurationTarget.WorkspaceFolder);
             vscode.window.showInformationMessage('Recording is on. Maven and Gradle runs are recorded when the project itself uses Karate 2.1 or newer.');
             return;

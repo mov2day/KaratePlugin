@@ -292,7 +292,7 @@ export function renderInspectorHtml(nonce: string, cspSource: string): string {
     if (!event.data || event.data.type !== 'run') return;
     model = event.data.model;
     renderHeader();
-    if (model.scenarios.length) { select(model.scenarios[0]); }
+    if (model.scenarios.length) { select(model.scenarios.filter(function (x) { return x.id === event.data.focus; })[0] || model.scenarios[0]); }
     else { scenario = null; clear($('scenarios')); clear($('steps')); clear($('detail')); $('detail').appendChild(el('p', 'empty muted', 'No scenarios were recorded.')); }
   });
   vscode.postMessage({ type: 'ready' });

@@ -106,7 +106,7 @@ export class TestCodeLensProvider implements vscode.CodeLensProvider {
                     codeLenses.push(new vscode.CodeLens(range, {
                         title: `${status} (${duration})`,
                         command: 'karate-dsl.showScenarioDetails',
-                        arguments: [scenarioResult]
+                        arguments: [scenarioResult, this.latestResult?.recording, document.uri.fsPath]
                     }));
                 }
             }

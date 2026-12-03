@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Runs on Karate 2.1+ are now recorded by default** under `target/karate-plugin-runs/`. Secret-looking values are masked by name and pattern; a secret under an ordinary name or in non-JSON text can still be recorded. Set `karateDsl.execution.recordRuns` to `false` to turn recording off.
 
+### Fixed
+- The result lens above a Scenario failed with "command 'karate-dsl.showScenarioDetails' not found"; it now opens the Run Inspector, or shows the result when the run was not recorded.
+- The Copilot activity status bar item pointed at a command that did not exist.
+- Execution settings can now be set per workspace folder.
+
 ### Notes
 - The default jar is still Karate 1.5.0.RC3, which is not recorded.
 - Maven recording has not been verified against a real Maven build, and the GitHub Actions download and CI steps have not been run against GitHub.

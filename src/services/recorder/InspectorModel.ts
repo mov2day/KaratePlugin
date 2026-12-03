@@ -223,3 +223,14 @@ export function replayTarget(model: InspectorModel, scenarioId: string, key: str
     const top = chain?.[chain.length - 1];
     return top ? { feature: top.file, featureLine: top.line, file: row.file, line: row.line } : undefined;
 }
+
+/** Recorded lines count from 1 (as Karate reports them); Workbench and the editor count from 0. */
+export function editorLine(recordedLine: number | undefined): number | undefined {
+    return recordedLine && recordedLine > 0 ? recordedLine - 1 : undefined;
+}
+
+/** The scenario to open on: the one at this file and line, else the one with this name. */
+export function findScenario(model: InspectorModel, focus: { file?: string; line?: number; name?: string }): string | undefined {
+    const inFile = model.scenarios.filter(s => !focus.file || s.file === focus.file);
+    return (inFile.find(s => focus.line !== undefined && s.line === focus.line) ?? inFile.find(s => !!focus.name && s.title === focus.name))?.id;
+}

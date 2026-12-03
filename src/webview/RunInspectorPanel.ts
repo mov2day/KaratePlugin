@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { randomBytes } from 'crypto';
-import { InspectorModel, addLastGreenComparisons, buildInspectorModel, inspectorFiles, replayTarget } from '../services/recorder/InspectorModel';
+import { InspectorModel, addLastGreenComparisons, buildInspectorModel, editorLine, findScenario, inspectorFiles, replayTarget } from '../services/recorder/InspectorModel';
 import { RunBundle, readRunBundle } from '../services/recorder/RunBundle';
 import { bestPathMatch, listRecordings } from '../services/recorder/RunHistory';
 import { RUN_BUNDLE_FILE } from '../services/recorder/RunRecorder';
@@ -16,9 +16,10 @@ export class RunInspectorPanel implements vscode.Disposable {
     private panel: vscode.WebviewPanel | undefined;
     private model: InspectorModel | undefined;
     private ready = false;
+    private focus: string | undefined;
 
-    /** Opens the given bundle, or the newest one in the workspace. */
-    async show(bundlePath?: string): Promise<void> {
+    /** Opens the given bundle, or the newest one in the workspace, optionally on one scenario. */
+    async show(bundlePath?: string, focus?: { file?: string; line?: number; name?: string }): Promise<void> {
         const file = bundlePath ?? (await RunInspectorPanel.findBundles())[0]?.path;
         if (!file) {
             const setUp = 'Set up recording';
@@ -34,6 +35,7 @@ export class RunInspectorPanel implements vscode.Disposable {
         }
         this.model = buildInspectorModel(bundle);
         addLastGreenComparisons(this.model, bundle, RunInspectorPanel.olderRuns(file));
+        this.focus = focus ? findScenario(this.model, focus) : undefined;
         if (this.panel) {
             this.panel.reveal(undefined, false);
             this.post();
@@ -57,7 +59,7 @@ export class RunInspectorPanel implements vscode.Disposable {
     }
 
     private post(): void {
-        if (this.ready && this.model) { void this.panel?.webview.postMessage({ type: 'run', model: this.model }); }
+        if (this.ready && this.model) { void this.panel?.webview.postMessage({ type: 'run', model: this.model, focus: this.focus }); }
     }
 
     private async handle(message: { type?: string; file?: unknown; line?: unknown; mode?: unknown; scenario?: unknown; key?: unknown }): Promise<void> {
@@ -93,9 +95,14 @@ export class RunInspectorPanel implements vscode.Disposable {
             return;
         }
         if (mode === 'workbench') {
+            const line = editorLine(target.featureLine);
+            if (line === undefined) {
+                vscode.window.showWarningMessage('The recording does not say which line failed.');
+                return;
+            }
             const editor = await RunInspectorPanel.reveal(feature, target.featureLine, vscode.ViewColumn.Beside);
             // Workbench asks for confirmation itself before writing to a production-looking environment.
-            await vscode.commands.executeCommand('karate-dsl.workbench.runToCursor', editor.document.uri, target.featureLine);
+            await vscode.commands.executeCommand('karate-dsl.workbench.runToCursor', editor.document.uri, line);
             return;
         }
         const go = 'Debug';

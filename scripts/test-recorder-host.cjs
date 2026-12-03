@@ -267,3 +267,63 @@ describe('Mock generated from a recording', { skip }, () => {
     } finally { mock.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
   });
 });
+
+describe('KarateRecorder (secrets outside JSON)', { skip }, () => {
+  let dir; let server; let bundle; let text;
+  before(async () => {
+    server = await new Promise(resolve => {
+      const s = http.createServer((req, res) => {
+        req.resume();
+        req.on('end', () => {
+          if (req.url.startsWith('/xml')) { res.writeHead(200, { 'content-type': 'application/xml' }); return res.end('<a><password>xmlSecret99</password></a>'); }
+          res.writeHead(200, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ sessionState: 'passed', ok: 1 }));
+        });
+      });
+      s.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rec-leak-'));
+    fs.writeFileSync(path.join(dir, 'leak.feature'), [
+      'Feature: leaks', '  Scenario: query form xml', `    * url 'http://127.0.0.1:${server.address().port}'`,
+      "    * path 'q'", "    * param access_token = 'querySecret77'", '    * method get',
+      "    * path 'form'", "    * form field client_secret = 'formSecret88'", "    * form field user = 'amy'", '    * method post',
+      "    * path 'xml'", '    * method get', "    * match response.a.password == 'nope'", ''
+    ].join('\n'));
+    const out = path.join(dir, 'bundle.json');
+    await new Promise(resolve => childProcess.spawn('java', ['-DkarateRecorder.out=' + out, '-cp', [hostDir, jar].join(path.delimiter), 'com.intuit.karate.Main',
+      '--listener', 'KarateRecorderListener', '--output', path.join(dir, 'reports'), path.join(dir, 'leak.feature')], { cwd: dir, stdio: 'ignore' }).on('close', resolve));
+    text = fs.readFileSync(out, 'utf8');
+    bundle = JSON.parse(text);
+  });
+  after(() => { server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+  test('masks secrets in query strings, form bodies and XML, and wherever they are repeated', () => {
+    for (const secret of ['querySecret77', 'formSecret88', 'xmlSecret99']) { assert.equal(text.includes(secret), false, secret); }
+    const urls = bundle.runtimes[0].steps.flatMap(s => s.exchanges.map(e => e.request));
+    assert.match(urls[0].url, /access_token=••••••$/);
+    assert.match(urls[1].body, /client_secret=••••••/);
+    assert.match(urls[1].body, /user=amy/);
+  });
+
+  test('never rewrites the fields that give the recording its shape', () => {
+    // A value under a secret-looking name ("sessionState": "passed") must not blank out statuses.
+    assert.equal(bundle.runtimes[0].status, 'failed');
+    assert.ok(bundle.runtimes[0].steps.some(s => s.status === 'passed'));
+  });
+});
+
+describe('Recorder exported for CI', { skip }, () => {
+  test('runs from only the files "Export Recorder for CI" copies', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rec-ci-'));
+    const exported = path.join(dir, 'host');
+    fs.mkdirSync(exported);
+    // Keep this pattern in step with RecorderCommands.exportForCi.
+    for (const name of fs.readdirSync(hostDir).filter(f => /^(?:KarateRecorder|KarateWorkbenchHost\$Json)/.test(f))) { fs.copyFileSync(path.join(hostDir, name), path.join(exported, name)); }
+    fs.writeFileSync(path.join(dir, 'a.feature'), 'Feature: a\n  Scenario: b\n    * def x = 1\n');
+    const out = path.join(dir, 'bundle.json');
+    await new Promise(resolve => childProcess.spawn('java', ['-DkarateRecorder.out=' + out, '-cp', [jar, exported].join(path.delimiter), 'com.intuit.karate.Main',
+      '--listener', 'KarateRecorderListener', '--output', path.join(dir, 'reports'), path.join(dir, 'a.feature')], { cwd: dir, stdio: 'ignore' }).on('close', resolve));
+    assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).summary.scenariosPassed, 1);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});

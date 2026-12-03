@@ -49,9 +49,9 @@ Agents connected to the extension's MCP server can call `get_run_evidence` to re
 
 Recordings are `target/karate-plugin-runs/<run>/run-bundle.json`. See [Privacy](PRIVACY.md#run-recordings).
 
-Masked before writing: authorization, cookie, token, password, API key and similar headers, query parameters, JSON
-fields and variables; Bearer and JWT values; and any repeat of those values elsewhere in the recording, including error
-messages. Masking works by name and pattern: **a secret under an innocent name, or in non-JSON text, can be recorded.**
+Masked before writing: authorization, cookie, token, password, API key and similar headers, query parameters, JSON,
+form and XML fields and variables; Bearer and JWT values; and any repeat of those values elsewhere in the recording, including error
+messages. Masking works by name and pattern: **a secret under an innocent name, in a URL path or in free text can be recorded.**
 
-Limits: bodies are cut at 64 KB, error text at 8 KB, binary bodies are not stored. Paths in a recording are those of
+Limits: bodies are cut at 64 KB (and no more are stored after 48 MB in one run), error text at 8 KB, binary bodies are not stored. Paths in a recording are those of
 the machine that ran it.

@@ -4,7 +4,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { CiFailureExtractor } from '../../services/ci/CiFailureExtractor';
-import { addLastGreenComparisons, buildInspectorModel, replayTarget } from '../../services/recorder/InspectorModel';
+import { addLastGreenComparisons, buildInspectorModel, editorLine, findScenario, replayTarget } from '../../services/recorder/InspectorModel';
+import { parseFeature, scenarioAtLine, stepAtLine } from '../../services/workbench/GherkinSteps';
 import { mockFromRun } from '../../services/recorder/MockFromRun';
 import { shouldOfferKarate2 } from '../../services/recorder/RecordingOffer';
 import { RunBundle, parseRunBundle } from '../../services/recorder/RunBundle';
@@ -159,5 +160,25 @@ suite('Recorded run reuse', () => {
         for (const change of [{ status: 'success' }, { needsKarate2: false }, { dismissed: true }, { offeredThisSession: true }]) {
             assert.ok(!shouldOfferKarate2({ ...state, ...change }));
         }
+    });
+});
+
+suite('Replay and result lens', () => {
+    test('hands Workbench the failing step, not the one after it', () => {
+        const feature = ['Feature: f', '  Scenario: s', "    * url 'http://x'", '    * method get', '    * status 500', "    * method delete"].join('\n');
+        // Karate reports line 5 (counting from 1) for the failing "status 500".
+        const parsed = parseFeature(feature);
+        const line = editorLine(5)!;
+        const hit = stepAtLine(scenarioAtLine(parsed, line)!, line)!;
+        assert.match(hit.step.text, /status 500/);
+        assert.strictEqual(editorLine(undefined), undefined);
+        assert.strictEqual(editorLine(0), undefined);
+    });
+
+    test('opens the Inspector on the scenario behind a result lens', () => {
+        const model = buildInspectorModel(run());
+        assert.strictEqual(findScenario(model, { file: '/ci/work/features/shop.feature', line: 3 }), 'r1');
+        assert.strictEqual(findScenario(model, { name: 'checkout' }), 'r1');
+        assert.strictEqual(findScenario(model, { file: '/other.feature', name: 'checkout' }), undefined);
     });
 });

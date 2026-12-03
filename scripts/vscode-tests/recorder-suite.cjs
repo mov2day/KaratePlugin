@@ -41,6 +41,25 @@ exports.run = async function run() {
     await vscode.commands.executeCommand('karate-dsl.openRunInspector');
     await until(() => vscode.window.tabGroups.all.some(g => g.tabs.some(t => t.label === 'Karate Run Inspector')), 'the Inspector tab', 20000);
     notes.push('Inspect Last Run found the recording and opened the Inspector tab');
+
+    // Folder settings must be writable: the Karate 2.1 setup writes these per folder.
+    const folder = vscode.workspace.workspaceFolders[0].uri;
+    for (const [key, value] of [['karateVersion', '2.1.4'], ['recordRuns', true], ['keepRecordings', 5]]) {
+      await vscode.workspace.getConfiguration('karateDsl.execution', folder).update(key, value, vscode.ConfigurationTarget.WorkspaceFolder);
+    }
+    await vscode.workspace.getConfiguration('karateDsl.execution', folder).update('recordRuns', false, vscode.ConfigurationTarget.WorkspaceFolder);
+    await vscode.commands.executeCommand('karate-dsl.enableRunRecording');
+    await until(() => vscode.workspace.getConfiguration('karateDsl.execution', folder).get('recordRuns') === true, 'the setup command to switch recording on', 20000);
+    notes.push('folder settings are writable and the setup command works');
+
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await vscode.commands.executeCommand('karate-dsl.showScenarioDetails', { name: 'fails', line: 4, status: 'failed', duration: 3, steps: [] }, bundle, feature.fsPath);
+    await until(() => vscode.window.tabGroups.all.some(g => g.tabs.some(t => t.label === 'Karate Run Inspector')), 'the Inspector from a result lens', 20000);
+    const lenses = await vscode.commands.executeCommand('vscode.executeCodeLensProvider', feature, 50);
+    const registered = await vscode.commands.getCommands(true);
+    const dead = lenses.filter(l => l.command && l.command.command.startsWith('karate') && !registered.includes(l.command.command));
+    assert.deepStrictEqual(dead.map(l => l.command.command), []);
+    notes.push(`result lens opens the Inspector; ${lenses.length} lenses all point at real commands`);
   } catch (error) {
     result = 'FAIL';
     notes.push(String(error && error.stack || error));
