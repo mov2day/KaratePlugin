@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Run recording is opt-in** (`karateDsl.execution.recordRuns`, off by default). Turn it on with **Karate: Set Up Run Recording** or from the offer after a failed run. Secret-looking values are masked by name and pattern; a secret under an ordinary name, in a URL path or in free text can still be recorded.
 
 ### Fixed
+- **Open** on a scenario in Runs could fail with "This scenario no longer resolves inside the selected workspace", for projects in a subfolder, `classpath:` paths and Karate 1.x dotted names. Run history now stores workspace-relative paths.
 - The result lens above a Scenario failed with "command 'karate-dsl.showScenarioDetails' not found"; it now opens the Run Inspector, or shows the result when the run was not recorded.
 - The Copilot activity status bar item pointed at a command that did not exist.
 - Execution settings can now be set per workspace folder.

@@ -1,3 +1,5 @@
+import * as path from 'path';
+import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { TestExecutionResult } from '../../types';
 import { logger } from '../../utils/logger';
@@ -102,6 +104,7 @@ export class TestHistoryService {
         const options = result.options;
         return {
             ...result,
+            features: result.features?.map(feature => ({ ...feature, relativePath: this.featureRelativePath(feature) })),
             options: {
                 ...options,
                 target: Array.isArray(options.target)
@@ -111,6 +114,18 @@ export class TestHistoryService {
                 configDir: options.configDir ? this.toRelativePath(options.configDir) : undefined
             }
         };
+    }
+
+    /**
+     * Parsers report feature paths relative to where Karate ran, which in a nested project is not the workspace.
+     * History is matched and opened by workspace-relative path, so store that whenever the real file is known.
+     */
+    private featureRelativePath(feature: { relativePath: string; absolutePath: string }): string {
+        const file = feature.absolutePath;
+        if (!file || !path.isAbsolute(file) || !fs.existsSync(file)) return feature.relativePath;
+        const relative = path.relative(this.workspaceRoot, file);
+        if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return feature.relativePath;
+        return relative.replace(/\\/g, '/');
     }
 
     /** Rehydrate persisted run targets only at the execution-service boundary. */

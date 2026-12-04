@@ -9,6 +9,7 @@ import { ExecutionRuntimeSettings } from '../../services/execution/ExecutionSett
 import { KNOWN_JAR_SHA256, downloadVerified, isSafeVersion, karateJarUrl } from '../../services/execution/KarateJarDownloader';
 import { ProjectExecutionResolver } from '../../services/execution/ProjectExecutionResolver';
 import { ResultParser } from '../../services/execution/ResultParser';
+import { resolveFeatureFile } from '../../services/workspace/resolveFeature';
 import { TestExecutionOptions } from '../../types';
 
 const defaults: ExecutionRuntimeSettings = {
@@ -245,5 +246,42 @@ class VerifyMocksTest { void run() { Runner.path("classpath:mocks").parallel(1);
         const dest = path.join(os.tmpdir(), `karate-dl-${Date.now()}.jar`);
         await assert.rejects(downloadVerified('http://example.com/a.jar', dest, undefined), /non-https/);
         assert.ok(!fs.existsSync(dest));
+    });
+});
+
+suite('Opening a scenario from run results', () => {
+    let root: string;
+    let outside: string;
+    const write = (file: string): string => {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, 'Feature: f\n');
+        return file;
+    };
+    setup(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'resolve-')); outside = fs.mkdtempSync(path.join(os.tmpdir(), 'resolve-out-')); });
+    teardown(() => { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(outside, { recursive: true, force: true }); });
+    const all = (...files: string[]) => async () => files;
+
+    test('finds a feature reported relative to a nested build project', async () => {
+        const file = write(path.join(root, 'services/cart/src/test/java/cart.feature'));
+        assert.strictEqual(await resolveFeatureFile({ workspaceRoot: root, value: 'src/test/java/cart.feature', workingDirectories: ['services/cart'] }), file);
+        assert.strictEqual(await resolveFeatureFile({ workspaceRoot: root, value: 'src/test/java/cart.feature', allFeatures: all(file) }), file, 'also without run history');
+    });
+
+    test('understands classpath and Karate 1.x dotted names', async () => {
+        const classpath = write(path.join(root, 'src/test/resources/users/get.feature'));
+        const dotted = write(path.join(root, 'src/test/test_linter.feature'));
+        assert.strictEqual(await resolveFeatureFile({ workspaceRoot: root, value: 'classpath:users/get.feature' }), classpath);
+        assert.strictEqual(await resolveFeatureFile({ workspaceRoot: root, value: 'src.test.test_linter' }), dotted);
+        assert.strictEqual(await resolveFeatureFile({ workspaceRoot: root, value: classpath }), classpath, 'an absolute path inside the workspace');
+    });
+
+    test('refuses to guess between equal names or to leave the workspace', async () => {
+        const a = write(path.join(root, 'a/x.feature'));
+        const b = write(path.join(root, 'b/x.feature'));
+        const stray = write(path.join(outside, 'secret.feature'));
+        assert.strictEqual(await resolveFeatureFile({ workspaceRoot: root, value: 'x.feature', allFeatures: all(a, b) }), undefined);
+        assert.strictEqual(await resolveFeatureFile({ workspaceRoot: root, value: stray, allFeatures: all(stray) }), undefined);
+        assert.strictEqual(await resolveFeatureFile({ workspaceRoot: root, value: path.relative(root, stray) }), undefined);
+        assert.strictEqual(await resolveFeatureFile({ workspaceRoot: root, value: 'missing.feature', allFeatures: all(a) }), undefined);
     });
 });
