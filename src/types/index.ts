@@ -104,8 +104,8 @@ export interface TestExecutionResult {
     flakiness?: FlakinessSummary;
     /** Path of the flight recorder's run bundle for this run, when one was written. */
     recording?: string;
-    /** The run used the default Karate 1.x jar, so it could not be recorded. */
-    recordingNeedsKarate2?: boolean;
+    /** The run was not recorded because recording is off, or the default Karate 1.x jar was used. */
+    recordingNotSetUp?: boolean;
 }
 
 export interface TestSummary {

@@ -10,15 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Theme: Run recording and the Run Inspector
 
 ### Added
-- **Run recording** for Karate 2.1+ on the standalone CLI and Gradle (Maven is wired but not yet verified): every step, request and response, and variables at a failed step, with secret-looking values masked. Called features and `callSingle` are included. Setting `karateDsl.execution.recordRuns` (on by default) and `karateDsl.execution.keepRecordings`.
+- **Run recording** for Karate 2.1+ on the standalone CLI and Gradle (Maven is wired but not yet verified): every step, request and response, and variables at a failed step, with secret-looking values masked. Called features and `callSingle` are included. Settings `karateDsl.execution.recordRuns` (off by default) and `karateDsl.execution.keepRecordings`.
 - **Run Inspector** (**Karate: Inspect Last Run**): opens on the failing step with its request, response, variables and call chain, compares with the last passing run, and re-runs to that step in Workbench or the debugger. Linked from failure notifications and Test Explorer.
-- **Set up prompt** offering Karate 2.1 after a failed run on the default 1.x jar, and **Karate: Set Up Run Recording (Karate 2.1)**.
+- **Set up prompt** offering run recording after a failed run (and Karate 2.1 when needed), and **Karate: Set Up Run Recording**.
 - Commands to browse recordings, compare two runs, create a Karate mock from a run, export the recorder for CI and open recordings from GitHub Actions artifacts.
 - MCP tool `get_run_evidence`.
 - See the [recording guide](docs/recorder.md).
 
 ### Changed
-- **Runs on Karate 2.1+ are now recorded by default** under `target/karate-plugin-runs/`. Secret-looking values are masked by name and pattern; a secret under an ordinary name or in non-JSON text can still be recorded. Set `karateDsl.execution.recordRuns` to `false` to turn recording off.
+- **Run recording is opt-in** (`karateDsl.execution.recordRuns`, off by default). Turn it on with **Karate: Set Up Run Recording** or from the offer after a failed run. Secret-looking values are masked by name and pattern; a secret under an ordinary name, in a URL path or in free text can still be recorded.
 
 ### Fixed
 - The result lens above a Scenario failed with "command 'karate-dsl.showScenarioDetails' not found"; it now opens the Run Inspector, or shows the result when the run was not recorded.

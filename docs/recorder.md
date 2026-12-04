@@ -1,14 +1,15 @@
 # Run recording and the Run Inspector
 
-Every recorded run keeps what happened: each step, each request and response, and your variables at the step that
+Run recording is **opt-in**: nothing is recorded until you turn it on. A recorded run keeps what happened: each step, each request and response, and your variables at the step that
 failed, including inside called features and `callSingle`.
 
 ## Requirements
 
 - Karate **2.1 or newer** and **Java 21 or newer**.
-- The extension's default jar is still Karate 1.5.0.RC3, which cannot be recorded. After a failed run the extension
-  offers to switch the folder to Karate 2.1.4, or run **Karate: Set Up Run Recording (Karate 2.1)**. It changes
-  `karateDsl.execution.karateVersion` for that folder only; clear it to go back. Some Karate 1.x features need changes.
+- To opt in, run **Karate: Set Up Run Recording**, or accept the offer after a failed run. It turns on
+  `karateDsl.execution.recordRuns` for that folder. If the folder uses the default Karate 1.5.0.RC3 jar, which cannot be
+  recorded, it first asks to switch to Karate 2.1.4 (`karateDsl.execution.karateVersion`). Clear the settings to go
+  back. Some Karate 1.x features need changes. Setting `recordRuns` to `false` also stops the offer.
 - Works with the standalone CLI and Gradle runs. Maven is wired through `maven.test.additionalClasspath` but has not yet
   been verified against a real Maven build.
 - Gradle and Maven recording uses Karate's `karate-boot.js`. If your project has its own, add
@@ -42,7 +43,7 @@ Agents connected to the extension's MCP server can call `get_run_evidence` to re
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `karateDsl.execution.recordRuns` | `true` | Record Karate 2.1+ runs |
+| `karateDsl.execution.recordRuns` | `false` | Record Karate 2.1+ runs |
 | `karateDsl.execution.keepRecordings` | `20` | Recordings kept per project |
 
 ## What is stored

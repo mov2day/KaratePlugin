@@ -24,7 +24,7 @@ export class RunInspectorPanel implements vscode.Disposable {
         if (!file) {
             const setUp = 'Set up recording';
             const choice = await vscode.window.showInformationMessage(
-                'No recorded run yet. Runs are recorded on Karate 2.1 or newer when karateDsl.execution.recordRuns is on.', setUp);
+                'No recorded run yet. Run recording is off until you set it up; it needs Karate 2.1 or newer.', setUp);
             if (choice === setUp) { await vscode.commands.executeCommand('karate-dsl.enableRunRecording'); }
             return;
         }

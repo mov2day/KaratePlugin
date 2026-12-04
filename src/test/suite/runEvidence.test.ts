@@ -7,7 +7,7 @@ import { CiFailureExtractor } from '../../services/ci/CiFailureExtractor';
 import { addLastGreenComparisons, buildInspectorModel, editorLine, findScenario, replayTarget } from '../../services/recorder/InspectorModel';
 import { parseFeature, scenarioAtLine, stepAtLine } from '../../services/workbench/GherkinSteps';
 import { mockFromRun } from '../../services/recorder/MockFromRun';
-import { shouldOfferKarate2 } from '../../services/recorder/RecordingOffer';
+import { shouldOfferRecording } from '../../services/recorder/RecordingOffer';
 import { RunBundle, parseRunBundle } from '../../services/recorder/RunBundle';
 import { compareRuns, comparisonMarkdown, findLastGreen } from '../../services/recorder/RunDiff';
 import { runEvidence } from '../../services/recorder/RunEvidence';
@@ -154,11 +154,11 @@ suite('Recorded run reuse', () => {
         assert.deepStrictEqual(own.args, []);
     });
 
-    test('offers Karate 2.1 only after a failure, once, and never when dismissed', () => {
-        const state = { status: 'failed', needsKarate2: true, dismissed: false, offeredThisSession: false };
-        assert.ok(shouldOfferKarate2(state));
-        for (const change of [{ status: 'success' }, { needsKarate2: false }, { dismissed: true }, { offeredThisSession: true }]) {
-            assert.ok(!shouldOfferKarate2({ ...state, ...change }));
+    test('offers recording only after a failure, once, and never against the user\'s choice', () => {
+        const state = { status: 'failed', notSetUp: true, turnedOff: false, dismissed: false, offeredThisSession: false };
+        assert.ok(shouldOfferRecording(state));
+        for (const change of [{ status: 'success' }, { notSetUp: false }, { turnedOff: true }, { dismissed: true }, { offeredThisSession: true }]) {
+            assert.ok(!shouldOfferRecording({ ...state, ...change }), JSON.stringify(change));
         }
     });
 });

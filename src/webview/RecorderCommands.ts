@@ -11,11 +11,12 @@ import { readExecutionSettings } from '../services/execution/ExecutionSettings';
 import { mockFromRun } from '../services/recorder/MockFromRun';
 import { parseRunBundle, passRateLabel, readRunBundle } from '../services/recorder/RunBundle';
 import { compareRuns, comparisonMarkdown } from '../services/recorder/RunDiff';
-import { RECORDING_KARATE_VERSION, shouldOfferKarate2 } from '../services/recorder/RecordingOffer';
+import { RECORDING_KARATE_VERSION, shouldOfferRecording } from '../services/recorder/RecordingOffer';
 import { RUN_BUNDLE_FILE, karateSupportsRecorder, recorderBootDirectory, recorderHostDirectory } from '../services/recorder/RunRecorder';
 import { RunInspectorPanel } from './RunInspectorPanel';
 
 const DISMISSED_KEY = 'karateDsl.recording.offerDismissed';
+const STORED = 'Recordings hold requests and responses and stay on your machine; secret-looking values are masked, but not every secret can be recognised.';
 const GITHUB_TOKEN_KEY = 'karateDsl.github.token';
 
 /** The flight recorder's commands: set up, inspect, compare, mock, and recordings from CI. */
@@ -68,40 +69,48 @@ export class RecorderCommands implements vscode.Disposable {
         if (await show(message, runs) === runs) { await vscode.commands.executeCommand('karate-dsl.showExecutionReport'); }
     }
 
-    /** After a failed run that could not be recorded, offers Karate 2.1 once per window. */
+    /** After a failed run that was not recorded, offers to set recording up, once per window. */
     async offerAfterRun(result: TestExecutionResult): Promise<void> {
-        if (!shouldOfferKarate2({
-            status: result.status, needsKarate2: !!result.recordingNeedsKarate2,
+        const target = Array.isArray(result.options.target) ? result.options.target[0] : result.options.target;
+        const scope = target ? vscode.Uri.file(target.replace(/:(\d+)$/, '')) : vscode.workspace.workspaceFolders?.[0]?.uri;
+        const chosen = vscode.workspace.getConfiguration('karateDsl.execution', scope).inspect<boolean>('recordRuns');
+        if (!shouldOfferRecording({
+            status: result.status, notSetUp: !!result.recordingNotSetUp,
+            turnedOff: [chosen?.globalValue, chosen?.workspaceValue, chosen?.workspaceFolderValue].includes(false),
             dismissed: this.context.globalState.get<boolean>(DISMISSED_KEY, false), offeredThisSession: this.offered
         })) { return; }
         this.offered = true;
-        const setUp = 'Set up Karate 2.1';
+        const setUp = 'Set up recording';
         const never = "Don't ask again";
         const choice = await vscode.window.showInformationMessage(
-            'See the request, response and variables behind a failure like this: run recording needs Karate 2.1.', setUp, 'Not now', never);
+            `See the request, response and variables behind a failure like this: turn on run recording. ${STORED}`, setUp, 'Not now', never);
         if (choice === never) { await this.context.globalState.update(DISMISSED_KEY, true); }
         if (choice === setUp) { await this.enableRecording(); }
     }
 
+    /** Opting in: turns recording on for a folder, switching it to Karate 2.1 only when its runs could not be recorded. */
     private async enableRecording(): Promise<void> {
         const folder = vscode.window.activeTextEditor && vscode.workspace.getWorkspaceFolder(vscode.window.activeTextEditor.document.uri)
             || vscode.workspace.workspaceFolders?.[0];
         if (!folder) { vscode.window.showWarningMessage('Open a workspace folder first.'); return; }
         const config = vscode.workspace.getConfiguration('karateDsl.execution', folder.uri);
         const settings = readExecutionSettings(folder.uri.fsPath);
+        const turnOn = async (note = ''): Promise<void> => {
+            await config.update('recordRuns', true, vscode.ConfigurationTarget.WorkspaceFolder);
+            void vscode.window.showInformationMessage(`Run recording is on for "${folder.name}". ${note}${STORED}`);
+        };
         // A build file alone is not enough: without a Java runner, runs fall back to the standalone jar.
         if (['pom.xml', 'build.gradle', 'build.gradle.kts'].some(f => fs.existsSync(path.join(folder.uri.fsPath, f)))
             && settings.defaultBuildTool !== 'cli' && ConfigDiscovery.findRunnerClasses(folder.uri.fsPath).length > 0) {
-            await config.update('recordRuns', true, vscode.ConfigurationTarget.WorkspaceFolder);
-            vscode.window.showInformationMessage('Recording is on. Maven and Gradle runs are recorded when the project itself uses Karate 2.1 or newer.');
+            await turnOn('Maven and Gradle runs are recorded when the project itself uses Karate 2.1 or newer. ');
+            return;
+        }
+        if (karateSupportsRecorder(KarateCliExecutor.resolveJar(this.context.extensionPath, settings, folder.uri.fsPath).version)) {
+            await turnOn();
             return;
         }
         if (settings.jarPath.trim()) {
-            const jar = KarateCliExecutor.resolveJar(this.context.extensionPath, settings, folder.uri.fsPath);
-            vscode.window.showWarningMessage(karateSupportsRecorder(jar.version)
-                ? 'Your configured Karate jar supports recording.'
-                : 'karateDsl.execution.jarPath is set and takes priority. Point it at a karate-2.1 or newer jar, or clear it.');
-            if (karateSupportsRecorder(jar.version)) { await config.update('recordRuns', true, vscode.ConfigurationTarget.WorkspaceFolder); }
+            vscode.window.showWarningMessage('karateDsl.execution.jarPath is set and takes priority. Point it at a karate-2.1 or newer jar, or clear it.');
             return;
         }
         const java = await KarateCliExecutor.javaMajorVersion();
@@ -109,10 +118,10 @@ export class RecorderCommands implements vscode.Disposable {
             vscode.window.showWarningMessage(`Run recording uses Karate ${RECORDING_KARATE_VERSION}, which needs Java 21 or newer${java ? ` (found Java ${java})` : ''}.`);
             return;
         }
-        const use = `Use Karate ${RECORDING_KARATE_VERSION}`;
+        const use = `Use Karate ${RECORDING_KARATE_VERSION} and record`;
         const choice = await vscode.window.showInformationMessage(
-            `Use Karate ${RECORDING_KARATE_VERSION} for "${folder.name}"?`,
-            { modal: true, detail: 'This sets karateDsl.execution.karateVersion for this folder. Some Karate 1.x features need changes (see "Karate: Migrate Feature to v2"). Clear the setting to go back.' },
+            `Turn on run recording for "${folder.name}" with Karate ${RECORDING_KARATE_VERSION}?`,
+            { modal: true, detail: `${STORED}\n\nThis sets karateDsl.execution.karateVersion and recordRuns for this folder. Some Karate 1.x features need changes (see "Karate: Migrate Feature to v2"). Clear the settings to go back.` },
             use);
         if (choice !== use) { return; }
         const previous = config.inspect<string>('karateVersion')?.workspaceFolderValue;
@@ -124,8 +133,7 @@ export class RecorderCommands implements vscode.Disposable {
             await config.update('karateVersion', previous, vscode.ConfigurationTarget.WorkspaceFolder);
             throw error;
         }
-        await config.update('recordRuns', true, vscode.ConfigurationTarget.WorkspaceFolder);
-        vscode.window.showInformationMessage(`Karate ${RECORDING_KARATE_VERSION} is ready. Run your tests again, then use "Karate: Inspect Last Run".`);
+        await turnOn('Run your tests again, then use "Karate: Inspect Last Run". ');
     }
 
     private async pickRun(placeHolder: string, exclude?: string): Promise<string | undefined> {

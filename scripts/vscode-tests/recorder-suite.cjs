@@ -30,27 +30,37 @@ exports.run = async function run() {
     }
     notes.push('all recorder commands registered');
 
+    const folder = vscode.workspace.workspaceFolders[0].uri;
+    const runs = path.join(root, 'target', 'karate-plugin-runs');
+    const recordings = () => fs.existsSync(runs) ? fs.readdirSync(runs).map(d => path.join(runs, d, 'run-bundle.json')).filter(f => fs.existsSync(f)) : [];
+    const reports = () => fs.existsSync(runs) ? fs.readdirSync(runs).filter(d => fs.existsSync(path.join(runs, d, 'cucumber-json'))) : [];
+
     // The run command waits on its notifications, so it is started and not awaited.
     void vscode.commands.executeCommand('karate-dsl.runFeature', feature);
-    const runs = path.join(root, 'target', 'karate-plugin-runs');
-    const bundle = await until(() => fs.existsSync(runs) && fs.readdirSync(runs).map(d => path.join(runs, d, 'run-bundle.json')).find(f => fs.existsSync(f)), 'a recording from the Run command');
+    await until(() => reports().length > 0, 'a first run');
+    await sleep(3000);
+    assert.deepStrictEqual(recordings(), [], 'nothing is recorded before opting in');
+    notes.push('a run before opting in records nothing');
+
+    await vscode.commands.executeCommand('karate-dsl.enableRunRecording');
+    await until(() => vscode.workspace.getConfiguration('karateDsl.execution', folder).get('recordRuns') === true, 'the setup command to switch recording on', 20000);
+    notes.push('the setup command opts the folder in');
+
+    void vscode.commands.executeCommand('karate-dsl.runFeature', feature);
+    const bundle = await until(() => recordings()[0], 'a recording after opting in');
     const data = JSON.parse(fs.readFileSync(bundle, 'utf8'));
     assert.deepStrictEqual(data.summary, { scenariosPassed: 1, scenariosFailed: 1 });
-    notes.push('Run Feature wrote a recording');
+    notes.push('Run Feature wrote a recording after opting in');
 
     await vscode.commands.executeCommand('karate-dsl.openRunInspector');
     await until(() => vscode.window.tabGroups.all.some(g => g.tabs.some(t => t.label === 'Karate Run Inspector')), 'the Inspector tab', 20000);
     notes.push('Inspect Last Run found the recording and opened the Inspector tab');
 
-    // Folder settings must be writable: the Karate 2.1 setup writes these per folder.
-    const folder = vscode.workspace.workspaceFolders[0].uri;
-    for (const [key, value] of [['karateVersion', '2.1.4'], ['recordRuns', true], ['keepRecordings', 5]]) {
+    // Folder settings must be writable: the setup writes these per folder.
+    for (const [key, value] of [['karateVersion', '2.1.4'], ['keepRecordings', 5]]) {
       await vscode.workspace.getConfiguration('karateDsl.execution', folder).update(key, value, vscode.ConfigurationTarget.WorkspaceFolder);
     }
-    await vscode.workspace.getConfiguration('karateDsl.execution', folder).update('recordRuns', false, vscode.ConfigurationTarget.WorkspaceFolder);
-    await vscode.commands.executeCommand('karate-dsl.enableRunRecording');
-    await until(() => vscode.workspace.getConfiguration('karateDsl.execution', folder).get('recordRuns') === true, 'the setup command to switch recording on', 20000);
-    notes.push('folder settings are writable and the setup command works');
+    notes.push('folder settings are writable');
 
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     await vscode.commands.executeCommand('karate-dsl.showScenarioDetails', { name: 'fails', line: 4, status: 'failed', duration: 3, steps: [] }, bundle, feature.fsPath);

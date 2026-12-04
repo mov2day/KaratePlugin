@@ -145,10 +145,12 @@ export class TestExecutor {
             if (fs.existsSync(bundle)) {
                 result.recording = bundle;
                 pruneRecordings(path.dirname(outputDirectory), settings.keepRecordings);
-            } else if (project.strategy === 'cli' && settings.recordRuns) {
+            } else if (!settings.recordRuns) {
+                result.recordingNotSetUp = true;
+            } else if (project.strategy === 'cli') {
                 const jar = KarateCliExecutor.resolveJar(this.extensionPath, settings, project.projectRoot);
                 if (jar.bundled && !karateSupportsRecorder(jar.version)) {
-                    result.recordingNeedsKarate2 = true;
+                    result.recordingNotSetUp = true;
                 }
             }
 

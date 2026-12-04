@@ -224,7 +224,7 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
 <main id="main">
   <div class="intro shell">
     <h1>See what your failing Karate test sent, and what came back.</h1>
-    <p>Free Karate for Cursor and VS Code. Version 2.2.0 records your runs and opens a failure on the request, the response and your variables. MIT, no account, no license key.</p>
+    <p>Free Karate for Cursor and VS Code. Version 2.2.0 can record your runs and open a failure on the request, the response and your variables. MIT, no account, no license key.</p>
     <div class="actions">
       <a class="btn solid" href="https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator" target="_blank" rel="noreferrer">Install from Marketplace</a>
       <a class="btn" href="https://open-vsx.org/extension/MuthuKumarKoodalingam/karate-test-generator" target="_blank" rel="noreferrer">Install from Open VSX</a>
@@ -267,7 +267,7 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
           </div>
         </div>
       </div>
-      <div class="tile-foot"><h3>Open a failure on its cause</h3><p>Run, then choose <strong>Inspect run</strong>. You get the failing step with its file and line, the request and response, your variables, and what changed since the scenario last passed. A change is a lead, not proof of the cause.</p></div>
+      <div class="tile-foot"><h3>Open a failure on its cause</h3><p>Turn recording on, run, then choose <strong>Inspect run</strong>. You get the failing step with its file and line, the request and response, your variables, and what changed since the scenario last passed. A change is a lead, not proof of the cause.</p></div>
     </article>
   </div>
 
@@ -388,8 +388,8 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
     <h2>Before you record</h2>
     <p>Recording is new in 2.2.0. This is what it needs and where it has limits.</p>
     <dl class="needs">
-      <div><dt>Karate 2.1+ and Java 21+</dt><dd>The default jar is still Karate 1.5.0.RC3, which is not recorded. After a failed run the extension offers to switch that folder.</dd></div>
-      <div><dt>On by default, stored locally</dt><dd>Recordings stay under <code>target/karate-plugin-runs/</code>. Turn them off with <code>karateDsl.execution.recordRuns</code>.</dd></div>
+      <div><dt>Karate 2.1+ and Java 21+</dt><dd>The default jar is still Karate 1.5.0.RC3, which cannot be recorded. Setting up recording offers to switch that folder.</dd></div>
+      <div><dt>Opt-in, stored locally</dt><dd>Nothing is recorded until you turn it on. Recordings stay under <code>target/karate-plugin-runs/</code>.</dd></div>
       <div><dt>Standalone CLI and Gradle</dt><dd>Maven support is wired but has not been verified against a real Maven build.</dd></div>
       <div><dt>CI and agents are your choice</dt><dd>You can export the recorder for CI, or let an agent read failures over MCP. The GitHub Actions download has not yet been run against GitHub.</dd></div>
     </dl>
@@ -415,7 +415,7 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
   <div class="shell">
     <div class="end">
       <h2>Open your next red test and see what happened.</h2>
-      <p>Install the extension, set up Karate 2.1 for your folder, run, and open the failure.</p>
+      <p>Install the extension, set up run recording for your folder, run, and open the failure.</p>
       <div class="actions"><a class="btn solid" href="https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator" target="_blank" rel="noreferrer">Install from Marketplace</a><a class="btn" href="https://open-vsx.org/extension/MuthuKumarKoodalingam/karate-test-generator" target="_blank" rel="noreferrer">Install from Open VSX</a></div>
     </div>
   </div>

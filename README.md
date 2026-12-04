@@ -12,7 +12,7 @@ Everything here is free and MIT, with no account or license key:
 - **Smart suggestions, built in (no AI, nothing sent anywhere):** ghost text for the next step, learned from how your own project writes requests (the same `path` and method followed by the same `status` and `match`), plus workflow rules (`method put` after a body that was created and then changed, `method post` after form fields), plus completion for your own variables, `response.` fields seen in the file, the `karate.*` API, HTTP methods, status codes, headers, `configure` keys, tags, `path` values used elsewhere in the project, `match` operators, `#` markers and `read('...')` paths.
 - **Folding** for Feature, Rule, Background, Scenario, Scenario Outline, Examples and doc-strings.
 - **Run and Test Explorer** for features and scenarios, with CodeLens above each one.
-- **Run Inspector** (Karate 2.1+): runs are recorded locally, so a failure opens with the exact request, response and variables.
+- **Run Inspector** (Karate 2.1+, opt-in): record runs locally and open a failure with the exact request, response and variables.
 - **Step debugger**: set breakpoints on Karate steps, step over, in and out, pause a running feature, and inspect variables or evaluate expressions. Run **Karate: Debug Feature** or use the `karate-dsl` debug type.
 - **Karate Workbench**: run a scenario one step at a time and click response fields to write assertions.
 - **Test generation** from OpenAPI, Postman, HAR, GraphQL, Confluence and Jira.
@@ -34,9 +34,9 @@ Works in VS Code, Cursor, Windsurf and VSCodium.
 - **Opens on the cause.** The innermost failing step, with its error, `file:line`, request, response, variables and call chain, including inside called features and `callSingle`.
 - **What changed.** A failure is compared with the last passing run, and you can re-run to that step in Workbench or the debugger (the requests are sent again).
 - **Reuse a recording.** Compare two runs, create a Karate mock from one, bring recordings back from GitHub Actions, or let an agent read the failures through the `get_run_evidence` MCP tool.
-- **Local, and on by default.** Recordings stay under `target/karate-plugin-runs/`. Secret-looking values are masked by name and pattern, so a secret under an ordinary name can still be recorded. Turn it off with `karateDsl.execution.recordRuns`.
+- **Opt-in and local.** Nothing is recorded until you turn it on. Recordings stay under `target/karate-plugin-runs/`. Secret-looking values are masked by name and pattern, so a secret under an ordinary name can still be recorded.
 
-Recording needs Karate 2.1+ and Java 21+. The default jar is still Karate 1.5.0.RC3: run **Karate: Set Up Run Recording (Karate 2.1)** to switch a folder. It works with the standalone CLI and Gradle; Maven support has not been verified against a real build, and the GitHub Actions download has not been run against GitHub. See the [recording guide](docs/recorder.md).
+Recording needs Karate 2.1+ and Java 21+. Run **Karate: Set Up Run Recording** to turn it on for a folder; it offers to switch from the default Karate 1.5.0.RC3 jar. It works with the standalone CLI and Gradle; Maven support has not been verified against a real build, and the GitHub Actions download has not been run against GitHub. See the [recording guide](docs/recorder.md).
 
 ## Version 2.1.0 highlights
 

@@ -175,7 +175,7 @@
       },
       {
         "command": "karate-dsl.enableRunRecording",
-        "title": "Karate: Set Up Run Recording (Karate 2.1)"
+        "title": "Karate: Set Up Run Recording"
       },
       {
         "command": "karate-dsl.browseRecordedRuns",
@@ -614,8 +614,8 @@
         "karateDsl.execution.recordRuns": {
           "scope": "resource",
           "type": "boolean",
-          "default": true,
-          "markdownDescription": "Record each Karate 2.1+ run (standalone CLI, Gradle or Maven) to `target/karate-plugin-runs/<run>/run-bundle.json`: every request and response, and the variables at a failed step. Secret-looking values are masked and nothing leaves your machine. Needs Karate 2.1 or newer; ignored otherwise."
+          "default": false,
+          "markdownDescription": "Off by default; turn it on here or with **Karate: Set Up Run Recording**. Records each Karate 2.1+ run (standalone CLI, Gradle or Maven) to `target/karate-plugin-runs/<run>/run-bundle.json`: every request and response, and the variables at a failed step. Secret-looking values are masked and nothing leaves your machine. Needs Karate 2.1 or newer; ignored otherwise."
         },
         "karateDsl.execution.keepRecordings": {
           "scope": "resource",

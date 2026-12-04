@@ -202,7 +202,7 @@ export class KarateTestController {
 
             await new TestHistoryService(workspaceRoot).saveResult(result);
             if (result.status !== 'error') await this.publishZephyrResult(result);
-            if (result.recordingNeedsKarate2) void vscode.commands.executeCommand('karate-dsl.offerRecording', result);
+            if (result.recordingNotSetUp) void vscode.commands.executeCommand('karate-dsl.offerRecording', result);
 
             // Get the feature item to update children
             const featureTestItem = isScenario ? test.parent : test;

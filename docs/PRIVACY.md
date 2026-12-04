@@ -161,7 +161,7 @@ If you have privacy concerns or questions:
 
 ## Run recordings
 
-On Karate 2.1 or newer, runs are recorded by default (`karateDsl.execution.recordRuns`) to
+Run recording is off by default. Once you turn it on (`karateDsl.execution.recordRuns`), Karate 2.1+ runs are recorded to
 `target/karate-plugin-runs/<run>/run-bundle.json` in your project: requests, responses, step text and variables at
 failures. Secret-looking values are masked by name and pattern before writing; this cannot recognise every secret, so
 treat recordings as you would test logs. The extension does not upload them.
