@@ -13,6 +13,7 @@ out
 /target/
 /lib/scout-runtime/
 /resources/workbench/host/
+/resources/workbench/boot/
 
 # Local development and planning material
 /.codex/

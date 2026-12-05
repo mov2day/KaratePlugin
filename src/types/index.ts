@@ -101,7 +101,15 @@ export interface TestExecutionResult {
     duration: number; // total execution time in ms
     status: 'success' | 'failed' | 'error';
     error?: string;
+    /** A short form of `error` for notifications. */
+    errorSummary?: string;
     flakiness?: FlakinessSummary;
+    /** Path of the flight recorder's run bundle for this run, when one was written. */
+    recording?: string;
+    /** The run was not recorded because recording is off, or the default Karate 1.x jar was used. */
+    recordingNotSetUp?: boolean;
+    /** Recording is on, but this run could not be recorded, and why. */
+    recordingSkipped?: string;
 }
 
 export interface TestSummary {

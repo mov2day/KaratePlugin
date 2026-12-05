@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { RecorderCommands } from './webview/RecorderCommands';
 import * as path from 'path';
 import * as fs from 'fs';
 import { generateFromOpenAPI } from './commands/generateFromOpenAPI';
@@ -273,14 +274,31 @@ async function activateExtension(context: vscode.ExtensionContext) {
         .get<boolean>('autoOpenReport', true);
 
     const reviewPrompt = new ReviewPrompt(context);
+    const recorder = new RecorderCommands(context);
+    context.subscriptions.push(recorder);
     const showExecutionNotification = (result: TestExecutionResult, label: string): void => {
+        const inspect = 'Inspect run';
+        const details = 'Show details';
+        const actions = result.recording ? [inspect] : [];
+        const onChoice = (choice: string | undefined): void => {
+            if (choice === inspect) { void recorder.inspector.show(result.recording); }
+            if (choice === details) { logger.info(`${label}\n\n${result.error}\n`); logger.show(); }
+        };
         if (result.status === 'success') {
             void reviewPrompt.success();
             vscode.window.showInformationMessage(`${label}: ${result.summary.passed}/${result.summary.totalScenarios} passed`);
         } else if (result.status === 'failed') {
-            vscode.window.showErrorMessage(`${label}: ${result.summary.failed} failed, ${result.summary.passed} passed`);
+            void vscode.window.showErrorMessage(`${label}: ${result.summary.failed} failed, ${result.summary.passed} passed`, ...actions).then(onChoice);
+            void recorder.offerAfterRun(result);
         } else {
-            vscode.window.showErrorMessage(`${label}: ${result.error || 'execution failed'}`);
+            // Notifications cannot show paragraphs: give the first line and keep the rest one click away.
+            const error = result.error || 'execution failed';
+            const short = result.errorSummary ?? error.split('\n')[0];
+            if (short !== error) { actions.push(details); }
+            void vscode.window.showErrorMessage(`${label}: ${short}`, ...actions).then(onChoice);
+        }
+        if (result.recordingSkipped) {
+            void vscode.window.showWarningMessage(`${label} was not recorded: ${result.recordingSkipped}.`);
         }
     };
 

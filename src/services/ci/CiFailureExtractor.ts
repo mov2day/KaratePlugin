@@ -221,6 +221,25 @@ export class CiFailureExtractor {
         return null;
     }
 
+    /** Every entry of a zip archive with this file name, as text. Used for run recordings inside CI artifacts. */
+    zipEntries(zipBuffer: Buffer, fileName: string, maxTotalBytes = 64 * 1024 * 1024): Array<{ name: string; text: string }> {
+        const found: Array<{ name: string; text: string }> = [];
+        let total = 0;
+        try {
+            for (const entry of this.readCentralDirectoryEntries(zipBuffer)) {
+                if (entry.name.split('/').pop() !== fileName) { continue; }
+                const raw = this.readLocalFileData(zipBuffer, entry.localHeaderOffset, entry.compressionMethod, entry.compressedSize);
+                if (!raw) { continue; }
+                total += raw.length;
+                if (total > maxTotalBytes) { break; }
+                found.push({ name: entry.name, text: raw.toString('utf-8') });
+            }
+        } catch (error) {
+            logger.warn('CiFailureExtractor: failed to read zip archive', error as Error);
+        }
+        return found;
+    }
+
     private extractTextEntriesFromZip(zipBuffer: Buffer): ZipTextEntry[] {
         try {
             const entries = this.readCentralDirectoryEntries(zipBuffer);
@@ -350,7 +369,7 @@ export class CiFailureExtractor {
             return compressed;
         }
         if (compressionMethod === 8) {
-            return zlib.inflateRawSync(compressed);
+            return zlib.inflateRawSync(compressed, { maxOutputLength: 64 * 1024 * 1024 });
         }
         return null;
     }

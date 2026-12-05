@@ -158,3 +158,14 @@ If you have privacy concerns or questions:
 1. Review the source code (it's open source)
 2. Check `src/services/copilotService.ts` for exact Copilot integration
 3. Open an issue on GitHub for clarification
+
+## Run recordings
+
+Run recording is off by default. Once you turn it on (`karateDsl.execution.recordRuns`), Karate 2.1+ runs are recorded to
+`target/karate-plugin-runs/<run>/run-bundle.json` in your project: requests, responses, step text and variables at
+failures. Secret-looking values are masked by name and pattern before writing; this cannot recognise every secret, so
+treat recordings as you would test logs. The extension does not upload them.
+
+They leave your machine only if you choose it: uploading them from CI (**Karate: Export Recorder for CI**), sharing a
+file, saving a generated mock or comparison report, or connecting an agent to the extension's MCP server, whose
+`get_run_evidence` tool returns failure evidence to that agent.

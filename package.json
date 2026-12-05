@@ -2,7 +2,7 @@
   "name": "karate-test-generator",
   "displayName": "Karate Runner & Workbench: Free Karate for Cursor & VS Code",
   "description": "Free, MIT Karate support for VS Code, Cursor, Windsurf and VSCodium: syntax highlighting, smart suggestions, a step debugger, run and Test Explorer, step-by-step Workbench with click-to-assert, and AI test generation from OpenAPI, Postman and more.",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "publisher": "MuthuKumarKoodalingam",
   "license": "MIT",
   "icon": "resources/icon.png",
@@ -168,6 +168,38 @@
       {
         "command": "karate-dsl.showExecutionReport",
         "title": "Karate: Show Test Execution Report"
+      },
+      {
+        "command": "karate-dsl.openRunInspector",
+        "title": "Karate: Inspect Last Run"
+      },
+      {
+        "command": "karate-dsl.enableRunRecording",
+        "title": "Karate: Set Up Run Recording"
+      },
+      {
+        "command": "karate-dsl.browseRecordedRuns",
+        "title": "Karate: Browse Recorded Runs"
+      },
+      {
+        "command": "karate-dsl.openRecordingFile",
+        "title": "Karate: Open Run Recording File"
+      },
+      {
+        "command": "karate-dsl.openCiRecording",
+        "title": "Karate: Open Recording from GitHub Actions"
+      },
+      {
+        "command": "karate-dsl.exportRecorderForCi",
+        "title": "Karate: Export Recorder for CI"
+      },
+      {
+        "command": "karate-dsl.compareRecordedRuns",
+        "title": "Karate: Compare Two Recorded Runs"
+      },
+      {
+        "command": "karate-dsl.createMockFromRun",
+        "title": "Karate: Create Mock from Recorded Run"
       },
       {
         "command": "karate-dsl.showTestHistory",
@@ -489,6 +521,7 @@
           "description": "List of health check rules to disable"
         },
         "karateDsl.execution.defaultBuildTool": {
+          "scope": "resource",
           "type": "string",
           "enum": [
             "auto",
@@ -500,6 +533,7 @@
           "description": "Execution strategy. Auto discovers the nearest Maven or Gradle module and otherwise uses the standalone CLI."
         },
         "karateDsl.execution.parallelThreads": {
+          "scope": "resource",
           "type": "number",
           "default": 1,
           "minimum": 1,
@@ -507,6 +541,7 @@
           "description": "Number of parallel threads for test execution"
         },
         "karateDsl.execution.historyLimit": {
+          "scope": "resource",
           "type": "number",
           "default": 50,
           "minimum": 10,
@@ -514,36 +549,43 @@
           "description": "Number of test execution history entries to keep"
         },
         "karateDsl.execution.autoOpenReport": {
+          "scope": "resource",
           "type": "boolean",
           "default": true,
           "description": "Automatically open execution report after running tests"
         },
         "karateDsl.execution.configPath": {
+          "scope": "resource",
           "type": "string",
           "default": "",
           "description": "Custom path to karate-config.js or its containing directory (relative to the discovered project root). Legacy Java class values remain supported."
         },
         "karateDsl.execution.runnerClass": {
+          "scope": "resource",
           "type": "string",
           "default": "",
           "description": "Fully-qualified Java runner class for Maven or Gradle execution. Leave blank to discover it from the project."
         },
         "karateDsl.execution.runnerMethod": {
+          "scope": "resource",
           "type": "string",
           "default": "",
           "description": "Optional JUnit runner method to execute within the configured runner class."
         },
         "karateDsl.execution.mavenGoal": {
+          "scope": "resource",
           "type": "string",
           "default": "test",
           "description": "Maven goal used for Karate execution, for example test or verify."
         },
         "karateDsl.execution.gradleTask": {
+          "scope": "resource",
           "type": "string",
           "default": "test",
           "description": "Gradle task used for Karate execution."
         },
         "karateDsl.execution.additionalClasspath": {
+          "scope": "resource",
           "type": "array",
           "items": {
             "type": "string"
@@ -552,6 +594,7 @@
           "description": "Additional classpath entries for test execution (relative or absolute paths)"
         },
         "karateDsl.execution.jvmArgs": {
+          "scope": "resource",
           "type": "array",
           "items": {
             "type": "string"
@@ -560,6 +603,7 @@
           "markdownDescription": "Custom JVM arguments passed to every test run. Example: `[\"-Xmx512m\", \"-Dfile.encoding=UTF-8\"]`"
         },
         "karateDsl.execution.karateArgs": {
+          "scope": "resource",
           "type": "array",
           "items": {
             "type": "string"
@@ -567,17 +611,33 @@
           "default": [],
           "markdownDescription": "Custom Karate CLI arguments appended to every test run. Example: `[\"--threads\", \"5\", \"--configdir\", \"src/test/resources\"]`"
         },
+        "karateDsl.execution.recordRuns": {
+          "scope": "resource",
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Off by default; turn it on here or with **Karate: Set Up Run Recording**. Records each Karate 2.1+ run (standalone CLI, Gradle or Maven) to `target/karate-plugin-runs/<run>/run-bundle.json`: every request and response, and the variables at a failed step. Secret-looking values are masked and nothing leaves your machine. Needs Karate 2.1 or newer; ignored otherwise."
+        },
+        "karateDsl.execution.keepRecordings": {
+          "scope": "resource",
+          "type": "number",
+          "default": 20,
+          "minimum": 1,
+          "markdownDescription": "How many run recordings to keep per project. Older `run-bundle.json` files are deleted after a recorded run; reports are left alone."
+        },
         "karateDsl.execution.jarPath": {
+          "scope": "resource",
           "type": "string",
           "default": "",
           "markdownDescription": "Exact local Karate standalone JAR path. Leave blank to use Karate 1.5.0.RC3, downloaded (SHA-256 verified, with your consent) on first run."
         },
         "karateDsl.execution.karateVersion": {
+          "scope": "resource",
           "type": "string",
           "default": "",
           "markdownDescription": "Karate standalone JAR version to download and cache, e.g. `2.1.0`. Leave blank to use Karate 1.5.0.RC3, downloaded (SHA-256 verified, with your consent) on first run."
         },
         "karateDsl.execution.systemProperties": {
+          "scope": "resource",
           "type": "object",
           "default": {},
           "markdownDescription": "System properties passed as `-D` flags to every test run. Example: `{\"karate.env\": \"dev\", \"myapp.baseUrl\": \"http://localhost:8080\"}`",
@@ -1119,7 +1179,7 @@
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src --ext ts",
-    "verify": "npm run build:webview && node ./scripts/check-webview-assets.cjs && node ./scripts/check-webview-protocol.cjs && node ./scripts/check-management-webview-contract.cjs && node ./scripts/check-contributions.cjs && node ./scripts/test-telemetry-collector.cjs && node ./scripts/test-management-search.cjs && npm run test:execution && npm run test:language && npm run test:grammar && npm run test:debug && npm run test:ai-routing && npm run test:scout && npm run test:workbench && npm run test:generation && npm run typecheck && npm run lint && npm run package:check",
+    "verify": "npm run build:webview && node ./scripts/check-webview-assets.cjs && node ./scripts/check-webview-protocol.cjs && node ./scripts/check-management-webview-contract.cjs && node ./scripts/check-contributions.cjs && node ./scripts/test-telemetry-collector.cjs && node ./scripts/test-management-search.cjs && npm run test:execution && npm run test:language && npm run test:grammar && npm run test:debug && npm run test:recorder && npm run test:ai-routing && npm run test:scout && npm run test:workbench && npm run test:generation && npm run typecheck && npm run lint && npm run package:check",
     "test:execution": "npm run compile && node ./scripts/test-execution-engine.cjs",
     "test:generation": "npm run compile && node ./scripts/test-generation.cjs",
     "test:ai-routing": "npm run compile && node ./scripts/test-ai-routing.cjs",
@@ -1135,6 +1195,8 @@
     "test:language": "npm run compile && node ./scripts/test-language.cjs",
     "test:grammar": "vscode-tmgrammar-test -g syntaxes/karate.tmLanguage.json 'src/test/fixtures/language/*.feature'",
     "test:debug": "npm run compile && npm run build:host && node ./scripts/test-debug-host.cjs",
+    "test:recorder:vscode": "npm run compile && npm run build:host && npm run build:extension && node ./scripts/test-recorder-vscode.cjs",
+    "test:recorder": "npm run compile && npm run build:host && node ./scripts/test-recorder-engine.cjs && node ./scripts/test-recorder-host.cjs && node ./scripts/test-recorder-gradle.cjs",
     "test:language:vscode": "npm run compile && npm run build:host && npm run build:extension && node ./scripts/test-language-vscode.cjs"
   },
   "devDependencies": {

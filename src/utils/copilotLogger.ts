@@ -14,7 +14,7 @@ export class CopilotLogger {
     public static initialize(context: vscode.ExtensionContext): void {
         this.outputChannel = vscode.window.createOutputChannel('Karate Copilot Activity');
         this.statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-        this.statusBarItem.command = 'karate.showCopilotActivity';
+        this.statusBarItem.command = 'karate-dsl.showCopilotActivity';
         context.subscriptions.push(this.outputChannel, this.statusBarItem);
 
         this.log('🤖 Copilot Activity Logger Initialized');

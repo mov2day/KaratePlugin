@@ -1,3 +1,4 @@
+import { resolveFeatureFile } from '../services/workspace/resolveFeature';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as crypto from 'crypto';
@@ -781,10 +782,11 @@ export class KarateWebviewProvider implements vscode.WebviewViewProvider {
             || vscode.workspace.workspaceFolders?.[0];
         if (!folder || !featurePath || !scenarioName) return;
         try {
+            const located = await this.locateFeature(folder, featurePath);
             const { TestRepairService } = await import('../services/ci/TestRepairService');
             const repaired = await new TestRepairService().repair({
                 source: 'generic',
-                featurePath,
+                featurePath: located ? path.relative(folder.uri.fsPath, located) : featurePath,
                 scenarioName,
                 scenarioTags,
                 scenarioLine,
@@ -932,19 +934,34 @@ export class KarateWebviewProvider implements vscode.WebviewViewProvider {
         await this.sendManagementSnapshot(folder.uri.fsPath);
     }
 
+    /** The file behind a feature path from the library or from run results. */
+    private async locateFeature(folder: vscode.WorkspaceFolder, featurePath: string): Promise<string | undefined> {
+        const runs = new WorkspaceEntityStore(folder.uri.fsPath)
+            .list<{ id: string; options?: { workingDirectory?: string }; features?: Array<{ relativePath?: string; name?: string }> }>('runs');
+        const workingDirectories = runs
+            .filter(run => run.features?.some(feature => feature.relativePath === featurePath || feature.name === featurePath))
+            .map(run => run.options?.workingDirectory)
+            .filter((dir): dir is string => !!dir);
+        return resolveFeatureFile({
+            workspaceRoot: folder.uri.fsPath,
+            value: featurePath,
+            workingDirectories: [...new Set(workingDirectories)],
+            allFeatures: async () => (await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '**/*.feature'), '**/{node_modules,.git,target,build,out}/**', 5000)).map(uri => uri.fsPath)
+        });
+    }
+
     private async openScenario(featurePath: string, line: number, folderPath?: string): Promise<void> {
         const folder = vscode.workspace.workspaceFolders?.find(candidate => candidate.uri.fsPath === folderPath)
             || vscode.workspace.workspaceFolders?.[0];
-        if (!folder || path.isAbsolute(featurePath) || line < 1) return;
-        const absolute = path.resolve(folder.uri.fsPath, featurePath);
-        const relative = path.relative(folder.uri.fsPath, absolute);
-        if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) || !fs.existsSync(absolute)) {
-            this.sendError('This scenario no longer resolves inside the selected workspace.');
+        if (!folder || !featurePath) return;
+        const absolute = await this.locateFeature(folder, featurePath);
+        if (!absolute) {
+            this.sendError(`Could not find "${featurePath}" in ${folder.name}. It may have been moved or renamed, or several files share that name. Run it again to refresh the results.`);
             return;
         }
         const document = await vscode.workspace.openTextDocument(vscode.Uri.file(absolute));
         const editor = await vscode.window.showTextDocument(document);
-        const position = new vscode.Position(Math.min(line - 1, document.lineCount - 1), 0);
+        const position = new vscode.Position(Math.max(0, Math.min(line - 1, document.lineCount - 1)), 0);
         editor.selection = new vscode.Selection(position, position);
         editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
     }

@@ -1,3 +1,5 @@
+import { readRunBundle } from '../recorder/RunBundle';
+import { runEvidence } from '../recorder/RunEvidence';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -280,6 +282,25 @@ export class KarateMcpToolService {
         };
     }
 
+    /** The failures of the newest recorded run in the workspace: location, error, last request and response. */
+    async getRunEvidence(): Promise<KarateMcpToolOutcome> {
+        const found = await vscode.workspace.findFiles('**/target/karate-plugin-runs/*/run-bundle.json', null, 500);
+        const newest = found
+            .map(uri => { try { return { file: uri.fsPath, modified: fs.statSync(uri.fsPath).mtimeMs }; } catch { return undefined; } })
+            .filter((f): f is { file: string; modified: number } => !!f)
+            .sort((a, b) => b.modified - a.modified)[0];
+        const bundle = newest && readRunBundle(newest.file);
+        if (!bundle) {
+            return { ok: false, text: 'No recorded run was found. Runs are recorded on Karate 2.1 or newer.', data: { error: 'no_recording' } };
+        }
+        const evidence = runEvidence(bundle);
+        return {
+            ok: true,
+            text: `Recorded run: ${bundle.summary.scenariosPassed} passed, ${bundle.summary.scenariosFailed} failed.`,
+            data: { recording: newest!.file, ...evidence }
+        };
+    }
+
     async runFeature(args: Record<string, unknown>): Promise<KarateMcpToolOutcome> {
         const featurePathValue = this.readStringArg(args, 'feature_path');
         const featureDirValue = this.readStringArg(args, 'feature_dir');
@@ -347,7 +368,9 @@ export class KarateMcpToolService {
                     error: s.error
                 }))
             })),
-            error: result.error
+            error: result.error,
+            recording: result.recording,
+            recordingSkipped: result.recordingSkipped
         };
     }
 

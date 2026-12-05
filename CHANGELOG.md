@@ -5,6 +5,40 @@ All notable changes to the Karate Test Generator extension will be documented in
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- A Karate jar is now identified by the version stored inside it, not its file name, so a 2.1+ jar named `karate.jar` is recorded. When recording is on and a run cannot be recorded, the reason is shown ([#10](https://github.com/mov2day/KaratePlugin/issues/10)).
+- A run with no machine-readable report now says the results could not be read, instead of "Karate did not produce a report", keeps a link to that run's recording, and shows as an error rather than a failed test in Test Explorer. Plain Gradle builds now work without changes: the extension forwards `karate.options`, `karate.output.dir`, `karate.env` and configured system properties to the test JVM with a temporary init script ([#9](https://github.com/mov2day/KaratePlugin/issues/9)). The notification is short, with **Show details**.
+- A run is no longer shown as passed when a Cucumber JSON file is missing or empty: the report is checked against the counts in `karate-summary.html` and the run recording.
+- A damaged Cucumber JSON file was skipped silently, so a run could show as passed on the remaining files. Such a run now reports that its results could not be read, and names the files and any failures the others list.
+
+## [2.2.0] - 2026-12-02
+
+### Theme: Run recording and the Run Inspector
+
+### Added
+- **Run recording** for Karate 2.1+ on the standalone CLI and Gradle (Maven is wired but not yet verified): every step, request and response, and variables at a failed step, with secret-looking values masked. Called features and `callSingle` are included. Settings `karateDsl.execution.recordRuns` (off by default) and `karateDsl.execution.keepRecordings`.
+- **Run Inspector** (**Karate: Inspect Last Run**): opens on the failing step with its request, response, variables and call chain, compares with the last passing run, and re-runs to that step in Workbench or the debugger. Linked from failure notifications and Test Explorer.
+- **Set up prompt** offering run recording after a failed run (and Karate 2.1 when needed), and **Karate: Set Up Run Recording**.
+- Commands to browse recordings, compare two runs, create a Karate mock from a run, export the recorder for CI and open recordings from GitHub Actions artifacts.
+- MCP tool `get_run_evidence`.
+- See the [recording guide](docs/recorder.md).
+
+### Changed
+- **Run recording is opt-in** (`karateDsl.execution.recordRuns`, off by default). Turn it on with **Karate: Set Up Run Recording** or from the offer after a failed run. Secret-looking values are masked by name and pattern; a secret under an ordinary name, in a URL path or in free text can still be recorded.
+
+### Fixed
+- **Open** on a scenario in Runs could fail with "This scenario no longer resolves inside the selected workspace", for projects in a subfolder, `classpath:` paths and Karate 1.x dotted names. Run history now stores workspace-relative paths.
+- The result lens above a Scenario failed with "command 'karate-dsl.showScenarioDetails' not found"; it now opens the Run Inspector, or shows the result when the run was not recorded.
+- The Copilot activity status bar item pointed at a command that did not exist.
+- Execution settings can now be set per workspace folder.
+
+### Notes
+- The default jar is still Karate 1.5.0.RC3, which is not recorded.
+- Maven recording has not been verified against a real Maven build, and the GitHub Actions download and CI steps have not been run against GitHub.
+- A project with its own `karate-boot.js` needs `boot.ext('flightrecorder');` for Gradle or Maven runs to be recorded.
+
 ## [2.1.0] - 2026-11-05
 
 ### Theme: Free Karate language support

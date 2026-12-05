@@ -320,7 +320,7 @@ button[aria-busy="true"] { opacity: 1; }
 .run-detail li { padding: 10px 14px; border-bottom: 1px solid var(--ktm-border-soft); }
 .run-detail li strong, .run-detail li small { display: block; }
 .run-detail li small { margin-top: 2px; color: var(--ktm-muted); }
-.run-error { margin: 12px 14px; padding: 9px; border-left: 2px solid var(--ktm-red); background: color-mix(in srgb, var(--ktm-red) 8%, transparent); }
+.run-error { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; margin: 12px 14px; padding: 9px; border-left: 2px solid var(--ktm-red); background: color-mix(in srgb, var(--ktm-red) 8%, transparent); }
 .traceability-form { padding: 14px; display: grid; gap: 12px; }
 .traceability-form label { display: grid; gap: 5px; color: var(--ktm-muted); }
 
