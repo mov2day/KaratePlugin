@@ -26,7 +26,10 @@ export interface RecorderPlan {
 export interface RecorderPlanInput {
     enabled: boolean;
     extensionPath: string;
+    /** Read from the jar itself; 'custom' or empty when it could not be determined. */
     karateVersion: string;
+    /** Named in the reason when this jar cannot be recorded. */
+    jarPath?: string;
     outputDirectory: string;
     environment?: string;
     userKarateArgs: string[];
@@ -48,12 +51,20 @@ export function karateSupportsRecorder(version: string): boolean {
     return major > 2 || (major === 2 && minor >= 1);
 }
 
+/** Why a standalone jar cannot be recorded. */
+export function unsupportedKarateReason(version: string, jarPath?: string): string {
+    const jar = jarPath ? ` ${jarPath}` : '';
+    return /^\d+\.\d+/.test(version.trim())
+        ? `run recording needs Karate 2.1 or newer, but the jar${jar} is Karate ${version.trim()}`
+        : `run recording needs Karate 2.1 or newer, but the Karate version of the jar${jar} could not be determined (the file is missing, unreadable or holds no Karate version information)`;
+}
+
 export function planRecorder(input: RecorderPlanInput): RecorderPlan {
     const bundlePath = path.join(input.outputDirectory, RUN_BUNDLE_FILE);
     const exists = input.exists ?? ((file: string) => fs.existsSync(file));
     if (!input.enabled) { return { bundlePath, skipReason: 'run recording is turned off (karateDsl.execution.recordRuns)' }; }
     if (!karateSupportsRecorder(input.karateVersion)) {
-        return { bundlePath, skipReason: `run recording needs Karate 2.1 or newer (using ${input.karateVersion || 'unknown'})` };
+        return { bundlePath, skipReason: unsupportedKarateReason(input.karateVersion, input.jarPath) };
     }
     if (input.userKarateArgs.some(arg => arg === '--listener' || arg.startsWith('--listener='))) {
         return { bundlePath, skipReason: 'karateDsl.execution.karateArgs already sets --listener' };

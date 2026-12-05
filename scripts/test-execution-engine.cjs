@@ -17,6 +17,7 @@ Module._load = function (request, parent, isMain) {
 
 const mocha = new Mocha({ ui: 'tdd', color: true });
 mocha.addFile(path.resolve(__dirname, '..', 'out', 'test', 'suite', 'executionEngine.test.js'));
+mocha.addFile(path.resolve(__dirname, '..', 'out', 'test', 'suite', 'runResults.test.js'));
 mocha.run(failures => {
     Module._load = originalLoad;
     process.exitCode = failures ? 1 : 0;

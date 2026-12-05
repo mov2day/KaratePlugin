@@ -277,16 +277,20 @@ async function activateExtension(context: vscode.ExtensionContext) {
     const recorder = new RecorderCommands(context);
     context.subscriptions.push(recorder);
     const showExecutionNotification = (result: TestExecutionResult, label: string): void => {
+        const inspect = 'Inspect run';
+        const actions = result.recording ? [inspect] : [];
+        const onChoice = (choice: string | undefined): void => { if (choice === inspect) { void recorder.inspector.show(result.recording); } };
         if (result.status === 'success') {
             void reviewPrompt.success();
             vscode.window.showInformationMessage(`${label}: ${result.summary.passed}/${result.summary.totalScenarios} passed`);
         } else if (result.status === 'failed') {
-            const inspect = 'Inspect run';
-            void vscode.window.showErrorMessage(`${label}: ${result.summary.failed} failed, ${result.summary.passed} passed`, ...(result.recording ? [inspect] : []))
-                .then(choice => { if (choice === inspect) { void recorder.inspector.show(result.recording); } });
+            void vscode.window.showErrorMessage(`${label}: ${result.summary.failed} failed, ${result.summary.passed} passed`, ...actions).then(onChoice);
             void recorder.offerAfterRun(result);
         } else {
-            vscode.window.showErrorMessage(`${label}: ${result.error || 'execution failed'}`);
+            void vscode.window.showErrorMessage(`${label}: ${result.error || 'execution failed'}`, ...actions).then(onChoice);
+        }
+        if (result.recordingSkipped) {
+            void vscode.window.showWarningMessage(`${label} was not recorded: ${result.recordingSkipped}.`);
         }
     };
 

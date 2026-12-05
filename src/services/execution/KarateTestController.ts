@@ -18,6 +18,8 @@ export class KarateTestController {
     private zephyrPublisher: ZephyrScalePublisher;
     private fileWatcher: vscode.FileSystemWatcher;
 
+    private readonly reportedSkips = new Set<string>();
+
     constructor(
         context: vscode.ExtensionContext,
         testExecutor: TestExecutor
@@ -157,6 +159,7 @@ export class KarateTestController {
         }
 
         // Execute tests
+        this.reportedSkips.clear();
         for (const test of queue) {
             if (token.isCancellationRequested) {
                 run.skipped(test);
@@ -203,6 +206,21 @@ export class KarateTestController {
             await new TestHistoryService(workspaceRoot).saveResult(result);
             if (result.status !== 'error') await this.publishZephyrResult(result);
             if (result.recordingNotSetUp) void vscode.commands.executeCommand('karate-dsl.offerRecording', result);
+
+            if (result.recordingSkipped) {
+                const note = `Run not recorded: ${result.recordingSkipped}.`;
+                run.appendOutput(`${note}\r\n`);
+                // Said once per test run, however many items share the reason.
+                if (!this.reportedSkips.has(result.recordingSkipped)) {
+                    this.reportedSkips.add(result.recordingSkipped);
+                    void vscode.window.showWarningMessage(note);
+                }
+            }
+            // Unreadable results are an error, not a failed test.
+            if (result.status === 'error') {
+                run.errored(test, this.failureMessage(result.error || 'Test execution failed', result.recording), result.duration);
+                return;
+            }
 
             // Get the feature item to update children
             const featureTestItem = isScenario ? test.parent : test;
@@ -274,7 +292,7 @@ export class KarateTestController {
                 if (result.status === 'success') {
                     run.passed(test, result.duration);
                 } else {
-                    run.failed(test, new vscode.TestMessage(result.error || 'Test failed'), result.duration);
+                    run.failed(test, this.failureMessage('Test failed', result.recording), result.duration);
                 }
             }
         } catch (error) {

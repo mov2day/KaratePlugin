@@ -10,11 +10,28 @@ failed, including inside called features and `callSingle`.
   `karateDsl.execution.recordRuns` for that folder. If the folder uses the default Karate 1.5.0.RC3 jar, which cannot be
   recorded, it first asks to switch to Karate 2.1.4 (`karateDsl.execution.karateVersion`). Clear the settings to go
   back. Some Karate 1.x features need changes. Setting `recordRuns` to `false` also stops the offer.
+- A standalone jar is identified by the version stored inside it, whatever its file name. If recording is on and the
+  jar is older than 2.1, or its version cannot be determined, the run says so.
 - Works with the standalone CLI and Gradle runs. Maven is wired through `maven.test.additionalClasspath` but has not yet
   been verified against a real Maven build.
 - Gradle and Maven recording uses Karate's `karate-boot.js`. If your project has its own, add
   `boot.ext('flightrecorder');` to it; otherwise the run is not recorded (the log says why). A POM that sets
   `additionalClasspathElements` itself also prevents recording.
+
+## Gradle results
+
+Gradle does not pass the extension's settings to the test JVM by itself, so a run can be recorded but leave no
+Cucumber JSON. The extension then reports that the results could not be read and links the recording. Add this to
+`build.gradle`:
+
+```groovy
+tasks.withType(Test).configureEach {
+    ['karate.options', 'karate.output.dir'].each { key ->
+        def value = System.getProperty(key)
+        if (value != null) systemProperty key, value
+    }
+}
+```
 
 ## Using it
 

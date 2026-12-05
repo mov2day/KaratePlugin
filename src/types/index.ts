@@ -106,6 +106,8 @@ export interface TestExecutionResult {
     recording?: string;
     /** The run was not recorded because recording is off, or the default Karate 1.x jar was used. */
     recordingNotSetUp?: boolean;
+    /** Recording is on, but this run could not be recorded, and why. */
+    recordingSkipped?: string;
 }
 
 export interface TestSummary {

@@ -368,7 +368,9 @@ export class KarateMcpToolService {
                     error: s.error
                 }))
             })),
-            error: result.error
+            error: result.error,
+            recording: result.recording,
+            recordingSkipped: result.recordingSkipped
         };
     }
 

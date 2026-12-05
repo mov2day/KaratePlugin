@@ -6,6 +6,7 @@ import { TestExecutionOptions } from '../../types';
 import { logger } from '../../utils/logger';
 import { buildKarateArguments, reportFormatArguments } from './ExecutionArguments';
 import { ExecutionRuntimeSettings, readExecutionSettings } from './ExecutionSettings';
+import { readKarateJarVersion } from './KarateJarVersion';
 import { KNOWN_JAR_SHA256, downloadVerified, isSafeVersion, karateJarUrl } from './KarateJarDownloader';
 import { ProcessResult, ProcessRunner } from './ProcessRunner';
 import { planRecorder } from '../recorder/RunRecorder';
@@ -44,7 +45,8 @@ export class KarateCliExecutor {
         const configuredPath = (resolvedSettings.jarPath || '').trim();
         if (configuredPath) {
             const jarPath = path.isAbsolute(configuredPath) ? configuredPath : path.join(scope, configuredPath);
-            const version = path.basename(jarPath).match(/^karate-(.+)\.jar$/)?.[1] || 'custom';
+            // The jar says what it is; its file name may not (karate.jar) or may be wrong.
+            const version = readKarateJarVersion(jarPath) ?? 'custom';
             return { jarPath, version, bundled: false, customPath: true };
         }
 
@@ -182,7 +184,7 @@ export class KarateCliExecutor {
         settings: ExecutionRuntimeSettings,
         outputDirectory: string,
         cancellationToken?: vscode.CancellationToken
-    ): Promise<ProcessResult> {
+    ): Promise<ProcessResult & { recordingSkipped?: string }> {
         const jar = await this.ensureKarateJar(extensionPath, settings, project.projectRoot);
         await this.ensureJavaVersion(jar.version);
         const { ConfigDiscovery } = await import('./ConfigDiscovery');
@@ -201,11 +203,12 @@ export class KarateCliExecutor {
             enabled: settings.recordRuns,
             extensionPath,
             karateVersion: jar.version,
+            jarPath: jar.jarPath,
             outputDirectory,
             environment,
             userKarateArgs: settings.karateArgs
         });
-        if (recorder.skipReason) logger.info(`Run recording off: ${recorder.skipReason}`);
+        if (recorder.skipReason && settings.recordRuns) logger.warn(`Run not recorded: ${recorder.skipReason}`);
         const args = [
             ...settings.jvmArgs,
             ...Object.entries(settings.systemProperties).map(([key, value]) => `-D${key}=${value}`),
@@ -219,6 +222,7 @@ export class KarateCliExecutor {
         const formats = jar.version.startsWith('2') || jar.customPath ? reportFormatArguments(settings.karateArgs) : [];
         args.push('--output', outputDirectory, ...formats, ...settings.karateArgs, ...(recorder.launch?.karateArgs ?? []));
         logger.info(`Executing Karate CLI in ${project.projectRoot}; report output ${outputDirectory}`);
-        return ProcessRunner.run('java', args, project.projectRoot, cancellationToken);
+        const result = await ProcessRunner.run('java', args, project.projectRoot, cancellationToken);
+        return { ...result, recordingSkipped: settings.recordRuns ? recorder.skipReason : undefined };
     }
 }

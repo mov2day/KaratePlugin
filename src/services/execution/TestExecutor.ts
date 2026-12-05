@@ -13,6 +13,8 @@ import { ProcessResult } from './ProcessRunner';
 import { ConfigDiscovery } from './ConfigDiscovery';
 import { karateV2Preflight } from './KarateV2Preflight';
 import { RUN_BUNDLE_FILE, karateSupportsRecorder, planBuildToolRecorder } from '../recorder/RunRecorder';
+import { readRunBundle } from '../recorder/RunBundle';
+import { missingReportMessage } from './MissingReport';
 import { pruneRecordings } from '../recorder/RunHistory';
 
 /**
@@ -75,8 +77,11 @@ export class TestExecutor {
             const outputDirectory = path.join(project.projectRoot, 'target', 'karate-plugin-runs', executionId);
             fs.mkdirSync(outputDirectory, { recursive: true });
             let processResult: ProcessResult;
+            let recordingSkipped: string | undefined;
             if (project.strategy === 'cli') {
-                processResult = await KarateCliExecutor.execute(resolvedOptions, this.extensionPath, project, settings, outputDirectory, cancellationToken);
+                const cli = await KarateCliExecutor.execute(resolvedOptions, this.extensionPath, project, settings, outputDirectory, cancellationToken);
+                processResult = cli;
+                recordingSkipped = cli.recordingSkipped;
             } else {
                 const plan = project.strategy === 'maven'
                     ? BuildToolExecutor.buildMavenPlan(resolvedOptions, project, settings, outputDirectory)
@@ -88,46 +93,67 @@ export class TestExecutor {
                     projectRoot: project.projectRoot,
                     outputDirectory
                 });
-                if (recorder.skipReason) { logger.info(`Run recording off: ${recorder.skipReason}`); }
+                if (recorder.skipReason && settings.recordRuns) {
+                    logger.warn(`Run not recorded: ${recorder.skipReason}`);
+                    recordingSkipped = recorder.skipReason;
+                }
                 if (recorder.initScript) { fs.writeFileSync(recorder.initScript.path, recorder.initScript.content); }
                 plan.args.push(...recorder.args);
                 processResult = await BuildToolExecutor.execute(plan, cancellationToken);
             }
 
-            let reportDir = ResultParser.findReportDirectory(outputDirectory, startTime);
-            if (!reportDir && project.strategy !== 'cli') {
-                // Custom runners may choose their own output directory or a Gradle
-                // build may not forward karate.output.dir. Accept only a report
-                // created after this process began, never an older workspace report.
-                reportDir = ResultParser.findReportDirectory(project.projectRoot, startTime);
-            }
-            logger.info(`Report directory found: ${reportDir}`);
+            // The recording is written by the test JVM itself, so it stays useful when the results cannot be read.
+            const bundlePath = path.join(outputDirectory, RUN_BUNDLE_FILE);
+            const bundle = readRunBundle(bundlePath);
+            const withRecording = (result: TestExecutionResult): TestExecutionResult => {
+                result.recordingSkipped = recordingSkipped;
+                if (bundle) {
+                    result.recording = bundlePath;
+                    pruneRecordings(path.dirname(outputDirectory), settings.keepRecordings);
+                }
+                return result;
+            };
+            const fail = (message: string): TestExecutionResult =>
+                withRecording(this.createErrorResult(executionId, startTime, resolvedOptions, message));
 
             let parsedResult: TestExecutionResult;
-            if (reportDir) {
-                const summaryFile = ResultParser.findSummaryFile(reportDir);
-                logger.info(`Summary file: ${summaryFile}`);
-                if (!summaryFile) {
-                    logger.warn('Report directory found but karate-summary.json is missing');
-                    return this.createErrorResult(executionId, startTime, resolvedOptions, 'Summary file not found in this execution report directory');
+            try {
+                let reportDir = ResultParser.findReportDirectory(outputDirectory, startTime);
+                if (!reportDir && project.strategy !== 'cli') {
+                    // Custom runners may choose their own output directory or a Gradle
+                    // build may not forward karate.output.dir. Accept only a report
+                    // created after this process began, never an older workspace report.
+                    reportDir = ResultParser.findReportDirectory(project.projectRoot, startTime);
                 }
-                parsedResult = ResultParser.parseKarateSummary(summaryFile, project.projectRoot);
-            } else {
-                // Karate 2 writes Cucumber JSON (we ask for it with -f cucumber:json) instead of the Karate 1 summary file.
-                const cucumberDir = ResultParser.findCucumberJsonDirectory(outputDirectory, startTime)
-                    ?? (project.strategy !== 'cli' ? ResultParser.findCucumberJsonDirectory(project.projectRoot, startTime) : null);
-                if (!cucumberDir) {
-                    const detail = this.outputTail(processResult.output);
-                    return this.createErrorResult(executionId, startTime, resolvedOptions, `Karate did not produce a report${processResult.exitCode === null ? '' : ` (exit ${processResult.exitCode})`}.${detail}`);
+                logger.info(`Report directory found: ${reportDir}`);
+
+                if (reportDir) {
+                    const summaryFile = ResultParser.findSummaryFile(reportDir);
+                    logger.info(`Summary file: ${summaryFile}`);
+                    if (!summaryFile) {
+                        logger.warn('Report directory found but karate-summary.json is missing');
+                        return fail('Summary file not found in this execution report directory');
+                    }
+                    parsedResult = ResultParser.parseKarateSummary(summaryFile, project.projectRoot);
+                } else {
+                    // Karate 2 writes Cucumber JSON (we ask for it with -f cucumber:json) instead of the Karate 1 summary file.
+                    const cucumberDir = ResultParser.findCucumberJsonDirectory(outputDirectory, startTime)
+                        ?? (project.strategy !== 'cli' ? ResultParser.findCucumberJsonDirectory(project.projectRoot, startTime) : null);
+                    if (!cucumberDir) {
+                        return fail(missingReportMessage(project.strategy, processResult.exitCode, bundle) + this.outputTail(processResult.output));
+                    }
+                    logger.info(`Cucumber JSON report directory: ${cucumberDir}`);
+                    parsedResult = ResultParser.parseCucumberJson(cucumberDir, project.projectRoot);
                 }
-                logger.info(`Cucumber JSON report directory: ${cucumberDir}`);
-                parsedResult = ResultParser.parseCucumberJson(cucumberDir, project.projectRoot);
+            } catch (error) {
+                logger.error('Could not read the Karate report', error as Error);
+                return fail(`Test results could not be read: ${(error as Error).message}`);
             }
             if (parsedResult.summary!.totalScenarios === 0) {
-                return this.createErrorResult(executionId, startTime, resolvedOptions, 'No scenarios matched the selected feature, line, folder, or tags.');
+                return fail('No scenarios matched the selected feature, line, folder, or tags.');
             }
             if (!processResult.success && parsedResult.status === 'success') {
-                return this.createErrorResult(executionId, startTime, resolvedOptions, `The ${project.strategy} process failed even though its report contained no failed scenario.${this.outputTail(processResult.output)}`);
+                return fail(`The ${project.strategy} process failed even though its report contained no failed scenario.${this.outputTail(processResult.output)}`);
             }
 
             // Build final result
@@ -141,13 +167,10 @@ export class TestExecutor {
                 duration,
                 status: parsedResult.status!
             };
-            const bundle = path.join(outputDirectory, RUN_BUNDLE_FILE);
-            if (fs.existsSync(bundle)) {
-                result.recording = bundle;
-                pruneRecordings(path.dirname(outputDirectory), settings.keepRecordings);
-            } else if (!settings.recordRuns) {
+            withRecording(result);
+            if (!bundle && !settings.recordRuns) {
                 result.recordingNotSetUp = true;
-            } else if (project.strategy === 'cli') {
+            } else if (!bundle && project.strategy === 'cli') {
                 const jar = KarateCliExecutor.resolveJar(this.extensionPath, settings, project.projectRoot);
                 if (jar.bundled && !karateSupportsRecorder(jar.version)) {
                     result.recordingNotSetUp = true;

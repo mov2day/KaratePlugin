@@ -12,7 +12,7 @@ import { mockFromRun } from '../services/recorder/MockFromRun';
 import { parseRunBundle, passRateLabel, readRunBundle } from '../services/recorder/RunBundle';
 import { compareRuns, comparisonMarkdown } from '../services/recorder/RunDiff';
 import { RECORDING_KARATE_VERSION, shouldOfferRecording } from '../services/recorder/RecordingOffer';
-import { RUN_BUNDLE_FILE, karateSupportsRecorder, recorderBootDirectory, recorderHostDirectory } from '../services/recorder/RunRecorder';
+import { RUN_BUNDLE_FILE, karateSupportsRecorder, recorderBootDirectory, recorderHostDirectory, unsupportedKarateReason } from '../services/recorder/RunRecorder';
 import { RunInspectorPanel } from './RunInspectorPanel';
 
 const DISMISSED_KEY = 'karateDsl.recording.offerDismissed';
@@ -105,12 +105,13 @@ export class RecorderCommands implements vscode.Disposable {
             await turnOn('Maven and Gradle runs are recorded when the project itself uses Karate 2.1 or newer. ');
             return;
         }
-        if (karateSupportsRecorder(KarateCliExecutor.resolveJar(this.context.extensionPath, settings, folder.uri.fsPath).version)) {
+        const jar = KarateCliExecutor.resolveJar(this.context.extensionPath, settings, folder.uri.fsPath);
+        if (karateSupportsRecorder(jar.version)) {
             await turnOn();
             return;
         }
         if (settings.jarPath.trim()) {
-            vscode.window.showWarningMessage('karateDsl.execution.jarPath is set and takes priority. Point it at a karate-2.1 or newer jar, or clear it.');
+            vscode.window.showWarningMessage(`Recording was not set up: ${unsupportedKarateReason(jar.version, jar.jarPath)}. karateDsl.execution.jarPath takes priority: point it at a Karate 2.1 or newer jar, or clear it.`);
             return;
         }
         const java = await KarateCliExecutor.javaMajorVersion();

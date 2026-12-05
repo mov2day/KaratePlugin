@@ -365,9 +365,10 @@ export class ResultParser {
     /** Parses Karate 2 Cucumber JSON (`-f cucumber:json`) into the same result shape as the Karate 1 summary. */
     static parseCucumberJson(directory: string, workingDirectory: string): TestExecutionResult {
         const features: FeatureResult[] = [];
+        const unreadable: string[] = [];
         for (const file of fs.readdirSync(directory).filter(name => name.endsWith('.json')).sort()) {
             let parsed: unknown;
-            try { parsed = JSON.parse(fs.readFileSync(path.join(directory, file), 'utf-8')); } catch { continue; }
+            try { parsed = JSON.parse(fs.readFileSync(path.join(directory, file), 'utf-8')); } catch { unreadable.push(file); continue; }
             for (const featureData of (Array.isArray(parsed) ? parsed : [parsed]) as any[]) {
                 if (!featureData || !Array.isArray(featureData.elements)) { continue; }
                 const scenarios: ScenarioResult[] = [];
@@ -412,6 +413,9 @@ export class ResultParser {
                     status: failed > 0 ? 'failed' : (passed > 0 ? 'passed' : 'skipped')
                 });
             }
+        }
+        if (!features.length && unreadable.length) {
+            throw new Error(`Cucumber JSON is not valid: ${unreadable.join(', ')}`);
         }
         const totalScenarios = features.reduce((sum, f) => sum + f.scenarios.length, 0);
         const passed = features.reduce((sum, f) => sum + f.passed, 0);
