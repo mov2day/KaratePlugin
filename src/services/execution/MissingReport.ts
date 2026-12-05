@@ -5,23 +5,11 @@ import { RunBundle } from '../recorder/RunBundle';
  * says nothing about individual scenarios. No vscode dependency.
  */
 
-/** Forwards the two properties the extension sets on the Gradle command line to the JVM that runs the tests. */
-export const GRADLE_FORWARDING = [
-    'tasks.withType(Test).configureEach {',
-    "    ['karate.options', 'karate.output.dir'].each { key ->",
-    '        def value = System.getProperty(key)',
-    '        if (value != null) systemProperty key, value',
-    '    }',
-    '}'
-].join('\n');
-
 export interface UnreadableResults {
     /** One or two sentences, short enough for a notification. */
     summary: string;
     /** The whole explanation, in short paragraphs. */
     details: string;
-    /** A snippet the user can paste into the build file to fix this. */
-    fix?: string;
 }
 
 function recordingNote(recording?: RunBundle): string[] {
@@ -35,19 +23,18 @@ function exitNote(strategy: string, exitCode: number | null): string {
 
 /** The run left no machine-readable report at all. */
 export function missingReport(strategy: string, exitCode: number | null, recording?: RunBundle): UnreadableResults {
-    const gradle = strategy === 'gradle';
     const paragraphs = [
         'Test results could not be read.',
         `Karate wrote no machine-readable report (Cucumber JSON) for this run${exitNote(strategy, exitCode)}.\n`
             + 'This does not mean a test failed.\n'
             + 'The exit code alone does not show that any test passed.',
         ...recordingNote(recording),
-        ...(gradle ? [`How to fix: Gradle does not pass Karate's settings to the test JVM by itself.\nAdd this to build.gradle (Groovy DSL):\n\n${GRADLE_FORWARDING}`] : [])
+        ...(strategy === 'gradle' ? ['What to check: the extension passes karate.options and karate.output.dir to Gradle test tasks.\n'
+            + 'Make sure build.gradle does not set its own values for them, and that Karate runs in a task of type Test.'] : [])
     ];
     return {
         summary: `Test results could not be read: no Cucumber JSON${exitNote(strategy, exitCode)}. This is neither a pass nor a test failure.`,
-        details: paragraphs.join('\n\n'),
-        fix: gradle ? GRADLE_FORWARDING : undefined
+        details: paragraphs.join('\n\n')
     };
 }
 

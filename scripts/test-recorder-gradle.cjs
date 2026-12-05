@@ -43,9 +43,19 @@ describe('Flight recorder on Gradle', { skip }, () => {
     plan = planBuildToolRecorder({ enabled: true, tool: 'gradle', extensionPath: root, projectRoot: dir, outputDirectory });
     assert.equal(plan.skipReason, undefined);
     fs.writeFileSync(plan.initScript.path, plan.initScript.content);
+    // What the extension adds to every Gradle run: this plain build forwards no properties itself.
+    const { GRADLE_FORWARDING_FILE, GRADLE_FORWARDING_SCRIPT } = require(path.join(root, 'out', 'services', 'execution', 'GradleForwarding.js'));
+    const forwarding = path.join(outputDirectory, GRADLE_FORWARDING_FILE);
+    fs.writeFileSync(forwarding, GRADLE_FORWARDING_SCRIPT);
+    plan.args.push('--init-script', forwarding, '-Dkarate.options=-f cucumber:json', `-Dkarate.output.dir=${outputDirectory}`);
     run = childProcess.spawnSync('gradle', ['test', '--offline', '--no-daemon', '-q', ...plan.args], { cwd: dir, encoding: 'utf8', timeout: 280000 });
   });
   after(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+  test('writes Cucumber JSON where the extension asked, without changes to build.gradle', () => {
+    const reports = path.join(path.dirname(plan.bundlePath), 'karate-reports', 'cucumber-json');
+    assert.ok(fs.readdirSync(reports).some(file => file.endsWith('.json')), run.stdout + run.stderr);
+  });
 
   test('records a run started by the project\'s own Gradle build', () => {
     const results = path.join(dir, 'build', 'test-results', 'test');

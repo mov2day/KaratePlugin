@@ -97,6 +97,7 @@ export class TestExecutor {
                     logger.warn(`Run not recorded: ${recorder.skipReason}`);
                     recordingSkipped = recorder.skipReason;
                 }
+                if (plan.initScript) { fs.writeFileSync(plan.initScript.path, plan.initScript.content); }
                 if (recorder.initScript) { fs.writeFileSync(recorder.initScript.path, recorder.initScript.content); }
                 plan.args.push(...recorder.args);
                 processResult = await BuildToolExecutor.execute(plan, cancellationToken);
@@ -116,7 +117,7 @@ export class TestExecutor {
             const fail = (message: string): TestExecutionResult =>
                 withRecording(this.createErrorResult(executionId, startTime, resolvedOptions, message));
             const unread = (report: UnreadableResults, output = ''): TestExecutionResult =>
-                ({ ...fail(report.details + output), errorSummary: report.summary, errorFix: report.fix });
+                ({ ...fail(report.details + output), errorSummary: report.summary });
 
             let parsedResult: TestExecutionResult;
             try {

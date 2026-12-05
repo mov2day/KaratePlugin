@@ -154,6 +154,9 @@ suite('Run results and jar detection', () => {
                 write(path.join(project, tool === 'gradle' ? 'build.gradle' : 'pom.xml'), '');
                 write(path.join(project, 'src', 'test', 'java', 'R.java'), 'class R { @Karate.Test Karate t() { return Karate.run("classpath:"); } }');
                 BuildToolExecutor.execute = async (plan: CommandPlan): Promise<ProcessResult> => {
+                    // Gradle gets Karate's settings forwarded whether or not the run is recorded.
+                    assert.strictEqual(plan.args.includes('--init-script'), tool === 'gradle');
+                    if (plan.initScript) { assert.match(fs.readFileSync(plan.initScript.path, 'utf8'), /karate\.output\.dir/); }
                     const output = plan.args.find(arg => arg.startsWith('-Dkarate.output.dir='))!.split('=')[1];
                     // Plain Gradle: HTML in the default folder, nothing machine-readable.
                     write(path.join(project, 'build', 'karate-reports', 'karate-summary.html'), '<html/>');
@@ -173,7 +176,6 @@ suite('Run results and jar detection', () => {
                 assert.strictEqual(/build\.gradle/.test(result.error ?? ''), tool === 'gradle');
                 assert.ok(result.recording?.endsWith(RUN_BUNDLE_FILE));
                 assert.ok(result.errorSummary && !result.errorSummary.includes('\n') && result.errorSummary.length < 200);
-                assert.strictEqual(result.errorFix?.split('\n')[0], tool === 'gradle' ? 'tasks.withType(Test).configureEach {' : undefined);
             });
 
             test('links no recording when there is no Cucumber JSON and no valid bundle', async () => {
@@ -205,6 +207,12 @@ suite('Run results and jar detection', () => {
                         assert.ok(result.recording);
                     }
                 }
+            });
+
+            test('works the same with recording off', async () => {
+                overrides = { recordRuns: false };
+                const result = await run(0, { report: cucumber('passed') });
+                assert.deepStrictEqual([result.status, result.summary.passed, result.recording], ['success', 1, undefined], result.error);
             });
 
             test('reports passing and failing scenarios from Cucumber JSON', async () => {

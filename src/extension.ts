@@ -279,12 +279,10 @@ async function activateExtension(context: vscode.ExtensionContext) {
     const showExecutionNotification = (result: TestExecutionResult, label: string): void => {
         const inspect = 'Inspect run';
         const details = 'Show details';
-        const copyFix = 'Copy Gradle fix';
         const actions = result.recording ? [inspect] : [];
         const onChoice = (choice: string | undefined): void => {
             if (choice === inspect) { void recorder.inspector.show(result.recording); }
             if (choice === details) { logger.info(`${label}\n\n${result.error}\n`); logger.show(); }
-            if (choice === copyFix) { void vscode.env.clipboard.writeText(result.errorFix!); }
         };
         if (result.status === 'success') {
             void reviewPrompt.success();
@@ -297,7 +295,6 @@ async function activateExtension(context: vscode.ExtensionContext) {
             const error = result.error || 'execution failed';
             const short = result.errorSummary ?? error.split('\n')[0];
             if (short !== error) { actions.push(details); }
-            if (result.errorFix) { actions.push(copyFix); }
             void vscode.window.showErrorMessage(`${label}: ${short}`, ...actions).then(onChoice);
         }
         if (result.recordingSkipped) {

@@ -20,19 +20,10 @@ failed, including inside called features and `callSingle`.
 
 ## Gradle results
 
-Gradle does not pass the extension's settings to the test JVM by itself, so a run can be recorded but leave no
-Cucumber JSON. The extension then reports that the results could not be read and links the recording. The same happens,
-without totals, when any report file is damaged. Add this to
-`build.gradle`:
-
-```groovy
-tasks.withType(Test).configureEach {
-    ['karate.options', 'karate.output.dir'].each { key ->
-        def value = System.getProperty(key)
-        if (value != null) systemProperty key, value
-    }
-}
-```
+For runs started from VS Code, the extension passes `karate.options` and `karate.output.dir` to your Gradle test tasks
+with a temporary init script, so `build.gradle` needs no changes. Values your build sets itself are kept. Test tasks
+always rerun (no up-to-date or build cache skip). If a run still leaves no readable report, or any report file is
+damaged, the extension says the results could not be read, shows no totals and links the recording if there is one.
 
 ## Using it
 

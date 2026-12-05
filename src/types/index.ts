@@ -103,8 +103,6 @@ export interface TestExecutionResult {
     error?: string;
     /** A short form of `error` for notifications. */
     errorSummary?: string;
-    /** A snippet that fixes the cause of `error`, offered for copying. */
-    errorFix?: string;
     flakiness?: FlakinessSummary;
     /** Path of the flight recorder's run bundle for this run, when one was written. */
     recording?: string;
