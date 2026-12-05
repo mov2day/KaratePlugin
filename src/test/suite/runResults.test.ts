@@ -44,9 +44,15 @@ function zip(entries: Record<string, string>, deflate = true): Buffer {
 
 const karateJar = (version: string): Buffer => zip({ 'karate-meta.properties': `karate.version=${version}\n` });
 
-const bundleJson = (complete = true): string => JSON.stringify({
-    schema: 'karate-run-bundle/1', karateVersion: '2.1.4', complete, summary: { scenariosPassed: 66, scenariosFailed: 0 }, runtimes: []
+const bundleJson = (passed = 1, failed = 0): string => JSON.stringify({
+    schema: 'karate-run-bundle/1', karateVersion: '2.1.4', complete: true, summary: { scenariosPassed: passed, scenariosFailed: failed }, runtimes: []
 });
+
+/** karate-summary.html as Karate 2 writes it: the counts are embedded as JSON. */
+const summaryHtml = (scenarios: number, failed: number, files: string[]): string => `<html><script id="karate-data" type="application/json">${JSON.stringify({
+    summary: { scenario_count: scenarios, scenario_failed: failed },
+    features: files.map(fileName => ({ fileName, relativePath: `${fileName}.feature`, scenarioCount: 1 }))
+})}</script></html>`;
 
 const cucumber = (status: 'passed' | 'failed'): string => JSON.stringify([{
     uri: 'a.feature', name: 'a', elements: [{
@@ -149,7 +155,7 @@ suite('Run results and jar detection', () => {
 
     for (const tool of ['gradle', 'maven'] as const) {
         suite(`${tool} results`, () => {
-            const run = async (exitCode: number, files: { report?: string; broken?: string; bundle?: string }): Promise<TestExecutionResult> => {
+            const run = async (exitCode: number, files: { report?: string; broken?: string; bundle?: string; summary?: string }): Promise<TestExecutionResult> => {
                 const project = path.dirname(feature);
                 write(path.join(project, tool === 'gradle' ? 'build.gradle' : 'pom.xml'), '');
                 write(path.join(project, 'src', 'test', 'java', 'R.java'), 'class R { @Karate.Test Karate t() { return Karate.run("classpath:"); } }');
@@ -161,7 +167,8 @@ suite('Run results and jar detection', () => {
                     // Plain Gradle: HTML in the default folder, nothing machine-readable.
                     write(path.join(project, 'build', 'karate-reports', 'karate-summary.html'), '<html/>');
                     if (files.report) { write(path.join(output, 'cucumber-json', 'a.json'), files.report); }
-                    if (files.broken) { write(path.join(output, 'cucumber-json', 'b.json'), files.broken); }
+                    if (files.broken !== undefined) { write(path.join(output, 'cucumber-json', 'b.json'), files.broken); }
+                    if (files.summary) { write(path.join(output, 'karate-summary.html'), files.summary); }
                     if (files.bundle !== undefined) { write(path.join(output, RUN_BUNDLE_FILE), files.bundle); }
                     return { success: exitCode === 0, output: 'BUILD OUTPUT', exitCode };
                 };
@@ -198,7 +205,7 @@ suite('Run results and jar detection', () => {
             });
 
             test('gives no totals when one of several report files is damaged', async () => {
-                for (const broken of ['not json', cucumber('passed').slice(0, 40), '{}']) {
+                for (const broken of ['not json', cucumber('passed').slice(0, 40), '{}', '[]', '']) {
                     for (const status of ['passed', 'failed'] as const) {
                         const result = await run(0, { report: cucumber(status), broken, bundle: bundleJson() });
                         assert.deepStrictEqual([result.status, result.summary.totalScenarios], ['error', 0], broken);
@@ -206,6 +213,29 @@ suite('Run results and jar detection', () => {
                         assert.strictEqual(/Failed: a - one/.test(result.error ?? ''), status === 'failed');
                         assert.ok(result.recording);
                     }
+                }
+            });
+
+            test('is not a pass when a report file is missing, by Karate\'s own summary', async () => {
+                overrides = { recordRuns: false };
+                const result = await run(0, { report: cucumber('passed'), summary: summaryHtml(2, 0, ['a', 'gone']) });
+                assert.deepStrictEqual([result.status, result.summary.totalScenarios], ['error', 0]);
+                assert.match(result.error ?? '', /HTML summary lists 2 scenarios \(0 failed\).*holds 1.*No report file for: gone\.feature\n.*1 passed and 0 failed/s);
+            });
+
+            test('is not a pass when the recording lists more than the report', async () => {
+                for (const bundle of [bundleJson(66), bundleJson(0, 1)]) {
+                    const result = await run(0, { report: cucumber('passed'), bundle });
+                    assert.strictEqual(result.status, 'error');
+                    assert.match(result.error ?? '', /report is incomplete: the run recording lists/);
+                    assert.ok(result.recording);
+                }
+            });
+
+            test('accepts a report that holds everything the summary and recording list, or more', async () => {
+                for (const summary of [summaryHtml(1, 0, ['a']), summaryHtml(0, 0, []), '<html/>']) {
+                    const result = await run(0, { report: cucumber('passed'), summary, bundle: bundleJson(0) });
+                    assert.strictEqual(result.status, 'success', result.error);
                 }
             });
 

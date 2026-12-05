@@ -24,7 +24,9 @@ For runs started from VS Code, the extension passes `karate.options`, `karate.ou
 and your `karateDsl.execution.systemProperties` to your Gradle test tasks with a temporary init script, so
 `build.gradle` needs no changes. The script holds property names only. Values your build sets itself are kept. Test tasks
 always rerun (no up-to-date or build cache skip). If a run still leaves no readable report, or any report file is
-damaged, the extension says the results could not be read, shows no totals and links the recording if there is one.
+damaged or missing, the extension says the results could not be read, shows no totals and links the recording if there
+is one. A missing file is found by comparing the report with `karate-summary.html` and the recording; a run that has
+neither cannot be checked.
 
 ## Using it
 

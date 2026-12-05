@@ -14,6 +14,7 @@ import { ConfigDiscovery } from './ConfigDiscovery';
 import { karateV2Preflight } from './KarateV2Preflight';
 import { RUN_BUNDLE_FILE, karateSupportsRecorder, planBuildToolRecorder } from '../recorder/RunRecorder';
 import { readRunBundle } from '../recorder/RunBundle';
+import { missingFromReport } from './ReportCompleteness';
 import { UnreadableResults, invalidReport, missingReport } from './MissingReport';
 import { pruneRecordings } from '../recorder/RunHistory';
 
@@ -148,6 +149,10 @@ export class TestExecutor {
                     }
                     logger.info(`Cucumber JSON report directory: ${cucumberDir}`);
                     parsedResult = ResultParser.parseCucumberJson(cucumberDir, project.projectRoot);
+                    const missing = missingFromReport(parsedResult, cucumberDir, startTime, bundle);
+                    if (missing) {
+                        return unread(invalidReport([missing, ...ResultParser.knownResults(parsedResult.features)].join('\n'), bundle));
+                    }
                 }
             } catch (error) {
                 logger.error('Could not read the Karate report', error as Error);
