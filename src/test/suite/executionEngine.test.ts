@@ -163,6 +163,18 @@ class VerifyMocksTest { void run() { Runner.path("classpath:mocks").parallel(1);
         assert.ok(plan.args.some(arg => arg.startsWith('-Dkarate.options=') && arg.includes('--tags @smoke') && arg.includes('features')));
     });
 
+    test('forwards the environment and configured properties to Gradle tests by name only', () => {
+        fs.writeFileSync(path.join(root, 'build.gradle'), '');
+        const options: TestExecutionOptions = { type: 'folder', target: root, buildTool: 'gradle', environment: 'qa' };
+        const project = ProjectExecutionResolver.resolve(options, root, {});
+        const settings = { ...defaults, systemProperties: { 'api.token': 's3cret', "it's": 'x' } };
+        const script = BuildToolExecutor.buildGradlePlan(options, project, settings, path.join(root, 'reports')).initScript!.content;
+        assert.ok(script.includes("['karate.options', 'karate.output.dir', 'api.token', 'it\\'s', 'karate.env'].each"), script);
+        assert.ok(!script.includes('s3cret'), 'values stay out of the file');
+        const none = BuildToolExecutor.buildGradlePlan({ ...options, environment: undefined }, project, defaults, path.join(root, 'reports'));
+        assert.ok(!none.initScript!.content.includes('karate.env'));
+    });
+
     test('builds Maven runner and karate.options overrides as single arguments', () => {
         fs.writeFileSync(path.join(root, 'pom.xml'), '<project/>');
         const feature = path.join(root, 'src', 'test', 'java', 'happy path.feature');

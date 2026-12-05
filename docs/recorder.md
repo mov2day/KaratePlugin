@@ -20,8 +20,9 @@ failed, including inside called features and `callSingle`.
 
 ## Gradle results
 
-For runs started from VS Code, the extension passes `karate.options` and `karate.output.dir` to your Gradle test tasks
-with a temporary init script, so `build.gradle` needs no changes. Values your build sets itself are kept. Test tasks
+For runs started from VS Code, the extension passes `karate.options`, `karate.output.dir`, the selected `karate.env`
+and your `karateDsl.execution.systemProperties` to your Gradle test tasks with a temporary init script, so
+`build.gradle` needs no changes. The script holds property names only. Values your build sets itself are kept. Test tasks
 always rerun (no up-to-date or build cache skip). If a run still leaves no readable report, or any report file is
 damaged, the extension says the results could not be read, shows no totals and links the recording if there is one.
 

@@ -6,7 +6,7 @@ import { logger } from '../../utils/logger';
 import { ConfigDiscovery } from './ConfigDiscovery';
 import { buildKarateArguments, normalizedFeaturePath, reportFormatArguments, serializeKarateOptions } from './ExecutionArguments';
 import { ExecutionRuntimeSettings } from './ExecutionSettings';
-import { GRADLE_FORWARDING_FILE, GRADLE_FORWARDING_SCRIPT } from './GradleForwarding';
+import { GRADLE_FORWARDING_FILE, gradleForwardingScript } from './GradleForwarding';
 import { ProcessResult, ProcessRunner } from './ProcessRunner';
 import { ResolvedExecutionProject } from './ProjectExecutionResolver';
 
@@ -51,7 +51,7 @@ export class BuildToolExecutor {
         args.push(`-Dkarate.options=${serializeKarateOptions([...buildKarateArguments(options, project.configDir), ...reportFormatArguments(settings.karateArgs), ...settings.karateArgs])}`);
         args.push(`-Dkarate.output.dir=${outputDirectory}`);
         this.addSystemProperties(args, options, settings);
-        const initScript = { path: path.join(outputDirectory, GRADLE_FORWARDING_FILE), content: GRADLE_FORWARDING_SCRIPT };
+        const initScript = { path: path.join(outputDirectory, GRADLE_FORWARDING_FILE), content: gradleForwardingScript(args) };
         args.push('--init-script', initScript.path);
         const environment = settings.jvmArgs.length
             ? { JAVA_TOOL_OPTIONS: [process.env.JAVA_TOOL_OPTIONS, ...settings.jvmArgs].filter(Boolean).join(' ') }

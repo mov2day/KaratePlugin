@@ -37,17 +37,24 @@ describe('Flight recorder on Gradle', { skip }, () => {
       '  }',
       '}'
     ]);
-    write('src/test/resources/rec.feature', ['Feature: gradle', 'Scenario: passes', '  * def a = 1', 'Scenario: fails', '  * def b = 2', '  * match b == 3']);
+    write('src/test/resources/rec.feature', [
+      'Feature: gradle', 'Scenario: passes',
+      "  * match karate.env == 'qa'",
+      '  * def System = Java.type(\'java.lang.System\')',
+      '  * match System.getProperty("fixture.it\'s") == \'a b\'',
+      'Scenario: fails', '  * def b = 2', '  * match b == 3'
+    ]);
     const outputDirectory = path.join(dir, 'target', 'karate-plugin-runs', 'one');
     fs.mkdirSync(outputDirectory, { recursive: true });
     plan = planBuildToolRecorder({ enabled: true, tool: 'gradle', extensionPath: root, projectRoot: dir, outputDirectory });
     assert.equal(plan.skipReason, undefined);
     fs.writeFileSync(plan.initScript.path, plan.initScript.content);
     // What the extension adds to every Gradle run: this plain build forwards no properties itself.
-    const { GRADLE_FORWARDING_FILE, GRADLE_FORWARDING_SCRIPT } = require(path.join(root, 'out', 'services', 'execution', 'GradleForwarding.js'));
+    const { GRADLE_FORWARDING_FILE, gradleForwardingScript } = require(path.join(root, 'out', 'services', 'execution', 'GradleForwarding.js'));
     const forwarding = path.join(outputDirectory, GRADLE_FORWARDING_FILE);
-    fs.writeFileSync(forwarding, GRADLE_FORWARDING_SCRIPT);
-    plan.args.push('--init-script', forwarding, '-Dkarate.options=-f cucumber:json', `-Dkarate.output.dir=${outputDirectory}`);
+    const properties = ['-Dkarate.options=-f cucumber:json', `-Dkarate.output.dir=${outputDirectory}`, '-Dkarate.env=qa', "-Dfixture.it's=a b"];
+    fs.writeFileSync(forwarding, gradleForwardingScript(properties));
+    plan.args.push('--init-script', forwarding, ...properties);
     run = childProcess.spawnSync('gradle', ['test', '--offline', '--no-daemon', '-q', ...plan.args], { cwd: dir, encoding: 'utf8', timeout: 280000 });
   });
   after(() => { fs.rmSync(dir, { recursive: true, force: true }); });
@@ -65,7 +72,7 @@ describe('Flight recorder on Gradle', { skip }, () => {
     assert.equal(bundle.complete, true);
     assert.deepEqual(bundle.summary, { scenariosPassed: 1, scenariosFailed: 1 });
     const failed = bundle.runtimes.find(r => r.status === 'failed');
-    assert.equal(failed.failure.line, 6);
+    assert.equal(failed.failure.line, 8);
     assert.equal(failed.steps.find(s => s.status === 'failed').variables.b, 2);
   });
 });
