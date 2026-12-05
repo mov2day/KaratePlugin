@@ -1,4 +1,5 @@
-// Flight recorder on a real Gradle build (offline). Needs Java 21+, gradle, a Karate 2 jar and cached junit 4:
+// Flight recorder on a real Gradle build. Needs Java 21+, gradle and a Karate 2 jar; Gradle fetches junit 4 from Maven
+// Central unless it is already cached (not --offline, so a fresh CI runner works):
 //   KARATE_TEST_JAR=/path/to/karate-2.1.4.jar node scripts/test-recorder-gradle.cjs
 const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -55,7 +56,7 @@ describe('Flight recorder on Gradle', { skip }, () => {
     const properties = ['-Dkarate.options=-f cucumber:json', `-Dkarate.output.dir=${outputDirectory}`, '-Dkarate.env=qa', "-Dfixture.it's=a b"];
     fs.writeFileSync(forwarding, gradleForwardingScript(properties));
     plan.args.push('--init-script', forwarding, ...properties);
-    run = childProcess.spawnSync('gradle', ['test', '--offline', '--no-daemon', '-q', ...plan.args], { cwd: dir, encoding: 'utf8', timeout: 280000 });
+    run = childProcess.spawnSync('gradle', ['test', '--no-daemon', '-q', ...plan.args], { cwd: dir, encoding: 'utf8', timeout: 280000 });
   });
   after(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
