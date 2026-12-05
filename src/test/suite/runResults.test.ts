@@ -149,7 +149,7 @@ suite('Run results and jar detection', () => {
 
     for (const tool of ['gradle', 'maven'] as const) {
         suite(`${tool} results`, () => {
-            const run = async (exitCode: number, files: { report?: string; bundle?: string }): Promise<TestExecutionResult> => {
+            const run = async (exitCode: number, files: { report?: string; broken?: string; bundle?: string }): Promise<TestExecutionResult> => {
                 const project = path.dirname(feature);
                 write(path.join(project, tool === 'gradle' ? 'build.gradle' : 'pom.xml'), '');
                 write(path.join(project, 'src', 'test', 'java', 'R.java'), 'class R { @Karate.Test Karate t() { return Karate.run("classpath:"); } }');
@@ -158,6 +158,7 @@ suite('Run results and jar detection', () => {
                     // Plain Gradle: HTML in the default folder, nothing machine-readable.
                     write(path.join(project, 'build', 'karate-reports', 'karate-summary.html'), '<html/>');
                     if (files.report) { write(path.join(output, 'cucumber-json', 'a.json'), files.report); }
+                    if (files.broken) { write(path.join(output, 'cucumber-json', 'b.json'), files.broken); }
                     if (files.bundle !== undefined) { write(path.join(output, RUN_BUNDLE_FILE), files.bundle); }
                     return { success: exitCode === 0, output: 'BUILD OUTPUT', exitCode };
                 };
@@ -168,9 +169,11 @@ suite('Run results and jar detection', () => {
                 const result = await run(0, { bundle: bundleJson() });
                 assert.strictEqual(result.status, 'error');
                 assert.strictEqual(result.summary.passed, 0);
-                assert.match(result.error ?? '', /Test results could not be read.*does not mean a test failed.*recording is complete/s);
+                assert.match(result.error ?? '', /Test results could not be read\..*\n\n.*does not mean a test failed.*\n\nRun recording: complete/s);
                 assert.strictEqual(/build\.gradle/.test(result.error ?? ''), tool === 'gradle');
                 assert.ok(result.recording?.endsWith(RUN_BUNDLE_FILE));
+                assert.ok(result.errorSummary && !result.errorSummary.includes('\n') && result.errorSummary.length < 200);
+                assert.strictEqual(result.errorFix?.split('\n')[0], tool === 'gradle' ? 'tasks.withType(Test).configureEach {' : undefined);
             });
 
             test('links no recording when there is no Cucumber JSON and no valid bundle', async () => {
@@ -179,7 +182,7 @@ suite('Run results and jar detection', () => {
                         const result = await run(exitCode, { bundle });
                         assert.strictEqual(result.status, 'error');
                         assert.match(result.error ?? '', new RegExp(`could not be read.*${tool} exit ${exitCode}.*BUILD OUTPUT`, 's'));
-                        assert.doesNotMatch(result.error ?? '', /recording is/);
+                        assert.doesNotMatch(result.error ?? '', /Run recording/);
                         assert.strictEqual(result.recording, undefined);
                     }
                 }
@@ -188,8 +191,20 @@ suite('Run results and jar detection', () => {
             test('keeps the recording when the report cannot be parsed', async () => {
                 const result = await run(0, { report: 'not json', bundle: bundleJson() });
                 assert.strictEqual(result.status, 'error');
-                assert.match(result.error ?? '', /could not be read: Cucumber JSON is not valid/);
+                assert.match(result.error ?? '', /could not be read\..*Cucumber JSON is not valid in 1 file\(s\): a\.json/s);
                 assert.ok(result.recording);
+            });
+
+            test('gives no totals when one of several report files is damaged', async () => {
+                for (const broken of ['not json', cucumber('passed').slice(0, 40), '{}']) {
+                    for (const status of ['passed', 'failed'] as const) {
+                        const result = await run(0, { report: cucumber(status), broken, bundle: bundleJson() });
+                        assert.deepStrictEqual([result.status, result.summary.totalScenarios], ['error', 0], broken);
+                        assert.match(result.error ?? '', /not valid in 1 file\(s\): b\.json.*only part of the run/s);
+                        assert.strictEqual(/Failed: a - one/.test(result.error ?? ''), status === 'failed');
+                        assert.ok(result.recording);
+                    }
+                }
             });
 
             test('reports passing and failing scenarios from Cucumber JSON', async () => {

@@ -21,7 +21,8 @@ failed, including inside called features and `callSingle`.
 ## Gradle results
 
 Gradle does not pass the extension's settings to the test JVM by itself, so a run can be recorded but leave no
-Cucumber JSON. The extension then reports that the results could not be read and links the recording. Add this to
+Cucumber JSON. The extension then reports that the results could not be read and links the recording. The same happens,
+without totals, when any report file is damaged. Add this to
 `build.gradle`:
 
 ```groovy

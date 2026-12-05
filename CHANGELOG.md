@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - A Karate jar is now identified by the version stored inside it, not its file name, so a 2.1+ jar named `karate.jar` is recorded. When recording is on and a run cannot be recorded, the reason is shown ([#10](https://github.com/mov2day/KaratePlugin/issues/10)).
-- A run with no machine-readable report now says the results could not be read, instead of "Karate did not produce a report", keeps a link to that run's recording, and shows as an error rather than a failed test in Test Explorer. Plain Gradle builds need `karate.options` and `karate.output.dir` forwarded to the test JVM ([#9](https://github.com/mov2day/KaratePlugin/issues/9)).
+- A run with no machine-readable report now says the results could not be read, instead of "Karate did not produce a report", keeps a link to that run's recording, and shows as an error rather than a failed test in Test Explorer. Plain Gradle builds need `karate.options` and `karate.output.dir` forwarded to the test JVM ([#9](https://github.com/mov2day/KaratePlugin/issues/9)). The notification is short, with **Show details** and **Copy Gradle fix**.
+- A damaged Cucumber JSON file was skipped silently, so a run could show as passed on the remaining files. Such a run now reports that its results could not be read, and names the files and any failures the others list.
 
 ## [2.2.0] - 2026-12-02
 

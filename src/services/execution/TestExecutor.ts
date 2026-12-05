@@ -14,7 +14,7 @@ import { ConfigDiscovery } from './ConfigDiscovery';
 import { karateV2Preflight } from './KarateV2Preflight';
 import { RUN_BUNDLE_FILE, karateSupportsRecorder, planBuildToolRecorder } from '../recorder/RunRecorder';
 import { readRunBundle } from '../recorder/RunBundle';
-import { missingReportMessage } from './MissingReport';
+import { UnreadableResults, invalidReport, missingReport } from './MissingReport';
 import { pruneRecordings } from '../recorder/RunHistory';
 
 /**
@@ -115,6 +115,8 @@ export class TestExecutor {
             };
             const fail = (message: string): TestExecutionResult =>
                 withRecording(this.createErrorResult(executionId, startTime, resolvedOptions, message));
+            const unread = (report: UnreadableResults, output = ''): TestExecutionResult =>
+                ({ ...fail(report.details + output), errorSummary: report.summary, errorFix: report.fix });
 
             let parsedResult: TestExecutionResult;
             try {
@@ -140,14 +142,15 @@ export class TestExecutor {
                     const cucumberDir = ResultParser.findCucumberJsonDirectory(outputDirectory, startTime)
                         ?? (project.strategy !== 'cli' ? ResultParser.findCucumberJsonDirectory(project.projectRoot, startTime) : null);
                     if (!cucumberDir) {
-                        return fail(missingReportMessage(project.strategy, processResult.exitCode, bundle) + this.outputTail(processResult.output));
+                        const tail = this.outputTail(processResult.output);
+                        return unread(missingReport(project.strategy, processResult.exitCode, bundle), tail && `\n\nLast lines of output:${tail}`);
                     }
                     logger.info(`Cucumber JSON report directory: ${cucumberDir}`);
                     parsedResult = ResultParser.parseCucumberJson(cucumberDir, project.projectRoot);
                 }
             } catch (error) {
                 logger.error('Could not read the Karate report', error as Error);
-                return fail(`Test results could not be read: ${(error as Error).message}`);
+                return unread(invalidReport((error as Error).message, bundle));
             }
             if (parsedResult.summary!.totalScenarios === 0) {
                 return fail('No scenarios matched the selected feature, line, folder, or tags.');

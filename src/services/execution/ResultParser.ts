@@ -370,7 +370,7 @@ export class ResultParser {
             let parsed: unknown;
             try { parsed = JSON.parse(fs.readFileSync(path.join(directory, file), 'utf-8')); } catch { unreadable.push(file); continue; }
             for (const featureData of (Array.isArray(parsed) ? parsed : [parsed]) as any[]) {
-                if (!featureData || !Array.isArray(featureData.elements)) { continue; }
+                if (!featureData || !Array.isArray(featureData.elements)) { unreadable.push(file); continue; }
                 const scenarios: ScenarioResult[] = [];
                 for (const element of featureData.elements) {
                     if (element.type === 'background') { continue; }
@@ -414,8 +414,9 @@ export class ResultParser {
                 });
             }
         }
-        if (!features.length && unreadable.length) {
-            throw new Error(`Cucumber JSON is not valid: ${unreadable.join(', ')}`);
+        // Totals from only some of the files would hide whatever the others held, so there is no result at all.
+        if (unreadable.length) {
+            throw new Error(this.partialReport([...new Set(unreadable)], features));
         }
         const totalScenarios = features.reduce((sum, f) => sum + f.scenarios.length, 0);
         const passed = features.reduce((sum, f) => sum + f.passed, 0);
@@ -439,6 +440,20 @@ export class ResultParser {
             duration,
             status: failed > 0 ? 'failed' : 'success'
         };
+    }
+
+    /** Says which report files are unusable, and what the others hold so that no known failure goes unmentioned. */
+    private static partialReport(unreadable: string[], features: FeatureResult[]): string {
+        const lines = [`Cucumber JSON is not valid in ${unreadable.length} file(s): ${unreadable.join(', ')}`];
+        const scenarios = features.flatMap(feature => feature.scenarios.map(scenario => ({ feature, scenario })));
+        if (scenarios.length) {
+            const failed = scenarios.filter(item => item.scenario.status === 'failed');
+            const passed = scenarios.filter(item => item.scenario.status === 'passed').length;
+            lines.push(`The other files list ${passed} passed and ${failed.length} failed. This is only part of the run.`);
+            lines.push(...failed.slice(0, 10).map(item => `Failed: ${item.feature.name} - ${item.scenario.name}`));
+            if (failed.length > 10) { lines.push(`...and ${failed.length - 10} more failed.`); }
+        }
+        return lines.join('\n');
     }
 
     /**
