@@ -32,16 +32,26 @@ export function downloadVerified(
     redirects = 0
 ): Promise<void> {
     return new Promise((resolve, reject) => {
-        if (!url.startsWith('https://')) { reject(new Error('Refusing non-https download')); return; }
+        const target = new URL(url);
+        if (target.protocol !== 'https:' || target.username || target.password) { reject(new Error('Refusing non-https download')); return; }
         const part = `${dest}.part`;
         const fail = (error: Error) => { try { fs.unlinkSync(part); } catch { /* best effort */ } reject(error); };
-        https.get(url, response => {
+        https.get({
+            protocol: 'https:',
+            hostname: target.hostname,
+            port: target.port || 443,
+            path: target.pathname + target.search,
+            rejectUnauthorized: true
+        }, response => {
             const status = response.statusCode ?? 0;
             if ([301, 302, 303, 307, 308].includes(status)) {
                 response.resume();
                 const next = response.headers.location;
                 if (!next || redirects >= MAX_REDIRECTS) { fail(new Error('Too many or invalid redirects')); return; }
-                downloadVerified(new URL(next, url).toString(), dest, expectedSha256, onProgress, redirects + 1).then(resolve, reject);
+                let redirect: URL;
+                try { redirect = new URL(next, target); }
+                catch { fail(new Error('Invalid download redirect')); return; }
+                downloadVerified(redirect.href, dest, expectedSha256, onProgress, redirects + 1).then(resolve, reject);
                 return;
             }
             if (status !== 200) { response.resume(); fail(new Error(`HTTP ${status} downloading ${url}`)); return; }

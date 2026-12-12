@@ -1,3 +1,4 @@
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { ChildProcess, spawn } from 'child_process';
 import { logger } from '../../utils/logger';
@@ -11,9 +12,16 @@ export interface ProcessResult {
 export class ProcessRunner {
     static run(executable: string, args: string[], cwd: string, cancellationToken?: vscode.CancellationToken, environment?: NodeJS.ProcessEnv): Promise<ProcessResult> {
         return new Promise((resolve, reject) => {
+            if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace before running tests.');
+            // Never use a caller-supplied path as the program. Wrappers are
+            // resolved by the OS relative to the selected project directory.
+            const command = ['java', 'mvn', 'mvn.cmd', 'gradle', 'gradle.bat'].find(name => name === executable)
+                ?? ['./mvnw', './gradlew', '.\\mvnw.cmd', '.\\gradlew.bat'].find(wrapper =>
+                    path.isAbsolute(cwd) && path.join(cwd, wrapper) === executable);
+            if (!command) throw new Error('Unsupported test executable');
             let stdout = '';
             let stderr = '';
-            const child: ChildProcess = spawn(executable, args, {
+            const child: ChildProcess = spawn(command, args, {
                 cwd,
                 shell: false,
                 detached: process.platform !== 'win32',

@@ -918,7 +918,7 @@ export class ApiBugHunterService {
     }
 
     private escapeSingleQuoted(value: string): string {
-        return value.replace(/'/g, "\\'");
+        return value.replace(/[\\']/g, '\\$&').replace(/\r/g, '\\r').replace(/\n/g, '\\n');
     }
 
     private async runWithConcurrency<T>(items: T[], concurrency: number, worker: (item: T) => Promise<void>): Promise<void> {

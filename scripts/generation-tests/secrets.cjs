@@ -57,7 +57,7 @@ module.exports = [
             const s = secrets();
             assert.equal(s.redactUrl('https://x.test/a?token=abc&page=2#f'), 'https://x.test/a?token=[REDACTED]&page=2#f');
             assert.equal(s.redactUrl('https://x.test/a'), 'https://x.test/a');
-            assert.equal(s.redactUrl('https://x.test/a?q=Bearer%20zzz'.replace('%20', ' ')), 'https://x.test/a?q=[REDACTED]');
+            assert.equal(s.redactUrl('https://x.test/a?q=Bearer zzz'), 'https://x.test/a?q=[REDACTED]');
         }
     }
 ];

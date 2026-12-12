@@ -50,27 +50,20 @@ export class ConfluenceClient {
      * Normalize base URL to ensure consistent format
      */
     private normalizeBaseUrl(url: string): string {
-        // Remove trailing slashes
-        let normalized = url.trim().replace(/\/+$/, '');
-
-        // Ensure https:// prefix
-        if (!normalized.startsWith('http://') && !normalized.startsWith('https://')) {
-            normalized = 'https://' + normalized;
+        const input = url.trim();
+        const parsed = new URL(/^[a-z][\w+.-]*:\/\//i.test(input) ? input : 'https://' + input);
+        if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+            throw new Error('Invalid Confluence base URL');
         }
-
-        // For cloud, ensure /wiki is present
-        if (normalized.includes('.atlassian.net') && !normalized.endsWith('/wiki')) {
-            normalized += '/wiki';
-        }
-
-        return normalized;
+        const base = parsed.href.replace(/\/+$/, '');
+        return this.detectConfluenceType(base) && !base.endsWith('/wiki') ? base + '/wiki' : base;
     }
 
     /**
      * Detect if this is Atlassian Cloud or Data Center/Server
      */
     private detectConfluenceType(url: string): boolean {
-        return url.includes('.atlassian.net');
+        return new URL(url).hostname.endsWith('.atlassian.net');
     }
 
     /**
