@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Karate: Import cURL from Clipboard** opens a local, ignored Karate draft from one Bash-style request with an optional expected status. Review the retained URL path and field names before sharing.
+
 ### Fixed
 - A Karate jar is now identified by the version stored inside it, not its file name, so a 2.1+ jar named `karate.jar` is recorded. When recording is on and a run cannot be recorded, the reason is shown ([#10](https://github.com/mov2day/KaratePlugin/issues/10)).
 - A run with no machine-readable report now says the results could not be read, instead of "Karate did not produce a report", keeps a link to that run's recording, and shows as an error rather than a failed test in Test Explorer. Plain Gradle builds now work without changes: the extension forwards `karate.options`, `karate.output.dir`, `karate.env` and configured system properties to the test JVM with a temporary init script ([#9](https://github.com/mov2day/KaratePlugin/issues/9)). The notification is short, with **Show details**.

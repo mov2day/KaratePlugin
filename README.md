@@ -188,6 +188,24 @@ Select **Try the sample shop** to find a seeded duplicate-checkout defect. [Setu
 
 Install **Karate Test Management** from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator), then open a folder containing Karate `.feature` files or an API specification.
 
+### Start with a copied cURL request
+
+Copy a single Bash-style request, for example
+
+```bash
+curl 'https://example.org/orders?limit=5' -H 'Accept: application/json'
+```
+
+Run **Karate: Import cURL from Clipboard** in the Command Palette. Enter the expected HTTP status or leave it blank.
+The command opens an unsaved `@ignore` draft locally. It never runs cURL or sends the request.
+Review the URL, replace the sample values, add assertions, remove `@ignore` and save as a `.feature` file before running.
+For this example, change `limit` to `5`. Use project configuration for credentials.
+
+The importer supports HTTP(S), `-X`, `-H`, inline cookies and inline JSON objects or arrays with `-d` or `--data-raw`.
+It keeps **host, path and field names**, which may contain sensitive data. It replaces query, cookie and most header values
+and uses sample JSON values (`REPLACE_ME`, `0`, `false`, `null`). It skips browser transport headers.
+Files, multipart bodies, repeated query keys and unsupported options are rejected. This is a starting point for a test.
+
 ### Open the workspace
 
 1. Select the Karate application icon in the Activity Bar.
