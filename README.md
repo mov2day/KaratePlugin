@@ -1,12 +1,30 @@
 # Karate Runner & Workbench: Free Karate for Cursor and VS Code
 
-**Free Karate for Cursor and VS Code.**
+Turn a copied request into a Karate scenario, add assertions from a JSON response and check which OpenAPI operations your tests exercised.
 
-[![Version](https://img.shields.io/badge/version-2.2.0-1688c9.svg)](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator)
+[![Version](https://img.shields.io/badge/version-2.3.0-1688c9.svg)](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator)
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.108.0+-2c9b69.svg)](https://code.visualstudio.com/)
 [![License](https://img.shields.io/badge/license-MIT-5c6370.svg)](LICENSE)
 
-Everything here is free and MIT, with no account or license key:
+[Install for VS Code](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator) · [Install from Open VSX](https://open-vsx.org/extension/MuthuKumarKoodalingam/karate-test-generator) · [Explore the demos](https://mov2day.github.io/KaratePlugin/)
+
+## Version 2.3.0 highlights
+
+Open the Command Palette and choose a starting point. All three commands run locally without an AI provider.
+
+| Start with | Command | What you get |
+| --- | --- | --- |
+| [A request from Chrome or Postman](#start-with-a-copied-curl-request) | **Karate: Import cURL from Clipboard** | An unsaved `@ignore` draft with sample values and an optional status check. |
+| [A JSON response](#turn-a-sample-response-into-assertions) | **Karate: Insert Assertions from JSON Clipboard** | Selectable type checks and optional `match each` checks for uniform arrays. |
+| [A recorded run and an OpenAPI file](#find-api-calls-and-gaps-in-a-recording) | **Karate: Check OpenAPI Coverage from Recorded Run** | A report of observed operations, unexpected statuses and gaps you can turn into draft scenarios. |
+
+**Before sharing a draft**, review the host, path and field names. The importer keeps them and replaces query values, credentials and JSON values. Recording is optional and requires Karate 2.1+ and Java 21+. Only the coverage command needs a recording.
+
+This release also improves Gradle runs and reports unreadable or incomplete results instead of showing a misleading pass. [Read the changelog](CHANGELOG.md).
+
+## Editor features
+
+The extension is free under the MIT license. No account or license key is required.
 
 - **Syntax highlighting** for Karate steps, `match` operators, fuzzy markers, `#(...)` expressions and embedded JSON, XML and JavaScript.
 - **Smart suggestions, built in (no AI, nothing sent anywhere):** ghost text for the next step, learned from how your own project writes requests (the same `path` and method followed by the same `status` and `match`), plus workflow rules (`method put` after a body that was created and then changed, `method post` after form fields), plus completion for your own variables, `response.` fields seen in the file, the `karate.*` API, HTTP methods, status codes, headers, `configure` keys, tags, `path` values used elsewhere in the project, `match` operators, `#` markers and `read('...')` paths.
@@ -187,6 +205,67 @@ Select **Try the sample shop** to find a seeded duplicate-checkout defect. [Setu
 ### Install
 
 Install **Karate Test Management** from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator), then open a folder containing Karate `.feature` files or an API specification.
+
+### Start with a copied cURL request
+
+Copy a single Bash-style request, for example
+
+```bash
+curl 'https://example.org/orders?limit=5' -H 'Accept: application/json'
+```
+
+Run **Karate: Import cURL from Clipboard** in the Command Palette. Enter the expected HTTP status or leave it blank.
+The command opens an unsaved `@ignore` draft locally. It never runs cURL or sends the request.
+Review the URL, replace the sample values, add assertions, remove `@ignore` and save as a `.feature` file before running.
+For this example, change `limit` to `5`. Use project configuration for credentials.
+
+The importer accepts a single HTTP(S) URL (including `--url`), methods such as `-XPOST` or `-sXPOST`, headers and inline cookies.
+Use `-d`, `--data`, `--data-raw`, `--data-binary` or `--json` with an inline JSON object or array.
+The importer handles Postman's multiline JSON and Chrome's Bash `$'…'` quoting in bodies, headers and cookies,
+with escapes such as `\u0021` and `\u000a`. It ignores options such as `--location`, `--fail`, `-k`, `-v` and combinations like
+`-sL` and `-fsSL`. Review redirect, TLS and expected status settings separately.
+
+The draft keeps **host, path and field names**, which may contain sensitive data. It masks all query values
+(even numbers), cookies and credentials, including `-u user:password`. JSON values become samples
+(`REPLACE_ME`, `0`, `false`, `null`). It skips browser transport headers, Origin, Referer, Accept-Language,
+Priority, and wildcard or multi-type Accept headers such as the axios default. For Accept and Content-Type it keeps single
+JSON media types (including `application/vnd.github+json`), `application/xml` and `text/plain`, stripping optional
+UTF-8 charset parameters. Other header values are masked. `--json` adds `application/json` only for headers
+you did not specify.
+Files, multipart bodies, placeholder paths such as `/users/{id}`, repeated query keys and unsupported options are rejected. This is a starting point for a test.
+
+### Turn a sample response into assertions
+
+Copy a JSON object or array and put the cursor on the status or method line in your feature.
+Run **Karate: Insert Assertions from JSON Clipboard**. Select the checks to insert below the line.
+For example, `{"user":{"id":42},"active":true}` offers
+
+```gherkin
+And match response.user.id == '#number'
+And match response.active == '#boolean'
+```
+
+The command uses field names and types locally. It leaves out values and offers an optional
+`match each` for short, uniform arrays of flat objects. Review that check if empty arrays are allowed.
+Samples are limited to 256 KiB, simple field names, 20 levels and up to 500 fields.
+
+### Find API calls and gaps in a recording
+
+1. Enable run recording and execute the suite with Karate 2.1+.
+2. Run **Karate: Check OpenAPI Coverage from Recorded Run**. Select a recording and an OpenAPI 3.0 or 3.1 JSON or YAML file.
+3. Enter the service base used by the run, including any prefix before the contract paths.
+   For a call to `https://api.example.org/v1/users/7` and path `/users/{id}`, enter `https://api.example.org/v1`.
+4. Review the Markdown report. Undocumented statuses appear even for passing scenarios.
+   Exact codes, ranges such as `4XX` and `default` are recognized. The table shows observed calls, scenario results and source locations.
+5. Choose **Draft missing scenarios** and select operations. Review the ignored skeletons, supply test data,
+   authentication, a test base URL and assertions. Only a single explicit success code is suggested automatically.
+
+The report compares one recording with the selected file. The SHA-256 identifies the file selected now.
+It cannot establish which contract was used at execution time or which fields were asserted.
+Unseen calls may reflect a filtered run. Incomplete or entirely unmatched evidence suppresses draft suggestions.
+A call that matches colliding path templates marks only those operations as unknown, and they are not drafted.
+Use inline path items with literal segments or whole `{parameters}`. The command does not resolve path references,
+infer service URLs from servers, or draft TRACE requests. Review template paths and source file names before sharing.
 
 ### Open the workspace
 

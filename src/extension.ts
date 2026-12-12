@@ -1,4 +1,6 @@
 import * as vscode from 'vscode';
+import { insertAssertions } from './commands/insertAssertions';
+import { importCurl } from './commands/importCurl';
 import { RecorderCommands } from './webview/RecorderCommands';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -835,6 +837,9 @@ async function activateExtension(context: vscode.ExtensionContext) {
             await webviewProvider.showManagementArea('quality');
         }
     );
+
+    context.subscriptions.push(vscode.commands.registerCommand('karate-dsl.insertJsonAssertions', insertAssertions));
+    context.subscriptions.push(vscode.commands.registerCommand('karate-dsl.importCurl', importCurl));
 
     // Postman Collection Import command
     const importPostmanCommand = vscode.commands.registerCommand(

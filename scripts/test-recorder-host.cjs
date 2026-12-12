@@ -103,6 +103,21 @@ for (const mode of ['standalone host', 'karate --listener']) describe(`KarateRec
 
   const byName = name => bundle.runtimes.find(r => r.name === name);
 
+  test('maps actual exchanges to OpenAPI paths without including payloads', () => {
+    const {runtimeCoverage, serviceBase} = require('../out/services/recorder/RuntimeCoverage');
+    const {parseRunBundle} = require('../out/services/recorder/RunBundle');
+    const source = JSON.stringify({openapi:'3.0.3', paths:{
+      '/users/{id}': {get:{responses:{200:{}}}},
+      '/login': {post:{responses:{200:{}}}},
+      '/missing': {get:{responses:{200:{}}}}
+    }});
+    const result = runtimeCoverage(source, parseRunBundle(JSON.stringify(bundle)),
+      serviceBase('http://127.0.0.1:' + server.address().port));
+    assert.match(result.report, /2 of 3 operations observed/);
+    assert.doesNotMatch(result.report, /hunter2|password|127\.0\.0\.1/);
+    assert.deepEqual(result.gaps.map(g => g.route), ['/missing']);
+  });
+
   test('reports the run summary and writes a versioned bundle', () => {
     assert.equal(bundle.schema, 'karate-run-bundle/1');
     assert.equal(summary.passed, 1);
@@ -326,4 +341,26 @@ describe('Recorder exported for CI', { skip }, () => {
     assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).summary.scenariosPassed, 1);
     fs.rmSync(dir, { recursive: true, force: true });
   });
+});
+
+test('reviewed gap draft and generated JSON checks run against a local service', {skip}, async () => {
+  const {gapDraft} = require('../out/services/recorder/RuntimeCoverage');
+  const {assertionChoices} = require('../out/commands/jsonAssertions');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karate-gap-'));
+  const sample = JSON.stringify({user: {id: 42, active: true}, orders: [{id: 1}, {id: 2}]});
+  const service = http.createServer((req, res) => {
+    res.writeHead(req.url === '/orders/1' ? 200 : 404, {'content-type': 'application/json'});
+    res.end(sample);
+  });
+  await new Promise(resolve => service.listen(0, '127.0.0.1', resolve));
+  try {
+    const feature = gapDraft([{method:'GET',route:'/orders/{id}',statuses:['200']}])
+      .replace('https://example.invalid','http://127.0.0.1:' + service.address().port)
+      .replace('REPLACE_id','1').replace('@ignore','') +
+      assertionChoices(sample).map(s => '  ' + s.label).join('\n') + '\n';
+    fs.writeFileSync(path.join(dir,'reviewed.feature'),feature);
+    const {stdout} = await require('node:util').promisify(childProcess.execFile)(
+      'java', ['-jar',path.resolve(jar),'run','reviewed.feature'], {cwd:dir,timeout:30000});
+    assert.match(stdout,/passed:\s+1/);
+  } finally { service.close(); fs.rmSync(dir,{recursive:true,force:true}); }
 });

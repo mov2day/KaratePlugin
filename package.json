@@ -1,8 +1,8 @@
 {
   "name": "karate-test-generator",
   "displayName": "Karate Runner & Workbench: Free Karate for Cursor & VS Code",
-  "description": "Free, MIT Karate support for VS Code, Cursor, Windsurf and VSCodium: syntax highlighting, smart suggestions, a step debugger, run and Test Explorer, step-by-step Workbench with click-to-assert, and AI test generation from OpenAPI, Postman and more.",
-  "version": "2.2.0",
+  "description": "Free, MIT Karate support for VS Code, Cursor, Windsurf and VSCodium: import cURL, add assertions from JSON, check recorded runs against OpenAPI, debug steps and write tests in Workbench.",
+  "version": "2.3.0",
   "publisher": "MuthuKumarKoodalingam",
   "license": "MIT",
   "icon": "resources/icon.png",
@@ -132,6 +132,18 @@
       {
         "command": "karate-dsl.clearCopilotActivity",
         "title": "Karate: Clear Copilot Activity Log"
+      },
+      {
+        "command": "karate-dsl.insertJsonAssertions",
+        "title": "Karate: Insert Assertions from JSON Clipboard"
+      },
+      {
+        "command": "karate-dsl.runtimeCoverage",
+        "title": "Karate: Check OpenAPI Coverage from Recorded Run"
+      },
+      {
+        "command": "karate-dsl.importCurl",
+        "title": "Karate: Import cURL from Clipboard"
       },
       {
         "command": "karate-dsl.importPostmanCollection",
@@ -1179,8 +1191,10 @@
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src --ext ts",
-    "verify": "npm run build:webview && node ./scripts/check-webview-assets.cjs && node ./scripts/check-webview-protocol.cjs && node ./scripts/check-management-webview-contract.cjs && node ./scripts/check-contributions.cjs && node ./scripts/test-telemetry-collector.cjs && node ./scripts/test-management-search.cjs && npm run test:execution && npm run test:language && npm run test:grammar && npm run test:debug && npm run test:recorder && npm run test:ai-routing && npm run test:scout && npm run test:workbench && npm run test:generation && npm run typecheck && npm run lint && npm run package:check",
+    "verify": "npm run build:webview && node ./scripts/check-webview-assets.cjs && node ./scripts/check-webview-protocol.cjs && node ./scripts/check-management-webview-contract.cjs && node ./scripts/check-contributions.cjs && node ./scripts/test-telemetry-collector.cjs && node ./scripts/test-management-search.cjs && npm run test:execution && node ./scripts/test-curl.cjs && node ./scripts/test-runtime-coverage.cjs && npm run test:language && npm run test:grammar && npm run test:debug && npm run test:recorder && npm run test:ai-routing && npm run test:scout && npm run test:workbench && npm run test:generation && npm run typecheck && npm run lint && npm run package:check",
     "test:execution": "npm run compile && node ./scripts/test-execution-engine.cjs",
+    "test:evidence": "npm run compile && node ./scripts/test-runtime-coverage.cjs",
+    "test:curl": "npm run compile && node ./scripts/test-curl.cjs",
     "test:generation": "npm run compile && node ./scripts/test-generation.cjs",
     "test:ai-routing": "npm run compile && node ./scripts/test-ai-routing.cjs",
     "package:check": "npm run build:webview && npm run build:host && npm run clean && npm run build:extension && node ./scripts/check-package-files.cjs",
