@@ -1219,7 +1219,7 @@
     "@vscode/codicons": "^0.0.36",
     "axios": "^1.6.2",
     "chart.js": "^4.5.1",
-    "js-yaml": "^4.1.0",
+    "js-yaml": "^4.3.3",
     "mermaid": "^11.17.2",
     "playwright-core": "^1.63.0",
     "preact": "^10.29.8",
