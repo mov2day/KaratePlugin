@@ -8,6 +8,8 @@ type Operation = {
     statuses: string[];
     hits: Set<string>;
     unexpected: Set<number>;
+    /** A call could belong to this operation or to another with a colliding path template. */
+    ambiguous: boolean;
 };
 type Route = { parts: string[]; operations: Operation[] };
 const object = (v: unknown): v is Record<string, unknown> =>
@@ -35,7 +37,7 @@ function routesOf(source: string): Route[] {
             if (!methods.test(method)) { continue; }
             if (!object(op) || !object(op.responses)) { throw new Error('Invalid operation responses.'); }
             const statuses = Object.keys(op.responses).filter(k => /^(?:[1-5](?:\d\d|XX)|default)$/.test(k));
-            operations.push({ method: method.toUpperCase(), route, statuses, hits: new Set(), unexpected: new Set() });
+            operations.push({ method: method.toUpperCase(), route, statuses, hits: new Set(), unexpected: new Set(), ambiguous: false });
         }
         result.push({ parts, operations });
     }
@@ -76,9 +78,16 @@ export function runtimeCoverage(source: string, bundle: RunBundle, base: URL) {
                     r.parts.every((p, i) => variable.test(p) ? !!segments[i] : p === segments[i]));
                 // Choose a literal path before looking up its method, so /me cannot fall through to /{id}.
                 const exact = matching.find(r => !r.parts.some(p => variable.test(p)));
-                if (!exact && matching.length > 1) { ambiguous++; partial = true; continue; }
-                const op = (exact || matching[0])?.operations.find(o => o.method === exchange.request.method.toUpperCase());
-                if (!op) { unmatched++; continue; }
+                const method = exchange.request.method.toUpperCase();
+                const candidates = (exact ? [exact] : matching).flatMap(r => r.operations.filter(o => o.method === method));
+                if (!candidates.length) { unmatched++; continue; }
+                // Only the colliding operations become unknown; other operations can still be classified.
+                if (candidates.length > 1) {
+                    ambiguous++;
+                    for (const o of candidates) { o.ambiguous = true; }
+                    continue;
+                }
+                const op = candidates[0];
                 const status = exchange.response?.status;
                 if (status && status >= 100 && status <= 599 &&
                     !op.statuses.includes(String(status)) && !op.statuses.includes(String(status)[0] + 'XX') &&
@@ -112,9 +121,10 @@ export function runtimeCoverage(source: string, bundle: RunBundle, base: URL) {
         '', '## Operation details',
         '', '| Operation | HTTP status · scenario result · source |', '| --- | --- |',
         ...operations.map(o => '| `' + o.method + ' ' + o.route + '` | ' +
-            ([...o.hits].join('<br>') || (partial ? 'Unknown' : 'Not observed')) + ' |')
+            ([...o.hits, ...(o.ambiguous ? ['Unknown: ambiguous call'] : [])].join('<br>') ||
+                (partial ? 'Unknown' : 'Not observed')) + ' |')
     ].join('\n');
-    return { report, gaps: partial ? [] : missing.filter(o => o.method !== 'TRACE') };
+    return { report, gaps: partial ? [] : missing.filter(o => o.method !== 'TRACE' && !o.ambiguous) };
 }
 
 export function gapDraft(operations: Operation[]): string {

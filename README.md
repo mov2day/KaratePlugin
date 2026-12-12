@@ -201,10 +201,20 @@ The command opens an unsaved `@ignore` draft locally. It never runs cURL or send
 Review the URL, replace the sample values, add assertions, remove `@ignore` and save as a `.feature` file before running.
 For this example, change `limit` to `5`. Use project configuration for credentials.
 
-The importer supports HTTP(S), `-X`, `-H`, inline cookies and inline JSON objects or arrays with `-d` or `--data-raw`.
-It keeps **host, path and field names**, which may contain sensitive data. It replaces query, cookie and most header values
-and uses sample JSON values (`REPLACE_ME`, `0`, `false`, `null`). It skips browser transport headers.
-Files, multipart bodies, repeated query keys and unsupported options are rejected. This is a starting point for a test.
+The importer accepts a single HTTP(S) URL (including `--url`), methods such as `-XPOST` or `-sXPOST`, headers and inline cookies.
+Use `-d`, `--data`, `--data-raw`, `--data-binary` or `--json` with an inline JSON object or array.
+The importer handles Postman's multiline JSON and Chrome's Bash `$'…'` quoting in bodies, headers and cookies,
+with escapes such as `\u0021` and `\u000a`. It ignores options such as `--location`, `--fail`, `-k`, `-v` and combinations like
+`-sL` and `-fsSL`. Review redirect, TLS and expected status settings separately.
+
+The draft keeps **host, path and field names**, which may contain sensitive data. It masks all query values
+(even numbers), cookies and credentials, including `-u user:password`. JSON values become samples
+(`REPLACE_ME`, `0`, `false`, `null`). It skips browser transport headers, Origin, Referer, Accept-Language,
+Priority, and wildcard or multi-type Accept headers such as the axios default. For Accept and Content-Type it keeps single
+JSON media types (including `application/vnd.github+json`), `application/xml` and `text/plain`, stripping optional
+UTF-8 charset parameters. Other header values are masked. `--json` adds `application/json` only for headers
+you did not specify.
+Files, multipart bodies, placeholder paths such as `/users/{id}`, repeated query keys and unsupported options are rejected. This is a starting point for a test.
 
 ### Turn a sample response into assertions
 
@@ -234,7 +244,8 @@ Samples are limited to 256 KiB, simple field names, 20 levels and up to 500 fiel
 
 The report compares one recording with the selected file. The SHA-256 identifies the file selected now.
 It cannot establish which contract was used at execution time or which fields were asserted.
-Unseen calls may reflect a filtered run. Incomplete, ambiguous or entirely unmatched evidence suppresses draft suggestions.
+Unseen calls may reflect a filtered run. Incomplete or entirely unmatched evidence suppresses draft suggestions.
+A call that matches colliding path templates marks only those operations as unknown, and they are not drafted.
 Use inline path items with literal segments or whole `{parameters}`. The command does not resolve path references,
 infer service URLs from servers, or draft TRACE requests. Review template paths and source file names before sharing.
 

@@ -65,6 +65,20 @@ test('ambiguous path templates stay unknown', () => {
     assert.match(result.report, /Ambiguous: 1/);
     assert.equal(result.gaps.length, 0);
 });
+test('an ambiguous call marks only the colliding operations unknown', () => {
+    const result = runtimeCoverage(source.replace('/users/me','/users/{name}'),
+        bundle(exchange('users/77'), exchange('items','POST')), base);
+    assert.match(result.report, /Ambiguous: 1/);
+    assert.match(result.report, /GET \/users\/\{id\}` \| Unknown: ambiguous call/);
+    assert.match(result.report, /GET \/users\/\{name\}` \| Unknown: ambiguous call/);
+    assert.match(result.report, /DELETE \/users\/\{id\}` \| Not observed/);
+    assert.deepEqual(result.gaps.map(g => g.method + ' ' + g.route), ['DELETE /users/{id}']);
+});
+test('a collision without the called method counts as unmatched', () => {
+    const result = runtimeCoverage(source.replace('/users/me','/users/{name}'),
+        bundle(exchange('users/77','PUT'), exchange('items','POST')), base);
+    assert.match(result.report, /Unmatched: 1 · Ambiguous: 0/);
+});
 test('drafts stay ignored, parameterized and use only unique success statuses', () => {
     const text = gapDraft(coverage(bundle(exchange('users/me'))).gaps);
     assert.equal(text.match(/@ignore/g).length,3);
