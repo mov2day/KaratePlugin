@@ -206,6 +206,38 @@ It keeps **host, path and field names**, which may contain sensitive data. It re
 and uses sample JSON values (`REPLACE_ME`, `0`, `false`, `null`). It skips browser transport headers.
 Files, multipart bodies, repeated query keys and unsupported options are rejected. This is a starting point for a test.
 
+### Turn a sample response into assertions
+
+Copy a JSON object or array and put the cursor on the status or method line in your feature.
+Run **Karate: Insert Assertions from JSON Clipboard**. Select the checks to insert below the line.
+For example, `{"user":{"id":42},"active":true}` offers
+
+```gherkin
+And match response.user.id == '#number'
+And match response.active == '#boolean'
+```
+
+The command uses field names and types locally. It leaves out values and offers an optional
+`match each` for short, uniform arrays of flat objects. Review that check if empty arrays are allowed.
+Samples are limited to 256 KiB, simple field names, 20 levels and up to 500 fields.
+
+### Find API calls and gaps in a recording
+
+1. Enable run recording and execute the suite with Karate 2.1+.
+2. Run **Karate: Check OpenAPI Coverage from Recorded Run**. Select a recording and an OpenAPI 3.0 or 3.1 JSON or YAML file.
+3. Enter the service base used by the run, including any prefix before the contract paths.
+   For a call to `https://api.example.org/v1/users/7` and path `/users/{id}`, enter `https://api.example.org/v1`.
+4. Review the Markdown report. Undocumented statuses appear even for passing scenarios.
+   Exact codes, ranges such as `4XX` and `default` are recognized. The table shows observed calls, scenario results and source locations.
+5. Choose **Draft missing scenarios** and select operations. Review the ignored skeletons, supply test data,
+   authentication, a test base URL and assertions. Only a single explicit success code is suggested automatically.
+
+The report compares one recording with the selected file. The SHA-256 identifies the file selected now.
+It cannot establish which contract was used at execution time or which fields were asserted.
+Unseen calls may reflect a filtered run. Incomplete, ambiguous or entirely unmatched evidence suppresses draft suggestions.
+Use inline path items with literal segments or whole `{parameters}`. The command does not resolve path references,
+infer service URLs from servers, or draft TRACE requests. Review template paths and source file names before sharing.
+
 ### Open the workspace
 
 1. Select the Karate application icon in the Activity Bar.

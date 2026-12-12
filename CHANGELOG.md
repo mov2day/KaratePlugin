@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Karate: Insert Assertions from JSON Clipboard** lets you select type checks from a sample response.
+- **Karate: Check OpenAPI Coverage from Recorded Run** shows observed operations and undocumented statuses. Select unobserved operations to draft ignored scenarios.
 - **Karate: Import cURL from Clipboard** opens a local, ignored Karate draft from one Bash-style request with an optional expected status. Review the retained URL path and field names before sharing.
 
 ### Fixed

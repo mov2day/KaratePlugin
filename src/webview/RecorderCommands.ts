@@ -8,6 +8,7 @@ import { GitHubActionsClient } from '../services/ci/GitHubActionsClient';
 import { ConfigDiscovery } from '../services/execution/ConfigDiscovery';
 import { KarateCliExecutor } from '../services/execution/KarateCliExecutor';
 import { readExecutionSettings } from '../services/execution/ExecutionSettings';
+import { runtimeCoverage, serviceBase, gapDraft } from '../services/recorder/RuntimeCoverage';
 import { mockFromRun } from '../services/recorder/MockFromRun';
 import { parseRunBundle, passRateLabel, readRunBundle } from '../services/recorder/RunBundle';
 import { compareRuns, comparisonMarkdown } from '../services/recorder/RunDiff';
@@ -49,6 +50,7 @@ export class RecorderCommands implements vscode.Disposable {
                 const picked = await vscode.window.showOpenDialog({ title: 'Open a run recording', filters: { 'Run recording': ['json'] }, canSelectMany: false });
                 if (picked?.[0]) { await this.inspector.show(picked[0].fsPath); }
             }),
+            command('karate-dsl.runtimeCoverage', () => this.checkCoverage()),
             command('karate-dsl.createMockFromRun', () => this.createMock()),
             command('karate-dsl.compareRecordedRuns', () => this.compare()),
             command('karate-dsl.openCiRecording', () => this.openCiRecording()),
@@ -154,6 +156,45 @@ export class RecorderCommands implements vscode.Disposable {
             };
         });
         return (await vscode.window.showQuickPick(items, { placeHolder, matchOnDetail: true }))?.run;
+    }
+
+    private async checkCoverage(): Promise<void> {
+        const file = await this.pickRun('Select the recording to check against OpenAPI');
+        if (!file) { return; }
+        const bundle = readRunBundle(file);
+        if (!bundle) { throw new Error('Cannot read this recording.'); }
+        const selected = await vscode.window.showOpenDialog({
+            title: 'Select an OpenAPI 3 document', filters: { OpenAPI: ['json', 'yaml', 'yml'] }, canSelectMany: false
+        });
+        if (!selected?.length) { return; }
+        const input = await vscode.window.showInputBox({
+            title: 'Service base URL used in this run', placeHolder: 'https://api.example.org/v1',
+            prompt: 'Include any prefix before the OpenAPI paths. Omit credentials and query parameters.',
+            validateInput: value => {
+                try { serviceBase(value); return undefined; }
+                catch { return 'Enter an HTTP(S) origin with an optional path prefix.'; }
+            }
+        });
+        if (!input) { return; }
+        const source = await vscode.workspace.fs.readFile(selected[0]);
+        let result;
+        try {
+            result = runtimeCoverage(Buffer.from(source).toString('utf8'), bundle, serviceBase(input));
+        } catch {
+            throw new Error('Use an OpenAPI 3.0 or 3.1 file with inline paths and simple whole-segment parameters.');
+        }
+        const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: result.report });
+        await vscode.window.showTextDocument(doc, { preview: false });
+        if (!result.gaps.length) { return; }
+        const action = 'Draft missing scenarios';
+        const choice = await vscode.window.showInformationMessage('Review unobserved operations in this run.', action);
+        if (choice !== action) { return; }
+        const picked = await vscode.window.showQuickPick(result.gaps.map(op => ({
+            label: op.method + ' ' + op.route, op
+        })), { canPickMany: true, placeHolder: 'Select operations for an ignored draft' });
+        if (!picked?.length) { return; }
+        const content = gapDraft(picked.map(item => item.op));
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: 'karate-dsl', content }));
     }
 
     private async createMock(): Promise<void> {
