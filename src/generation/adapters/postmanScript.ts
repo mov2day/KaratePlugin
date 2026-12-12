@@ -136,7 +136,15 @@ const UNSUPPORTED_MARKERS = /pm\.sendRequest|setNextRequest|CryptoJS|\brequire\(
 const ASSERTION_LIKE = /pm\.expect\(|pm\.response\.to\.|pm\.assert|\.to\.(?:have|be|eql|equal|eq|include|contain|exist|not|deep|match)\b/;
 const LITERAL_ARG = /^(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?|true|false|null)$/;
 
-const toKarateLiteral = (arg: string): string => (arg.startsWith('"') ? `'${arg.slice(1, -1).replace(/\\"/g, '"').replace(/'/g, "\\'")}'` : arg);
+function toKarateLiteral(arg: string): string {
+    if (!arg.startsWith('"')) return arg;
+    // Keep existing escape pairs together so a literal backslash cannot escape the closing quote.
+    const body = arg.slice(1, -1).replace(/\\.|'/g, token => {
+        if (token === '\\"') return '"';
+        return token === "'" ? "\\'" : token;
+    });
+    return "'" + body + "'";
+}
 
 /** Convert JSON assertion from Postman to Karate */
 export function convertJsonAssertion(line: string): string | null {
@@ -255,7 +263,7 @@ export function analyzeTestScript(script: string): ScriptAnalysis {
         }
         trimmed = trimmed.replace(/pm\.response\.json\(\)/g, 'jsonData');
         for (const a of aliases) {
-            trimmed = trimmed.replace(new RegExp(`(?<![\\w.'"$])${a.replace(/\$/g, '\\$')}(?![\\w'"$])`, 'g'), 'jsonData');
+            trimmed = trimmed.replace(new RegExp(`(?<![\\w.'"$])${a}(?![\\w'"$])`, 'g'), 'jsonData');
         }
         const converted = convertTestLine(trimmed);
         if (converted && converted.length > 0) {

@@ -1207,7 +1207,7 @@
     "test:scout:ui": "npm run build:webview && node scripts/test-scout-ui.cjs",
     "test:workbench:vscode": "npm run compile && npm run build:host && npm run build:extension && node ./scripts/test-workbench-vscode.cjs",
     "test:language": "npm run compile && node ./scripts/test-language.cjs",
-    "test:grammar": "vscode-tmgrammar-test -g syntaxes/karate.tmLanguage.json 'src/test/fixtures/language/*.feature'",
+    "test:grammar": "node scripts/test-grammar.cjs",
     "test:debug": "npm run compile && npm run build:host && node ./scripts/test-debug-host.cjs",
     "test:recorder:vscode": "npm run compile && npm run build:host && npm run build:extension && node ./scripts/test-recorder-vscode.cjs",
     "test:recorder": "npm run compile && npm run build:host && node ./scripts/test-recorder-engine.cjs && node ./scripts/test-recorder-host.cjs && node ./scripts/test-recorder-gradle.cjs",
@@ -1224,19 +1224,27 @@
     "@vscode/vsce": "^4.1.0",
     "esbuild": "^0.28.2",
     "eslint": "^8.56.0",
-    "mocha": "^10.2.0",
+    "mocha": "^12.0.3",
     "typescript": "^5.3.3",
     "vscode-tmgrammar-test": "^0.1.3"
   },
   "dependencies": {
     "@apidevtools/swagger-parser": "^12.1.0",
     "@vscode/codicons": "^0.0.36",
-    "axios": "^1.6.2",
+    "axios": "^1.20.0",
     "chart.js": "^4.5.1",
-    "js-yaml": "^4.1.0",
-    "mermaid": "^11.17.2",
+    "js-yaml": "^4.3.3",
+    "mermaid": "^12.4.1",
     "playwright-core": "^1.63.0",
     "preact": "^10.29.8",
-    "swagger-parser": "^10.0.3"
+    "swagger-parser": "^10.0.3",
+    "parse5": "^8.1.0"
+  },
+  "overrides": {
+    "minimatch@3": "3.1.5",
+    "minimatch@>=7": "^11.0.10",
+    "glob": "^14.0.6",
+    "underscore": "^1.13.8",
+    "picomatch@2": "2.3.2"
   }
 }

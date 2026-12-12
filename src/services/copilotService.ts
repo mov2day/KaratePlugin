@@ -296,9 +296,18 @@ export class CopilotService {
 
     private static extractScenarios(text: string): string[] {
         const starts: number[] = [];
-        const pattern = /^\s*(?:@[\w-]+(?:\s+@[\w-]+)*\s*\n\s*)*(?:Scenario|Scenario Outline)\s*:/gmi;
-        let match: RegExpExecArray | null;
-        while ((match = pattern.exec(text)) !== null) starts.push(match.index);
+        let tagStart: number | undefined;
+        let offset = 0;
+        for (const line of text.split('\n')) {
+            const trimmed = line.trim();
+            if (/^@[\w-]+(?:\s+@[\w-]+)*$/.test(trimmed)) {
+                tagStart ??= offset;
+            } else if (trimmed) {
+                if (/^Scenario(?: Outline)?\s*:/i.test(trimmed)) starts.push(tagStart ?? offset);
+                tagStart = undefined;
+            }
+            offset += line.length + 1;
+        }
         return starts.map((start, index) => text.slice(start, starts[index + 1] ?? text.length).trim()).filter(Boolean);
     }
 }

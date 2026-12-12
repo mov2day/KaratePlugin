@@ -1,4 +1,34 @@
+import { parseFragment, DefaultTreeAdapterTypes } from 'parse5';
 import { logger } from '../utils/logger';
+
+// Prompt evidence is plain text. Preserve the original spec syntax outside
+// removed nodes (including XML examples, JSON quotes and GraphQL operators).
+function promptText(source: string, plainText = false): string {
+    if (!source.includes('<')) return source;
+    const fragment = parseFragment(source, { sourceCodeLocationInfo: !plainText });
+    const stack: DefaultTreeAdapterTypes.ChildNode[] = [...fragment.childNodes].reverse();
+    const removed: [number, number][] = [];
+    const text: string[] = [];
+    while (stack.length) {
+        const node = stack.pop()!;
+        if (['script', 'style', '#comment', 'template'].includes(node.nodeName)) {
+            const location = node.sourceCodeLocation;
+            if (location) removed.push([location.startOffset, location.endOffset]);
+        } else if ('value' in node) {
+            text.push(node.value);
+        } else if ('childNodes' in node) {
+            for (let i = node.childNodes.length - 1; i >= 0; i--) stack.push(node.childNodes[i]);
+        }
+    }
+    if (plainText) return text.join(' ');
+    let cursor = 0;
+    const chunks: string[] = [];
+    for (const [start, end] of removed.sort((a, b) => a[0] - b[0])) {
+        chunks.push(source.slice(cursor, start), ' ');
+        cursor = end;
+    }
+    return chunks.join('') + source.slice(cursor);
+}
 
 /**
  * Service to sanitize and validate inputs before sending to AI services.
@@ -18,10 +48,7 @@ export class InputSanitizer {
         // Remove block comments which might contain instruction overrides
         sanitized = sanitized.replace(/\/\*[\s\S]*?\*\//g, '');
 
-        // Remove line comments (carefully, as JSON/YAML might use them differently, but for raw text prompt context it's safer to remove)
-        // Actually, YAML comments # are valid, JSON doesn't support them. 
-        // We'll stick to removing obviously malicious script tags if any (unlikely in valid Spec but possible in description fields)
-        sanitized = sanitized.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gmi, '');
+        sanitized = promptText(sanitized);
 
         // Remove base64 data URIs to save tokens and prevent large payload injections
         sanitized = sanitized.replace(/data:[^;]+;base64,[a-zA-Z0-9+/=]+/g, '[REDACTED_BASE64_DATA]');
@@ -36,24 +63,10 @@ export class InputSanitizer {
     static sanitizeConfluence(content: string): string {
         if (!content) return '';
 
-        let sanitized = content;
-
-        // Remove script tags
-        sanitized = sanitized.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gmi, '');
-
-        // Remove style tags
-        sanitized = sanitized.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gmi, '');
-
-        // Remove HTML comments
-        sanitized = sanitized.replace(/<!--[\s\S]*?-->/g, '');
-
-        // Remove incomplete tags or potential injection attempts
-        sanitized = sanitized.replace(/javascript:/gi, 'rejected-script:');
-        sanitized = sanitized.replace(/vbscript:/gi, 'rejected-script:');
-        sanitized = sanitized.replace(/onload=/gi, 'rejected-attr=');
-        sanitized = sanitized.replace(/onerror=/gi, 'rejected-attr=');
-
-        return sanitized.trim();
+        return promptText(content, true)
+            .replace(/(?:java|vb)script\s*:/gi, 'rejected-script:')
+            .replace(/on(?:load|error)\s*=/gi, 'rejected-attr=')
+            .trim();
     }
 
     /**
@@ -163,10 +176,7 @@ export class InputSanitizer {
             return match;
         });
 
-        // Remove script-like content in descriptions
-        sanitized = sanitized.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gmi, '');
-
-        return sanitized.trim();
+        return promptText(sanitized).trim();
     }
 
     /**

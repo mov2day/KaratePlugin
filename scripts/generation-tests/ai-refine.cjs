@@ -153,7 +153,7 @@ module.exports = [
             const out = join('Feature: J', '', 'Background:', '  * url baseUrl', '', 'Scenario: PROJ-1 - user can view orders', "  Given path 'orders'", '  When method get', '  Then status 200', '  And match response == []', '');
             const r = await refiner().refine(input(async () => out, { feature: tpl, mode: 'jira', task: 'generate-jira', evidence: [{ label: 'ac', text: 'PROJ-1 user can view orders' }] }));
             assert.equal(r.status, 'refined', JSON.stringify(r.findings));
-            const sing = await refiner().refine(input(async () => FEATURE.replace("path 'orders'", "path 'orders'"), { evidence: [{ label: 'o', text: 'GET /order returns an order' }] }));
+            const sing = await refiner().refine(input(async () => FEATURE, { evidence: [{ label: 'o', text: 'GET /order returns an order' }] }));
             assert.notEqual(sing.status, 'rejected');
         }
     },

@@ -218,7 +218,7 @@ module.exports = [
                 entry('GET', 'https://other.example.com/api/b', { json: { ok: true } })
             ]);
             const t = featureText(b);
-            assert.ok(!t.includes('other.example.com'));
+            assert.doesNotMatch(t, /other\.example\.com/i);
             assert.equal(b.unsupported.length, 1);
             assert.match(b.unsupported[0].reason, /different origin/);
             const scenarios = b.features[0].feature.scenarios;

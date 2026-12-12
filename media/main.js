@@ -314,6 +314,13 @@
         }
     }
 
+    function element(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    }
+
     function renderHistory(data) {
         history = data;
         const list = document.getElementById('openapi-history-list');
@@ -330,13 +337,11 @@
         data.slice(0, 5).forEach(item => {
             const div = document.createElement('div');
             div.className = 'history-item';
-            div.innerHTML = `
-                <span class="history-item-icon">${item.type === 'openapi' ? '📄' : item.type === 'confluence' ? '📋' : '🔀'}</span>
-                <div class="history-item-info">
-                    <div class="history-item-name">${item.source.split(/[\\\/]/).pop()}</div>
-                    <div class="history-item-date">${new Date(item.timestamp).toLocaleString()}</div>
-                </div>
-            `;
+            const icon = item.type === 'openapi' ? '📄' : item.type === 'confluence' ? '📋' : '🔀';
+            const info = element('div', 'history-item-info');
+            info.append(element('div', 'history-item-name', item.source.split(/[\\/]/).pop()),
+                element('div', 'history-item-date', new Date(item.timestamp).toLocaleString()));
+            div.append(element('span', 'history-item-icon', icon), info);
             div.onclick = () => {
                 if (item.type === 'openapi') {
                     switchTab('openapi');
@@ -477,44 +482,24 @@
         const changesList = document.getElementById('sync-changes-list');
         changesList.innerHTML = '';
 
-        if (data.diff.added.length > 0) {
-            const addedGroup = document.createElement('div');
-            addedGroup.className = 'change-group';
-            addedGroup.innerHTML = `
-                <h5>✅ Added (${data.diff.added.length})</h5>
-                <ul>
-                    ${data.diff.added.map(e => `<li><code>${e.method} ${e.path}</code></li>`).join('')}
-                </ul>
-            `;
-            changesList.appendChild(addedGroup);
+        function renderGroup(label, entries, modified = false) {
+            if (!entries.length) return;
+            const group = element('div', 'change-group');
+            const list = element('ul');
+            for (const entry of entries) {
+                const row = element('li');
+                row.append(element('code', '', entry.method + ' ' + entry.path));
+                if (modified && entry.details.some(detail => detail.isBreaking)) {
+                    row.append(' ', element('span', 'badge', 'Breaking'));
+                }
+                list.append(row);
+            }
+            group.append(element('h5', '', label + ' (' + entries.length + ')'), list);
+            changesList.append(group);
         }
-
-        if (data.diff.removed.length > 0) {
-            const removedGroup = document.createElement('div');
-            removedGroup.className = 'change-group';
-            removedGroup.innerHTML = `
-                <h5>❌ Removed (${data.diff.removed.length})</h5>
-                <ul>
-                    ${data.diff.removed.map(e => `<li><code>${e.method} ${e.path}</code></li>`).join('')}
-                </ul>
-            `;
-            changesList.appendChild(removedGroup);
-        }
-
-        if (data.diff.modified.length > 0) {
-            const modifiedGroup = document.createElement('div');
-            modifiedGroup.className = 'change-group';
-            modifiedGroup.innerHTML = `
-                <h5>⚠️ Modified (${data.diff.modified.length})</h5>
-                <ul>
-                    ${data.diff.modified.map(e => {
-                const hasBreaking = e.details.some(d => d.isBreaking);
-                return `<li><code>${e.method} ${e.path}</code>${hasBreaking ? ' <span class="badge">Breaking</span>' : ''}</li>`;
-            }).join('')}
-                </ul>
-            `;
-            changesList.appendChild(modifiedGroup);
-        }
+        renderGroup('✅ Added', data.diff.added);
+        renderGroup('❌ Removed', data.diff.removed);
+        renderGroup('⚠️ Modified', data.diff.modified, true);
 
         // Populate affected tests
         document.getElementById('sync-affected-count').textContent = data.affected.length;
@@ -525,17 +510,14 @@
         data.affected.forEach(test => {
             const testItem = document.createElement('div');
             testItem.className = 'test-item';
-            testItem.innerHTML = `
-                <div class="test-info">
-                    <strong>${test.scenarioName}</strong>
-                    <p class="text-muted">${test.testPath}</p>
-                    <p class="reason">${test.reason}</p>
-                </div>
-                <div class="test-action">
-                    <span class="badge ${test.changeImpact}">${test.changeImpact}</span>
-                    <span class="action-label">${test.suggestedAction}</span>
-                </div>
-            `;
+            const info = element('div', 'test-info');
+            info.append(element('strong', '', test.scenarioName), element('p', 'text-muted', test.testPath),
+                element('p', 'reason', test.reason));
+            const action = element('div', 'test-action');
+            const badge = element('span', 'badge', test.changeImpact);
+            if (['high', 'medium', 'low'].includes(test.changeImpact)) badge.classList.add(test.changeImpact);
+            action.append(badge, element('span', 'action-label', test.suggestedAction));
+            testItem.append(info, action);
             affectedList.appendChild(testItem);
         });
 

@@ -287,7 +287,7 @@ module.exports = [
             const b = build(richCollection([req('Main', 'GET', '/m', {}, testEvent(['pm.response.to.have.status(200);'])), other]), null);
             const s = b.features[0].feature.scenarios.find(x => x.name === 'Other');
             assert.ok(s.draftReason);
-            assert.ok(!allText(b).includes('other.example.com'));
+            assert.doesNotMatch(allText(b), /other\.example\.com/i);
             assert.ok(b.unsupported.some(u => /host/.test(u.reason)));
         }
     },

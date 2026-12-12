@@ -219,7 +219,7 @@ export function compareRuns(baseline: RunBundle, candidate: RunBundle): RunCompa
 }
 
 export function comparisonMarkdown(rows: RunComparisonRow[], labels: { baseline: string; candidate: string }): string {
-    const cell = (text: string): string => text.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+    const cell = (text: string): string => text.replace(/[\\|]/g, '\\$&').replace(/\r\n?|\n/g, ' ');
     const counts = new Map<string, number>();
     rows.forEach(r => counts.set(r.outcome, (counts.get(r.outcome) ?? 0) + 1));
     const lines = ['# Run comparison', '', `Baseline: \`${labels.baseline}\`  `, `Candidate: \`${labels.candidate}\``, '',
