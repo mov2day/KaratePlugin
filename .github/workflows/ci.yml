@@ -24,10 +24,7 @@ jobs:
           cache: npm
 
       - name: Audit locked dependencies
-        run: |
-          npm install --package-lock-only --ignore-scripts --no-audit
-          git diff -- package-lock.json
-          npm audit --package-lock-only
+        run: npm audit --package-lock-only
 
       - name: Install
         run: npm ci

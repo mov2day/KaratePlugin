@@ -1207,7 +1207,7 @@
     "test:scout:ui": "npm run build:webview && node scripts/test-scout-ui.cjs",
     "test:workbench:vscode": "npm run compile && npm run build:host && npm run build:extension && node ./scripts/test-workbench-vscode.cjs",
     "test:language": "npm run compile && node ./scripts/test-language.cjs",
-    "test:grammar": "vscode-tmgrammar-test -g syntaxes/karate.tmLanguage.json 'src/test/fixtures/language/*.feature'",
+    "test:grammar": "node scripts/test-grammar.cjs",
     "test:debug": "npm run compile && npm run build:host && node ./scripts/test-debug-host.cjs",
     "test:recorder:vscode": "npm run compile && npm run build:host && npm run build:extension && node ./scripts/test-recorder-vscode.cjs",
     "test:recorder": "npm run compile && npm run build:host && node ./scripts/test-recorder-engine.cjs && node ./scripts/test-recorder-host.cjs && node ./scripts/test-recorder-gradle.cjs",
