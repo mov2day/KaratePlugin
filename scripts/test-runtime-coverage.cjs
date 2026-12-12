@@ -84,7 +84,7 @@ test('drafts stay ignored, parameterized and use only unique success statuses', 
     assert.equal(text.match(/@ignore/g).length,3);
     assert.match(text,/REPLACE_id/);
     assert.match(text,/Then status 204/);
-    assert.doesNotMatch(text,/Then status 201|api.example.org/);
+    assert.doesNotMatch(text,/Then status 201|api\.example\.org/);
 });
 test('rejects unsupported paths and service credentials', () => {
     assert.throws(() => runtimeCoverage(source.replace('/items','/items/{id}.json'),bundle(),base));
