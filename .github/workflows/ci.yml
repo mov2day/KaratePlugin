@@ -23,10 +23,8 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Resolve patched dependency ranges
-        run: |
-          npm install --package-lock-only --ignore-scripts --no-audit
-          git diff -- package-lock.json
+      - name: Audit locked dependencies
+        run: npm audit --package-lock-only --audit-level=none
 
       - name: Install
         run: npm ci

@@ -1,6 +1,7 @@
 const path = require('path');
 const Module = require('module');
-const Mocha = require('mocha');
+const mochaModule = require('mocha');
+const Mocha = mochaModule.default ?? mochaModule.Mocha ?? mochaModule;
 
 // Only the CI zip reader reaches vscode (through the logger), so a minimal stand-in is enough.
 const originalLoad = Module._load;
