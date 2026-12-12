@@ -1,12 +1,30 @@
 # Karate Runner & Workbench: Free Karate for Cursor and VS Code
 
-**Free Karate for Cursor and VS Code.**
+Turn a copied request into a Karate scenario, add assertions from a JSON response and check which OpenAPI operations your tests exercised.
 
-[![Version](https://img.shields.io/badge/version-2.2.0-1688c9.svg)](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator)
+[![Version](https://img.shields.io/badge/version-2.3.0-1688c9.svg)](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator)
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.108.0+-2c9b69.svg)](https://code.visualstudio.com/)
 [![License](https://img.shields.io/badge/license-MIT-5c6370.svg)](LICENSE)
 
-Everything here is free and MIT, with no account or license key:
+[Install for VS Code](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator) · [Install from Open VSX](https://open-vsx.org/extension/MuthuKumarKoodalingam/karate-test-generator) · [Explore the demos](https://mov2day.github.io/KaratePlugin/)
+
+## Version 2.3.0 highlights
+
+Open the Command Palette and choose a starting point. All three commands run locally without an AI provider.
+
+| Start with | Command | What you get |
+| --- | --- | --- |
+| [A request from Chrome or Postman](#start-with-a-copied-curl-request) | **Karate: Import cURL from Clipboard** | An unsaved `@ignore` draft with sample values and an optional status check. |
+| [A JSON response](#turn-a-sample-response-into-assertions) | **Karate: Insert Assertions from JSON Clipboard** | Selectable type checks and optional `match each` checks for uniform arrays. |
+| [A recorded run and an OpenAPI file](#find-api-calls-and-gaps-in-a-recording) | **Karate: Check OpenAPI Coverage from Recorded Run** | A report of observed operations, unexpected statuses and gaps you can turn into draft scenarios. |
+
+**Before sharing a draft**, review the host, path and field names. The importer keeps them and replaces query values, credentials and JSON values. Recording is optional and requires Karate 2.1+ and Java 21+. Only the coverage command needs a recording.
+
+This release also improves Gradle runs and reports unreadable or incomplete results instead of showing a misleading pass. [Read the changelog](CHANGELOG.md).
+
+## Editor features
+
+The extension is free under the MIT license. No account or license key is required.
 
 - **Syntax highlighting** for Karate steps, `match` operators, fuzzy markers, `#(...)` expressions and embedded JSON, XML and JavaScript.
 - **Smart suggestions, built in (no AI, nothing sent anywhere):** ghost text for the next step, learned from how your own project writes requests (the same `path` and method followed by the same `status` and `match`), plus workflow rules (`method put` after a body that was created and then changed, `method post` after form fields), plus completion for your own variables, `response.` fields seen in the file, the `karate.*` API, HTTP methods, status codes, headers, `configure` keys, tags, `path` values used elsewhere in the project, `match` operators, `#` markers and `read('...')` paths.
