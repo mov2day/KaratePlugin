@@ -1,3 +1,4 @@
+import { testMutations } from './MutationTesting';
 import type { DebugLaunch } from '../../debug/KarateDebugAdapter';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -30,6 +31,7 @@ interface LastResponse {
     /** Index in the scenario's steps; -1 when it came from the Background. */
     stepIndex: number;
     stepText: string;
+    requestSteps?: string[];
     fresh: boolean;
 }
 
@@ -54,6 +56,7 @@ interface AssertionContext {
 }
 
 type WebviewMessage =
+    | { type: 'mutate' }
     | { type: 'ready' }
     | { type: 'restart' }
     | { type: 'stop' }
@@ -97,6 +100,11 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
             vscode.commands.registerCommand('karate-dsl.workbench.stop', () => this.stop()),
             vscode.commands.registerCommand('karate-dsl.workbench.selectEnvironment', () => this.pickEnvironment()),
             vscode.languages.registerCodeLensProvider({ pattern: '**/*.feature' }, this),
+            vscode.workspace.onDidChangeTextDocument(({ document }) => {
+                if (document.uri.fsPath === this.current && this.state.mutations) {
+                    this.setState({ mutations: undefined });
+                }
+            }),
             vscode.workspace.onDidCloseTextDocument(doc => { void this.dispose1(doc.uri.fsPath); }),
             vscode.workspace.onDidChangeConfiguration(event => {
                 if (event.affectsConfiguration('karateDsl.workbench')) { this.lensChanged.fire(); }
@@ -248,7 +256,7 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
                 const fresh = isMethod && result.status === 'PASSED';
                 const index = position < background.length ? -1 : position - background.length;
                 entry.lastResponse = fresh
-                    ? { response: result.response, stepIndex: index, stepText: text, fresh }
+                    ? { response: result.response, stepIndex: index, stepText: text, fresh, requestSteps: [...background, ...stepTexts.slice(0, index + 1)] }
                     : { response: result.response, stepIndex: entry.lastResponse?.stepIndex ?? -1, stepText: entry.lastResponse?.stepText ?? '', fresh: false };
             }
             if (effectiveMode === 'to' && result.status === 'PASSED') {
@@ -466,6 +474,34 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
         }
     }
 
+    private async mutate(): Promise<void> {
+        if (this.running || !vscode.workspace.isTrusted) { return; }
+        this.running = true;
+        this.setState({ mutations: undefined, notice: '', busy: 'Testing captured response locally…' });
+        try {
+            const ctx = await this.assertionContext();
+            if (!ctx) { return; }
+            const { document, scenario, last, entry } = ctx;
+            const prefix = [...ctx.parsed.background, ...scenario.steps.slice(0, last.stepIndex + 1)];
+            if (!last.requestSteps || last.requestSteps.length !== prefix.length ||
+                prefix.some((step, i) => step.text !== last.requestSteps?.[i])) {
+                this.setState({ notice: 'Request steps changed. Run to the method again before mutation testing.' });
+                return;
+            }
+            const version = document.version;
+            const scope = responseScope(scenario.steps, last.stepIndex);
+            const mutations = await testMutations(last.response, scope, pairs => entry.session.compare(pairs));
+            if (document.version === version && this.current && this.sessions.get(this.current) === entry) {
+                this.setState({ mutations });
+            }
+        } catch (error) {
+            this.setState({ notice: friendlyError(error) });
+        } finally {
+            this.running = false;
+            this.setState({ busy: '' });
+        }
+    }
+
     // Click to assert.
     private async assert(message: Extract<WebviewMessage, { type: 'assert' }>): Promise<void> {
         const ctx = await this.assertionContext();
@@ -658,7 +694,9 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
     }
 
     private async onMessage(message: WebviewMessage): Promise<void> {
+        if (this.running && message.type === 'assert') { return; }
         switch (message.type) {
+            case 'mutate': await this.mutate(); break;
             case 'ready': this.post(); break;
             case 'restart': await this.restart(); break;
             case 'stop': await this.stop(); break;
@@ -669,6 +707,7 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
     }
 
     private setState(patch: Partial<PanelState>): void {
+        if ('response' in patch) { patch.mutations = undefined; }
         this.state = { ...this.state, ...patch };
         this.post();
     }

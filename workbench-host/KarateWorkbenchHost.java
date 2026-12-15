@@ -48,6 +48,7 @@ public class KarateWorkbenchHost {
                 switch (cmd) {
                     case "start": reply(id, start(req)); break;
                     case "step": reply(id, step(req)); break;
+                    case "compare": reply(id, compare(req)); break;
                     case "vars": reply(id, vars()); break;
                     case "config": reply(id, config()); break;
                     case "stop":
@@ -147,6 +148,24 @@ public class KarateWorkbenchHost {
         }
         out.put("variables", variables());
         return out;
+    }
+
+    // Use Karate's matcher directly, without running a step or changing scenario variables.
+    private static Map<String, Object> compare(Map<String, Object> req) throws Exception {
+        requireRuntime();
+        Class<?> match = Class.forName("io.karatelabs.match.Match");
+        Object equals = Class.forName("io.karatelabs.match.Match$Type").getField("EQUALS").get(null);
+        List<Boolean> results = new ArrayList<>();
+        for (Object item : (List<?>) req.get("pairs")) {
+            Map<String, Object> pair = asMap(item);
+            try {
+                Object result = findStatic(match, "execute", 4, null, equals, pair.get("actual"), pair.get("expected"));
+                results.add(result.getClass().getField("pass").getBoolean(result));
+            } catch (InvocationTargetException e) {
+                results.add(null); // A matcher error is not evidence that an assertion caught a mutation.
+            }
+        }
+        return Map.of("results", results);
     }
 
     private static Map<String, Object> vars() throws Exception {

@@ -1,3 +1,4 @@
+import type { MutationReport } from './MutationTesting';
 import { HostResponse, WorkbenchError } from './SessionProtocol';
 import { InsertionPoint } from './GherkinSteps';
 import { maskDeep } from './Redaction';
@@ -28,6 +29,7 @@ export interface PanelState {
     envs: string[];
     busy: string;
     notice: string;
+    mutations?: MutationReport;
     step?: PanelStep;
     response?: PanelResponse;
     variables: Record<string, unknown>;

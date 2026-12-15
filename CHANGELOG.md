@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Mutation Test** in Karate Workbench checks a captured JSON response against simple assertions, groups surviving and detected changes, and lists skipped lines. It sends no additional HTTP requests.
+
 ## [2.3.0] - 2026-12-12
 
 ### Added

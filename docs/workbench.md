@@ -98,3 +98,23 @@ Workbench runs the text in your editor, saved or not, so what you see is what ru
 - The extension activates when the workspace contains a `.feature` file (`workspaceContains:**/*.feature`), so the **Send** lenses appear without opening the sidebar first.
 - End-to-end test in a real VS Code extension host (uses the installed VS Code, downloads nothing): `KARATE_TEST_JAR=/path/to/karate-2.1.4.jar npm run test:workbench:vscode`. It checks CodeLens, run to cursor, click-to-assert edits, session reuse, restart after an edit, and the lifecycle commands. The extension's exports carry a test-only handle; they are not a supported API.
 - Tests: `KARATE_TEST_JAR=/path/to/karate-2.1.4.jar npm run test:workbench`. Without the jar the integration suites are skipped and the unit tests still run. CI downloads the pinned jar and verifies its SHA-256.
+
+## Response mutation testing
+
+Click **Send** above a method in a scenario, then **Mutation Test** in the fresh response toolbar. Send runs the real request. Mutation Test uses that capture in memory, without sending another request or editing the feature. After editing assertions, click **Mutation Test** again. If you change request steps, run to the method again.
+
+```gherkin
+When method get
+Then status 200
+And match response.id == '#number'
+And match response.name == 'Ada'
+```
+
+With a numeric ID, changing its type is **killed** by the ID check. Replacing it with a different number **survives**. If the ID must equal the requested one, add that requirement to your test. A surviving change can also be valid behaviour.
+
+The baseline checks the original capture against supported lines after the method up to the next method in the same scenario. It does not execute the entire scenario. A baseline mismatch or unresolved path stops scoring. The report lists skipped lines, including setup steps, schema matches, predicates, variables and calls. Review those before acting on a survivor.
+
+- Supported checks include literal HTTP status, equality on responseStatus and scalar response paths with simple dot keys and numeric array indexes. Use unescaped quoted strings, numbers, booleans, null or common markers such as `#string`, `#number`, `#boolean` and `#uuid`.
+- One change at a time targets the HTTP status or an eligible JSON leaf. Changes include removing an object field, setting null, changing type, replacing a number, flipping a boolean or changing an empty or nonempty string. Secret-looking fields, non-identifier keys and container mutations are excluded.
+- Workbench uses Karate's equality matcher for affected checks. Unaffected checks retain their passing baseline. The percentage is killed divided by killed plus survived. Matcher errors are inconclusive and excluded unless another check caught the same change.
+- Limits are 100 checks, 100 mutations in traversal order and 100,000 serialized JSON characters. Results apply only to the sampled changes and supported checks.

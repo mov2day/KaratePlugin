@@ -29,6 +29,8 @@ export function renderWorkbenchHtml(nonce: string, cspSource: string): string {
   pre.error { white-space: pre-wrap; background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; border-radius: 3px; margin: 6px 0; }
   section { margin: 10px 0; }
   .line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
+  .mutation { display: grid; grid-template-columns: minmax(0, 1fr) 1fr auto; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--vscode-widget-border); overflow-wrap: anywhere; }
+  .survived { color: var(--vscode-editorWarning-foreground); }
   .tree { margin-top: 6px; }
   .row { display: flex; align-items: center; gap: 6px; min-height: 22px; padding-left: calc(var(--depth, 0) * 14px); border-radius: 3px; }
   .row:hover, .row:focus-within { background: var(--vscode-list-hoverBackground); }
@@ -124,6 +126,29 @@ export function renderWorkbenchHtml(nonce: string, cspSource: string): string {
     container.appendChild(row);
   }
 
+  function mutationResults(report) {
+    var box = el('details'); box.open = true;
+    var score = report.score === undefined ? 'No score' : report.score + '% killed';
+    box.appendChild(el('summary', '', 'Mutation test · ' + score + ' · ' + report.checks + ' checks'));
+    box.appendChild(el('p', 'muted', 'Supported checks passed on the original. Review surviving changes against your requirements. Inconclusive results are excluded.'));
+    if (report.limited) { box.appendChild(el('p', 'notice', 'Showing the first 100 mutations only.')); }
+    if (report.skipped.length) { box.appendChild(el('p', 'notice', 'Partial analysis. Skipped lines ' + report.skipped.join(', '))); }
+    ['Survived', 'Inconclusive', 'Killed'].forEach(function (outcome) {
+      var rows = report.rows.filter(function (r) { return r.outcome === outcome; });
+      var group = el('details'); group.open = outcome !== 'Killed' && rows.length > 0;
+      group.appendChild(el('summary', outcome === 'Survived' && rows.length ? 'survived' : '', outcome + ' (' + rows.length + ')'));
+      rows.forEach(function (r) {
+        var row = el('div', 'mutation');
+        row.appendChild(el('span', 'mono', r.path));
+        row.appendChild(el('span', '', r.operation));
+        row.appendChild(el('span', 'muted', r.line ? 'Line ' + r.line : ''));
+        group.appendChild(row);
+      });
+      box.appendChild(group);
+    });
+    return box;
+  }
+
   function render(state) {
     $('title').textContent = state.title;
     var select = $('env'); select.textContent = '';
@@ -152,7 +177,9 @@ export function renderWorkbenchHtml(nonce: string, cspSource: string): string {
       if (r.assertable) { head.appendChild(button('status', 'Add a status assertion', function () { post({ type: 'assert', root: 'body', path: [], action: 'status' }); })); }
       if (r.assertable) { head.appendChild(button('schema match', 'Add a schema match for the whole body', function () { post({ type: 'assert', root: 'body', path: [], action: 'schema' }); })); }
       if (r.assertable) { head.appendChild(button('more\u2026', 'More assertions for the response: response time, status class, body size, contains, exact match and more', function () { post({ type: 'assert', root: 'body', path: [], action: 'more' }); })); }
+      if (r.assertable) { head.appendChild(button('Mutation Test', 'Check this response against the following assertions without another HTTP request', function () { post({ type: 'mutate' }); }, !!state.busy)); }
       sec.appendChild(head);
+      if (state.mutations) { sec.appendChild(mutationResults(state.mutations)); }
       var details = el('details'); details.appendChild(el('summary', '', 'Headers'));
       var hdr = el('div', 'tree');
       Object.keys(r.headers || {}).forEach(function (k) { headerRow(hdr, k, r.headers[k], r.assertable); });

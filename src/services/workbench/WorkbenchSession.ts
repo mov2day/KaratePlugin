@@ -1,6 +1,7 @@
+import type { Comparison } from './MutationTesting';
 import { ChildProcess, spawn } from 'child_process';
 import * as path from 'path';
-import { parseHostLine, StartResult, StepResult, toStartResult, toStepResult, WorkbenchError, HostReply } from './SessionProtocol';
+import { assertOk, parseHostLine, StartResult, StepResult, toStartResult, toStepResult, WorkbenchError, HostReply } from './SessionProtocol';
 
 /** One Karate session: a Java host process that keeps variables between steps. No vscode dependency. */
 
@@ -84,6 +85,15 @@ export class WorkbenchSession {
 
     onDidExit(handler: () => void): void {
         this.exitHandlers.push(handler);
+    }
+
+    async compare(pairs: Comparison[]): Promise<(boolean | null)[]> {
+        const { results } = assertOk(await this.request({ cmd: 'compare', pairs }));
+        if (!Array.isArray(results) || results.length !== pairs.length ||
+            !results.every(value => typeof value === 'boolean' || value === null)) {
+            throw new WorkbenchError('Unexpected matcher reply.', 'protocol');
+        }
+        return results;
     }
 
     async step(text: string): Promise<StepResult> {
