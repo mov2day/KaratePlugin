@@ -128,11 +128,21 @@ export function renderWorkbenchHtml(nonce: string, cspSource: string): string {
 
   function mutationResults(report) {
     var box = el('details'); box.open = true;
-    var score = report.score === undefined ? 'No score' : report.score + '% killed';
-    box.appendChild(el('summary', '', 'Mutation test · ' + score + ' · ' + report.checks + ' checks'));
-    box.appendChild(el('p', 'muted', 'Supported checks passed on the original. Review surviving changes against your requirements. Inconclusive results are excluded.'));
+    box.appendChild(el('summary', '', 'Mutation test · ' + report.checks + ' checks · ' + report.rows.length + ' changes'));
+    box.appendChild(el('p', 'muted', 'Captured method lines ' + report.methods.join(' → ') + (report.contract ? ' · ' + report.contract : '')));
+    if (report.skipped.length) { box.appendChild(el('p', 'notice', 'Partial replay. Skipped lines ' + report.skipped.join(', '))); }
     if (report.limited) { box.appendChild(el('p', 'notice', 'Showing the first 100 mutations only.')); }
-    if (report.skipped.length) { box.appendChild(el('p', 'notice', 'Partial analysis. Skipped lines ' + report.skipped.join(', '))); }
+    report.scores.forEach(function (s) {
+      var score = s.total ? Math.round(100 * s.killed / s.total) + '% killed (' + s.killed + '/' + s.total + ')' : 'No score';
+      box.appendChild(el('div', 'line', s.category + ' · ' + score));
+    });
+    box.appendChild(el('p', 'muted', 'Original checks passed. Inconclusive results are excluded. Surviving exploratory changes may be valid.'));
+    var coverage = el('details');
+    coverage.appendChild(el('summary', '', 'Assertion coverage'));
+    report.coverage.forEach(function (c) {
+      coverage.appendChild(el('div', c.kills ? 'line' : 'line survived', 'Line ' + c.line + ' · ' + c.kills + ' caught · ' + c.errors + ' errors'));
+    });
+    box.appendChild(coverage);
     ['Survived', 'Inconclusive', 'Killed'].forEach(function (outcome) {
       var rows = report.rows.filter(function (r) { return r.outcome === outcome; });
       var group = el('details'); group.open = outcome !== 'Killed' && rows.length > 0;
@@ -140,8 +150,8 @@ export function renderWorkbenchHtml(nonce: string, cspSource: string): string {
       rows.forEach(function (r) {
         var row = el('div', 'mutation');
         row.appendChild(el('span', 'mono', r.path));
-        row.appendChild(el('span', '', r.operation));
-        row.appendChild(el('span', 'muted', r.line ? 'Line ' + r.line : ''));
+        row.appendChild(el('span', '', r.operation + ' · ' + r.category));
+        row.appendChild(el('span', 'muted', [r.lines.length ? 'Caught at ' + r.lines.join(', ') : '', r.errors.length ? 'Error at ' + r.errors.join(', ') : ''].filter(Boolean).join(' · ')));
         group.appendChild(row);
       });
       box.appendChild(group);
@@ -178,6 +188,10 @@ export function renderWorkbenchHtml(nonce: string, cspSource: string): string {
       if (r.assertable) { head.appendChild(button('schema match', 'Add a schema match for the whole body', function () { post({ type: 'assert', root: 'body', path: [], action: 'schema' }); })); }
       if (r.assertable) { head.appendChild(button('more\u2026', 'More assertions for the response: response time, status class, body size, contains, exact match and more', function () { post({ type: 'assert', root: 'body', path: [], action: 'more' }); })); }
       if (r.assertable) { head.appendChild(button('Mutation Test', 'Check this response against the following assertions without another HTTP request', function () { post({ type: 'mutate' }); }, !!state.busy)); }
+      if (r.assertable) {
+        head.appendChild(button('With OpenAPI', 'Choose a local specification and response schema', function () { post({ type: 'mutate', mode: 'contract' }); }, !!state.busy));
+        head.appendChild(button('Test dependencies', 'Mutate an earlier capture and replay downstream checks', function () { post({ type: 'mutate', mode: 'chain' }); }, !!state.busy));
+      }
       sec.appendChild(head);
       if (state.mutations) { sec.appendChild(mutationResults(state.mutations)); }
       var details = el('details'); details.appendChild(el('summary', '', 'Headers'));

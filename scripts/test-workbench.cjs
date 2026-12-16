@@ -36,36 +36,70 @@ function tempCopy(from) {
   return dir;
 }
 
-const { testMutations } = require(path.join(out, 'MutationTesting.js'));
+const { testMutations, prepareReplay } = require(path.join(out, 'MutationTesting.js'));
+const { generateMutations } = require(path.join(out, 'MutationOperators.js'));
+const { responseSchemas } = require(path.join(out, 'MutationContract.js'));
 const scopeFor = (...lines) => steps.parseFeature(['Feature: sample', 'Scenario: test', ...lines].join('\n')).scenarios[0].steps;
+const capture = (body, ...lines) => ({
+  response: { body, status: 200, headers: { 'Content-Type': ['application/json'], 'X-Id': ['123'] }, timeMs: 20 },
+  steps: scopeFor(...lines), methodLine: 2
+});
 
 describe('Response mutation testing', () => {
-  const response = { status: 200, body: { user: { name: 'Ada' }, token: 'private', items: [true] } };
-  test('limits replay to literal checks, skips executable expressions and never exposes values', async () => {
-    const scope = scopeFor('Then status 200', "* match response.user.name == 'Ada'", '* match response.items[0] == true',
-      "* match response.token == '#? doSomething()'", '* eval sideEffect()', '* match response.user.name == read("x")');
+  test('isolates structural, collection, scalar and metadata changes and avoids secret fields', () => {
+    const { response } = capture({ user: { name: 'Ada' }, token: 'private', items: [1, 2], active: true, day: '2025-01-01',
+      uid: 'ba781210-927e-4da2-84d0-06ed93123312' });
     const before = JSON.stringify(response);
-    const report = await testMutations(response, scope, async pairs => pairs.map(p => p.actual === p.expected));
-    assert.deepEqual(report.skipped, [6, 7, 8]);
-    assert.equal(report.score, 100);
-    assert.equal(report.rows.length, 8);
-    assert.doesNotMatch(JSON.stringify(report), /Ada|private|token|sideEffect/);
+    const variants = generateMutations(response);
+    for (const op of ['Change HTTP status', 'Simulate a long delay', 'Remove header', 'Change header', 'Change Content-Type',
+      'Add unexpected field', 'Remove field', 'Set to null', 'Change type', 'Empty string', 'Long string', 'Negative number',
+      'Fractional number', 'Invalid date', 'Invalid UUID', 'Flip boolean', 'Empty array', 'Duplicate item', 'Remove item', 'Reorder items']) {
+      assert.ok(variants.some(m => m.operation === op), op);
+    }
+    const remove = variants.find(m => m.path === 'response.user' && m.operation === 'Remove field');
+    assert.equal(remove.apply().body.user, undefined);
+    for (const m of variants) {
+      assert.notDeepEqual(m.apply(), response, m.operation);
+      assert.doesNotMatch(m.path, /token/);
+    }
     assert.equal(JSON.stringify(response), before);
   });
-  test('no score on baseline mismatch, absent checks or incomplete capture', async () => {
-    const scope = scopeFor('Then status 201');
-    await assert.rejects(testMutations(response, scope, async () => [false]), /Baseline failed.*3/);
-    await assert.rejects(testMutations(response, scopeFor('Then status 200', '* match response.missing == 1'), assert.fail), /baseline path/);
-    await assert.rejects(testMutations(response, [], assert.fail), /Add a status/);
-    await assert.rejects(testMutations({ body: { x: '[truncated: too large]' } }, scope, assert.fail), /truncated/);
+
+  test('resolves local OpenAPI references by method and status and generates constraint violations', () => {
+    const spec = { openapi: '3.0.0', paths: { '/items': { get: { responses: { 200: {
+      content: { 'application/json': { schema: { $ref: '#/components/schemas/Item' } } }
+    } } } } }, components: { schemas: { Item: { type: 'object', additionalProperties: false, required: ['name'],
+      properties: { name: { type: 'string', minLength: 2, maxLength: 8, enum: ['Ada'] },
+        price: { type: 'integer', minimum: 1, maximum: 10 }, values: { type: 'array', minItems: 2, maxItems: 3 } } } } } };
+    const [contract] = responseSchemas(JSON.stringify(spec), 'get', 200);
+    assert.equal(responseSchemas(JSON.stringify(spec), 'post', 200).length, 0);
+    const { response } = capture({ name: 'Ada', price: 4, values: [1, 2] });
+    const ops = generateMutations(response, contract.schema).filter(m => m.category === 'Contract');
+    for (const op of ['Below minimum', 'Above maximum', 'Below minLength', 'Above maxLength', 'Outside enum', 'Remove field',
+      'Add unexpected field', 'Below minItems', 'Above maxItems']) {
+      assert.ok(ops.some(m => m.operation === op), op);
+    }
   });
-  test('reports capped samples and excludes matcher errors', async () => {
-    const report = await testMutations({ status: 200, body: Array(50).fill(1) }, scopeFor('Then status 200', '* match response[0] == 1'),
-      async pairs => pairs.map(p => p.actual === null ? null : p.actual === p.expected));
+
+  test('rejects invalid baselines, reports unsupported lines and requires review of custom expressions', async () => {
+    const input = prepareReplay([capture({ id: 1 }, 'Then status 201', '* eval sideEffect()', '* assert valid(response.id)')]);
+    assert.deepEqual(input.skipped, [4]);
+    assert.deepEqual(input.review, [5]);
+    assert.doesNotMatch(JSON.stringify(input.plan), /sideEffect/);
+    await assert.rejects(testMutations(input, async () => [{ caught: [3], errors: [5] }]), /Baseline failed.*3, 5/);
+    assert.throws(() => prepareReplay([capture({}, '* print response')]), /Add a status/);
+    assert.throws(() => prepareReplay([capture({ x: '[truncated: too large]' }, 'Then status 200')]), /truncated/);
+  });
+
+  test('caps samples, separates errors and excludes them from the score', async () => {
+    const input = prepareReplay([capture(Array(50).fill(1), 'Then status 200')]);
+    const report = await testMutations(input, async (_, variants) => variants.map(v => ({
+      caught: v.status !== 200 ? [3] : [], errors: v.timeMs > 5000 ? [3] : []
+    })));
     assert.equal(report.limited, true);
     assert.equal(report.rows.length, 100);
-    assert.equal(report.rows.filter(r => r.outcome === 'Inconclusive').length, 1);
-    assert.equal(report.score, 3);
+    assert.deepEqual(report.scores, [{ category: 'Exploratory', killed: 1, total: 99 }]);
+    assert.deepEqual(report.coverage, [{ line: 3, kills: 1, errors: 1 }]);
   });
 });
 
@@ -575,16 +609,69 @@ describe('Integration: plain project', () => {
   });
 
   test('uses the real Karate matcher without changing the live response', async () => {
-    const scope = scopeFor('Then status 200', "* match response.id == '#number'", "* match response.name == 'Ada'");
+    const steps = scopeFor('Then status 200', "* match response.id == '#number'", "* match response.name == 'Ada'");
     const original = await passes(session.step('* status 200'));
-    const report = await testMutations(original.response, scope, pairs => session.compare(pairs));
+    const input = prepareReplay([{ response: original.response, steps, methodLine: 2 }], original.variables);
+    const report = await session.withReplay(replay => testMutations(input, replay));
     const row = op => report.rows.find(r => r.path === 'response.id' && r.operation === op);
     assert.equal(row('Change number').outcome, 'Survived');
     assert.equal(row('Remove field').outcome, 'Killed');
-    assert.equal(row('Set to null').line, 4);
+    assert.deepEqual(row('Set to null').lines, [4]);
     assert.equal(row('Change type').outcome, 'Killed');
     assert.equal(report.rows.find(r => r.path === 'responseStatus').outcome, 'Killed');
     assert.deepEqual((await passes(session.step("* match response.name == 'Ada'"))).response, original.response);
+  });
+
+  test('native replay catches schemas, each, contains, predicates, JS functions, cross-field rules, time and headers', async () => {
+    const frame = capture({ subtotal: 5, tax: 2, total: 7, items: [{ id: 1 }, { id: 2 }] },
+      "* match response contains { tax: 2 }", "* match response == schema", "* match each response.items == { id: '#number' }",
+      "* match response.total == '#number? _ > 0'", '* assert response.total == response.subtotal + response.tax',
+      "* match header Content-Type contains 'application/json'", '* assert responseTime < 5000', '* assert valid(response.total)',
+      "* match response == { subtotal: 5, tax: 2, total: 7, items: '#array' }");
+    const input = prepareReplay([frame], { schema: { subtotal: '#number', tax: '#number', total: '#number', items: '#array' } },
+      scopeFor('* def valid = function(x){ return x > 0 }'));
+    const report = await session.withReplay(replay => testMutations(input, replay));
+    for (const item of report.coverage) { assert.ok(item.kills > 0, JSON.stringify(item)); }
+    assert.ok(report.rows.some(r => r.category === 'Business' && r.lines.includes(7)));
+    assert.ok(report.rows.some(r => r.operation === 'Change Content-Type' && r.lines.includes(8)));
+    assert.ok(report.rows.some(r => r.path === 'responseTime' && r.lines.includes(9)));
+    assert.equal(report.coverage.length, 9);
+  });
+
+  test('replays a dependency against the next capture without sending either request', async () => {
+    const first = capture({ id: 42 }, '* def savedId = response.id', "Given path 'items', savedId");
+    const next = capture({ parent: 42 }, '* match response.parent == savedId');
+    next.methodLine = 6;
+    next.steps[0].line = 6;
+    const input = prepareReplay([first, next]);
+    const report = await session.withReplay(replay => testMutations(input, replay));
+    assert.deepEqual(report.methods, [2, 6]);
+    assert.ok(report.rows.some(r => r.category === 'Dependency' && r.lines.includes(7)));
+    assert.equal((await session.variables()).savedId, undefined);
+  });
+
+  test('real replay validates a contract enum, nested arrays, boundary checks and multi-line schema matches', async () => {
+    const frame = capture({ state: 'OK', price: 4, tags: ['a', 'b'] },
+      "* match response.state == 'OK'", '* assert response.price >= 1 && response.price <= 10',
+      '* assert response.tags.length > 0', '* match response contains', '"""', '{ "price": "#number" }', '"""');
+    const contract = { name: 'GET /inventory', schema: { type: 'object', required: ['state'], properties: {
+      state: { type: 'string', enum: ['OK', 'NEW'] }, price: { type: 'integer', minimum: 1, maximum: 10 },
+      tags: { type: 'array', minItems: 1, uniqueItems: true }
+    } } };
+    const report = await session.withReplay(replay => testMutations(prepareReplay([frame]), replay, contract));
+    for (const op of ['Below minimum', 'Above maximum', 'Outside enum', 'Below minItems']) {
+      assert.ok(report.rows.some(r => r.operation === op && r.outcome === 'Killed' && r.category === 'Contract'), op);
+    }
+    assert.ok(report.rows.some(r => r.operation === 'Duplicate item' && r.outcome === 'Survived'));
+    assert.ok(report.coverage.find(c => c.line === 6).kills);
+    assert.ok(report.scores.some(s => s.category === 'Contract' && s.killed < s.total));
+    assert.doesNotMatch(JSON.stringify(report), /"OK"|"NEW"/);
+  });
+
+  test('a broken JS baseline gives no score and leaves the live host usable', async () => {
+    const bad = prepareReplay([capture({ id: 1 }, '* assert missingValidator(response.id)')]);
+    await assert.rejects(session.withReplay(replay => testMutations(bad, replay)), /Baseline failed.*3/);
+    await passes(session.step("* match response.name == 'Ada'"));
   });
 
   test('reports a clear error for an unknown variable and for a refused connection', async () => {

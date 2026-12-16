@@ -32,7 +32,7 @@ The extension is free under the MIT license. No account or license key is requir
 - **Run and Test Explorer** for features and scenarios, with CodeLens above each one.
 - **Run Inspector** (Karate 2.1+, opt-in): record runs locally and open a failure with the exact request, response and variables.
 - **Step debugger**: set breakpoints on Karate steps, step over, in and out, pause a running feature, and inspect variables or evaluate expressions. Run **Karate: Debug Feature** or use the `karate-dsl` debug type.
-- **[Response mutation testing](docs/workbench.md#response-mutation-testing)** — use **Send** on a method, then **Mutation Test** to see which status and JSON changes your supported assertions catch without another request.
+- **[Response mutation testing](docs/workbench.md#response-mutation-testing)** — use **Send**, then **Mutation Test**, **With OpenAPI** or **Test dependencies** to see which changes each assertion catches.
 - **Karate Workbench**: run a scenario one step at a time and click response fields to write assertions.
 - **Test generation** from OpenAPI, Postman, HAR, GraphQL, Confluence and Jira.
 

@@ -94,27 +94,46 @@ Workbench runs the text in your editor, saved or not, so what you see is what ru
 ## For maintainers
 
 - `workbench-host/KarateWorkbenchHost.java` is compiled to plain `.class` files in `resources/workbench/host/` by `npm run build:host` (needs a JDK 21+). It reaches Karate through reflection, so no Karate jar is needed to build it. The package audit forbids `.jar` files, which is why classes ship loose.
-- Protocol: one JSON object per line on stdin and stdout (`start`, `step`, `vars`, `config`, `stop`). stdout is reserved for the protocol; Karate's logging is redirected to stderr.
+- Protocol: one JSON object per line on stdin and stdout (`start`, `step`, `vars`, `replay`, `config`, `stop`). stdout is reserved for the protocol; Karate's logging is redirected to stderr.
 - The extension activates when the workspace contains a `.feature` file (`workspaceContains:**/*.feature`), so the **Send** lenses appear without opening the sidebar first.
 - End-to-end test in a real VS Code extension host (uses the installed VS Code, downloads nothing): `KARATE_TEST_JAR=/path/to/karate-2.1.4.jar npm run test:workbench:vscode`. It checks CodeLens, run to cursor, click-to-assert edits, session reuse, restart after an edit, and the lifecycle commands. The extension's exports carry a test-only handle; they are not a supported API.
 - Tests: `KARATE_TEST_JAR=/path/to/karate-2.1.4.jar npm run test:workbench`. Without the jar the integration suites are skipped and the unit tests still run. CI downloads the pinned jar and verifies its SHA-256.
 
 ## Response mutation testing
 
-Click **Send** above a method in a scenario, then **Mutation Test** in the fresh response toolbar. Send runs the real request. Mutation Test uses that capture in memory, without sending another request or editing the feature. After editing assertions, click **Mutation Test** again. If you change request steps, run to the method again.
+Click **Send** above a method in a scenario. After the real response arrives, choose one of the three actions in the response toolbar. Edit assertions and repeat the analysis on the same capture. If you edit earlier request steps, run to the method again.
 
-```gherkin
+| Action | What it checks |
+| --- | --- |
+| **Mutation Test** | Changes the latest captured response and checks the following assertions through the next method boundary. |
+| **With OpenAPI** | Opens a local JSON or YAML specification. Select the matching operation to add mutations based on its response schema. |
+| **Test dependencies** | Run to a later method first. Select an earlier response to change and replay checks through the latest capture. |
+
+### Interpret a result
+
+~~~gherkin
 When method get
 Then status 200
-And match response.id == '#number'
-And match response.name == 'Ada'
-```
+And match response contains { id: '#number', total: '#number? _ >= 0' }
+And assert response.total == response.subtotal + response.tax
+And match each response.items == { id: '#number', name: '#string' }
+And match header Content-Type contains 'application/json'
+And assert responseTime < 2000
+~~~
 
-With a numeric ID, changing its type is **killed** by the ID check. Replacing it with a different number **survives**. If the ID must equal the requested one, add that requirement to your test. A surviving change can also be valid behaviour.
+Changing a positive total to another positive number can pass the numeric predicate and fail the sum check. Expand **Assertion coverage** to see how many changes each assertion caught and how often it errored. A check with zero catches may still protect behaviour outside the sample.
 
-The baseline checks the original capture against supported lines after the method up to the next method in the same scenario. It does not execute the entire scenario. A baseline mismatch or unresolved path stops scoring. The report lists skipped lines, including setup steps, schema matches, predicates, variables and calls. Review those before acting on a survivor.
+The original response must pass the replayed checks. **Killed** means at least one assertion failed. **Survived** means every replayed check passed. A runtime error without an assertion failure is **inconclusive**. The report lists skipped lines and shows killed divided by killed plus survived separately for each category.
 
-- Supported checks include literal HTTP status, equality on responseStatus and scalar response paths with simple dot keys and numeric array indexes. Use unescaped quoted strings, numbers, booleans, null or common markers such as `#string`, `#number`, `#boolean` and `#uuid`.
-- One change at a time targets the HTTP status or an eligible JSON leaf. Changes include removing an object field, setting null, changing type, replacing a number, flipping a boolean or changing an empty or nonempty string. Secret-looking fields, non-identifier keys and container mutations are excluded.
-- Workbench uses Karate's equality matcher for affected checks. Unaffected checks retain their passing baseline. The percentage is killed divided by killed plus survived. Matcher errors are inconclusive and excluded unless another check caught the same change.
-- Limits are 100 checks, 100 mutations in traversal order and 100,000 serialized JSON characters. Results apply only to the sampled changes and supported checks.
+- **Exploratory** changes include HTTP status, synthetic delays, missing or changed headers including Content-Type, removed or added fields, nulls, type changes, numbers, booleans, string length, invalid dates and UUIDs. Arrays can be emptied, reordered, duplicated or shortened. Valid changes can survive.
+- **Contract** changes target declared requirements such as required properties, types, nullability, closed objects, enum membership, numeric limits, string lengths, formats and collection limits. The generator uses the existing OpenAPI adapter with local references and the matching status, status range or default schema. The report samples constraints. Check the original response independently for full contract compliance.
+- **Business** changes alter one scalar in a check referencing multiple response paths, such as a total and its components. Express the rule in the feature. Workbench infers candidate paths from simple dot and indexed references.
+- **Dependency** changes target a field saved with a direct binding such as `* def savedId = response.id` and used in a later check such as `* match response.parentId == savedId`. Workbench replays derived variables against fixed downstream captures. It does not predict what a server would return for a changed request.
+
+### Replay scope and trust
+
+Workbench starts a separate Java process and a fresh Karate runtime per sample. Replay does not execute method steps, resend the original request, rerun project configuration or edit files. It supplies JSON-compatible variables, status, headers, response body and time. Supported steps include `status`, `match` (including contains, each, schemas, docstrings and predicates), `assert`, simple derived definitions and inline JavaScript validators. External calls, setup and other steps can be skipped. Java objects, configuration closures and side effects may not replay faithfully.
+
+**Only approve trusted, side-effect-free expressions.** The replay HTTP client is disabled, but custom JavaScript and Java interop still have local process permissions. The dialog identifies expression lines before repeated execution. A run can evaluate each expression up to 101 times.
+
+Workbench keeps up to ten method captures in memory per active session. Replay limits are 100 checks, 150 steps, 100 mutations in traversal order, 100,000 serialized characters in the selected JSON object or array and 1,000,000 characters of combined context. Mutation reports contain paths, operator names and line numbers. Secret-looking keys and values are excluded from direct mutation. **Stop** ends the session.

@@ -1,4 +1,4 @@
-import type { Comparison } from './MutationTesting';
+import type { Replay } from './MutationTesting';
 import { ChildProcess, spawn } from 'child_process';
 import * as path from 'path';
 import { assertOk, parseHostLine, StartResult, StepResult, toStartResult, toStepResult, WorkbenchError, HostReply } from './SessionProtocol';
@@ -54,7 +54,7 @@ export class WorkbenchSession {
         child.on('close', () => this.onExit(new WorkbenchError('The Karate session ended.', 'exited')));
     }
 
-    static async start(options: SessionOptions): Promise<{ session: WorkbenchSession; result: StartResult }> {
+    private static launch(options: SessionOptions): WorkbenchSession {
         const classpath = [options.hostDir, ...options.classpath].join(path.delimiter);
         const child = spawn(options.javaPath ?? 'java', ['-Dfile.encoding=UTF-8', '-cp', classpath, 'KarateWorkbenchHost'], {
             cwd: options.workDir,
@@ -63,7 +63,11 @@ export class WorkbenchSession {
             detached: process.platform !== 'win32',
             stdio: ['pipe', 'pipe', 'pipe']
         });
-        const session = new WorkbenchSession(child, options);
+        return new WorkbenchSession(child, options);
+    }
+
+    static async start(options: SessionOptions): Promise<{ session: WorkbenchSession; result: StartResult }> {
+        const session = WorkbenchSession.launch(options);
         try {
             const reply = await session.request({
                 cmd: 'start',
@@ -87,13 +91,26 @@ export class WorkbenchSession {
         this.exitHandlers.push(handler);
     }
 
-    async compare(pairs: Comparison[]): Promise<(boolean | null)[]> {
-        const { results } = assertOk(await this.request({ cmd: 'compare', pairs }));
-        if (!Array.isArray(results) || results.length !== pairs.length ||
-            !results.every(value => typeof value === 'boolean' || value === null)) {
-            throw new WorkbenchError('Unexpected matcher reply.', 'protocol');
+    private worker?: WorkbenchSession;
+
+    async withReplay<T>(run: (replay: Replay) => Promise<T>): Promise<T> {
+        if (this.worker || this.exited) { throw new Error('Replay unavailable in this session.'); }
+        const worker = WorkbenchSession.launch({ ...this.options, onLog: undefined });
+        this.worker = worker;
+        try {
+            return await run(async (plan, responses) => {
+                const { results } = assertOk(await worker.request({ cmd: 'replay', plan, responses }));
+                if (!Array.isArray(results) || results.length !== responses.length ||
+                    !results.every(r => Array.isArray(r?.caught) && Array.isArray(r?.errors)
+                        && [...r.caught, ...r.errors].every(Number.isInteger))) {
+                    throw new WorkbenchError('Unexpected mutation replay reply.', 'protocol');
+                }
+                return results;
+            });
+        } finally {
+            this.worker = undefined;
+            worker.kill();
         }
-        return results;
     }
 
     async step(text: string): Promise<StepResult> {
@@ -193,6 +210,7 @@ export class WorkbenchSession {
         if (this.exited) {
             return;
         }
+        this.worker?.kill(reason);
         this.exited = true;
         for (const [id, waiting] of this.pending) {
             clearTimeout(waiting.timer);

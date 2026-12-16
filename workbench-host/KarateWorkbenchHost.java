@@ -48,7 +48,7 @@ public class KarateWorkbenchHost {
                 switch (cmd) {
                     case "start": reply(id, start(req)); break;
                     case "step": reply(id, step(req)); break;
-                    case "compare": reply(id, compare(req)); break;
+                    case "replay": reply(id, replay(req)); break;
                     case "vars": reply(id, vars()); break;
                     case "config": reply(id, config()); break;
                     case "stop":
@@ -150,20 +150,69 @@ public class KarateWorkbenchHost {
         return out;
     }
 
-    // Use Karate's matcher directly, without running a step or changing scenario variables.
-    private static Map<String, Object> compare(Map<String, Object> req) throws Exception {
-        requireRuntime();
-        Class<?> match = Class.forName("io.karatelabs.match.Match");
-        Object equals = Class.forName("io.karatelabs.match.Match$Type").getField("EQUALS").get(null);
-        List<Boolean> results = new ArrayList<>();
-        for (Object item : (List<?>) req.get("pairs")) {
-            Map<String, Object> pair = asMap(item);
-            try {
-                Object result = findStatic(match, "execute", 4, null, equals, pair.get("actual"), pair.get("expected"));
-                results.add(result.getClass().getField("pass").getBoolean(result));
-            } catch (InvocationTargetException e) {
-                results.add(null); // A matcher error is not evidence that an assertion caught a mutation.
+    // Replay runs in a separate host without start(), suite setup or karate-config.js.
+    // Every sample gets a new engine. Never expose assertion text, values or errors in results.
+    private static Map<String, Object> replay(Map<String, Object> req) throws Exception {
+        if (runtime != null) {
+            throw new IllegalStateException("Mutation replay requires a dedicated host");
+        }
+        Class<?> resource = Class.forName("io.karatelabs.common.Resource");
+        Class<?> client = Class.forName("io.karatelabs.http.HttpClient");
+        Class<?> js = Class.forName("io.karatelabs.core.KarateJs");
+        Class<?> scenario = Class.forName("io.karatelabs.gherkin.Scenario");
+        Constructor<?> ctor = Class.forName("io.karatelabs.core.ScenarioRuntime").getConstructor(js, scenario);
+        Object root = findStatic(resource, "text", 1, "Feature: Replay\nScenario: Sample\n* status 200");
+        Object feature = findStatic(Class.forName("io.karatelabs.gherkin.Feature"), "read", 1, root);
+        Object sample = call(call(feature, "getSection", 0), "getScenario");
+        Object offline = java.lang.reflect.Proxy.newProxyInstance(client.getClassLoader(), new Class<?>[]{client},
+            (proxy, method, args) -> {
+                if ("invoke".equals(method.getName())) {
+                    throw new UnsupportedOperationException("HTTP disabled during replay");
+                }
+                return null;
+            });
+        List<Object> results = new ArrayList<>();
+        String plan = Json.write(req.get("plan"));
+        for (Object variant : (List<?>) req.get("responses")) {
+            Object engine = js.getConstructor(resource, client).newInstance(root, offline);
+            Object isolated = ctor.newInstance(engine, sample);
+            Map<String, Object> input = asMap(Json.parse(plan));
+            for (var entry : asMap(input.get("variables")).entrySet()) {
+                call(isolated, "setVariable", entry.getKey(), entry.getValue());
             }
+            List<Integer> caught = new ArrayList<>();
+            List<Integer> errors = new ArrayList<>();
+            boolean first = true;
+            for (Object item : (List<?>) input.get("frames")) {
+                Map<String, Object> frame = asMap(item);
+                Map<String, Object> capture = asMap(first ? variant : frame.get("response"));
+                first = false;
+                call(isolated, "setVariable", "response", capture.get("body"));
+                call(isolated, "setVariable", "responseStatus", capture.get("status"));
+                call(isolated, "setVariable", "responseHeaders", capture.get("headers"));
+                call(isolated, "setVariable", "responseTime", capture.get("timeMs"));
+                for (Object raw : (List<?>) frame.get("steps")) {
+                    Map<String, Object> step = asMap(raw);
+                    int line = ((Number) step.get("line")).intValue();
+                    String text = str(step, "text");
+                    boolean definition = text.startsWith("def ");
+                    if (!definition && !text.startsWith("match ") && !text.startsWith("assert ")
+                            && !text.matches("status [1-5][0-9]{2}")) {
+                        throw new IllegalArgumentException("Invalid replay instruction");
+                    }
+                    Object result = call(isolated, "evalAsStep", "* " + text);
+                    if (!"PASSED".equals(String.valueOf(call(result, "getStatus")))) {
+                        if (!definition && call(result, "getError") instanceof AssertionError) {
+                            caught.add(line);
+                        } else {
+                            errors.add(line);
+                            if (definition) { break; }
+                        }
+                    }
+                }
+                if (!errors.isEmpty()) { break; }
+            }
+            results.add(Map.of("caught", caught, "errors", errors));
         }
         return Map.of("results", results);
     }
