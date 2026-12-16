@@ -1,10 +1,12 @@
+import { createHash } from 'crypto';
+import { SAMPLE_LIMIT } from './MutationOperators';
 import * as fs from 'fs';
 import * as path from 'path';
 import { methodVerb, parseFeature, responseScope } from './GherkinSteps';
 import { responseSchemas } from './MutationContract';
 import { Gates, RunEntry, writeReports } from './MutationReport';
 import { BusinessRule } from './MutationRules';
-import { Capture, prepareReplay, testMutations } from './MutationTesting';
+import { Capture, isRequestSetup, prepareReplay, testMutations } from './MutationTesting';
 import { HostResponse } from './SessionProtocol';
 import { SessionOptions, WorkbenchSession } from './WorkbenchSession';
 
@@ -70,6 +72,17 @@ function discover(root: string, include: string[]) {
     return [...files].sort();
 }
 
+// Sort object keys, preserving array order (including rule priority). Only the
+// digest reaches history. Assertions, line numbers and score thresholds are deliberately
+// excluded so edits to the checks are measured against the same workload.
+function fingerprint(value: unknown): string {
+    const canonical = JSON.stringify(value, (_key, item) =>
+        item && typeof item === 'object' && !Array.isArray(item)
+            ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]))
+            : item);
+    return createHash('sha256').update(canonical).digest('hex');
+}
+
 export async function runWorkspace(folder: string, options: Options) {
     const root = fs.realpathSync(folder);
     const config = readMutationConfig(root);
@@ -79,6 +92,7 @@ export async function runWorkspace(folder: string, options: Options) {
     const files = discover(root, config.include ?? ['.']);
     const spec = config.spec && fs.readFileSync(local(root, config.spec), 'utf8');
     const entries: RunEntry[] = [];
+    const targets: string[] = [];
     for (const feature of files) {
         const file = path.relative(root, feature).split(path.sep).join('/');
         options.progress?.(file);
@@ -143,6 +157,13 @@ export async function runWorkspace(folder: string, options: Options) {
                         }
                         issue = 'Baseline, schema or mutation replay failed';
                         const report = await testMutations(input, replay, contract, config.rules);
+                        targets.push(fingerprint({
+                            file, scenario: scenario.name, method: i, verb: methodVerb(scenario.steps[frame.index].text),
+                            request: [...parsed.background, ...scenario.steps.slice(i ? frames[i - 1].index + 1 : 0, frame.index)]
+                                .filter(isRequestSetup).map(step => step.text),
+                            environment: options.live ? launch.env ?? '' : undefined,
+                            contract
+                        }));
                         entries.push({ file, line, report });
                     }
                 });
@@ -154,5 +175,9 @@ export async function runWorkspace(folder: string, options: Options) {
     }
     const dir = path.join(root, '.karate-mutations');
     if (fs.existsSync(dir)) { local(root, dir); }
-    return writeReports(dir, entries, config.gates);
+    const scopeId = fingerprint({
+        version: 1, mode: options.live ? 'live' : 'saved', targets: targets.sort(),
+        dependencies: config.dependencies ?? false, rules: config.rules ?? [], limit: SAMPLE_LIMIT
+    });
+    return writeReports(dir, entries, scopeId, config.gates);
 }

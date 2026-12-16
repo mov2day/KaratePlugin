@@ -30,6 +30,7 @@ export interface MutationReport {
     runId?: number;
     checks: number;
     skipped: number[];
+    setup: number[];
     limited: boolean;
     rows: Row[];
     scores: { category: Category; killed: number; total: number }[];
@@ -44,10 +45,17 @@ const instruction = (step: FeatureStep): Step => ({
     line: step.line + 1
 });
 
+// These keywords only construct the next HTTP request. Keep the allowlist narrow:
+// an unknown step could validate the response and must still count as missing evidence.
+export function isRequestSetup(step: FeatureStep): boolean {
+    return /^(?:url|path|params?|headers?|cookies?|request|form fields?|multipart (?:field|file|fields|files|entity))\s+/.test(instruction(step).text);
+}
+
 // A dependent replay binds the next captured response, retaining derived variables from
 // the previous frame. It never schedules a method, path, request or background step.
 export function prepareReplay(captures: Capture[], variables: Record<string, unknown> = {}, prefix: FeatureStep[] = []) {
     const skipped: number[] = [];
+    const setup: number[] = [];
     const checks: number[] = [];
     const dependencies = new Set<string>();
     const relationships = new Set<string>();
@@ -58,7 +66,12 @@ export function prepareReplay(captures: Capture[], variables: Record<string, unk
         const candidates = index ? steps : [
             ...prefix.filter(s => /^def [\w$]+\s*=\s*(?:function\b|\([^)]*\)\s*=>)/.test(instruction(s).text)), ...steps
         ];
-        for (const step of candidates.map(instruction)) {
+        for (const candidate of candidates) {
+            if (isRequestSetup(candidate)) {
+                setup.push(candidate.line + 1);
+                continue;
+            }
+            const step = instruction(candidate);
             const { text, line } = step;
             if (/^(?:assert|match) |^status [1-5]\d\d$/.test(text)) {
                 checks.push(line);
@@ -69,7 +82,10 @@ export function prepareReplay(captures: Capture[], variables: Record<string, unk
             } else if (/^def [\w$]+\s*=/.test(text) && !/\b(?:call|callonce|read|karate|Java)\b/.test(text)) {
                 const binding = /^def ([\w$]+)\s*=\s*(response(?:\.[\w$]+|\[\d+\])+)$/.exec(text);
                 if (index === captures.length - 1 && !candidates.some(s => s.line + 1 > line && /^(match|assert) /.test(instruction(s).text))) {
-                    skipped.push(line);
+                    const forRequest = binding && steps.some(s => s.line + 1 > line && isRequestSetup(s)
+                        && instruction(s).text.split(/[^\w$]+/).includes(binding[1]));
+                    if (forRequest) { setup.push(line); }
+                    else { skipped.push(line); }
                     continue;
                 }
                 if (index === 0 && binding && captures.length > 1 &&
@@ -101,12 +117,12 @@ export function prepareReplay(captures: Capture[], variables: Record<string, unk
     if (input.length > 1000000 || input.includes('[truncated')) {
         throw new Error('Cannot replay a truncated capture or more than 1 MB of context.');
     }
-    return { plan, checks, review, skipped, dependencies, relationships, source, methods: captures.map(c => c.methodLine) };
+    return { plan, checks, review, skipped, setup, dependencies, relationships, source, methods: captures.map(c => c.methodLine) };
 }
 
 export async function testMutations(input: ReturnType<typeof prepareReplay>, replay: Replay,
     contract?: Contract, rules: BusinessRule[] = [], preview = false): Promise<MutationReport> {
-    const { plan, source, skipped, checks, methods, dependencies, relationships } = input;
+    const { plan, source, skipped, setup, checks, methods, dependencies, relationships } = input;
     const [baseline] = await replay(plan, [source]);
     const failed = [...baseline.caught, ...baseline.errors];
     if (failed.length) { throw new Error('Baseline failed or could not run on lines ' + failed.join(', ') + '. No score.'); }
@@ -137,5 +153,5 @@ export async function testMutations(input: ReturnType<typeof prepareReplay>, rep
         line, kills: rows.filter(r => r.lines.includes(line)).length,
         errors: rows.filter(r => r.errors.includes(line)).length
     }));
-    return { checks: checks.length, coverage, skipped, methods, rows, scores, limited: changes.length > SAMPLE_LIMIT, contract: contract?.name };
+    return { checks: checks.length, coverage, skipped, setup, methods, rows, scores, limited: changes.length > SAMPLE_LIMIT, contract: contract?.name };
 }

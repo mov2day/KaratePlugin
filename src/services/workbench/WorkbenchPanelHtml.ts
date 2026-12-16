@@ -134,6 +134,7 @@ export function renderWorkbenchHtml(nonce: string, cspSource: string): string {
     var box = el('details'); box.open = true;
     box.appendChild(el('summary', '', 'Mutation test · ' + report.checks + ' checks · ' + report.rows.length + ' changes'));
     box.appendChild(el('p', 'muted', 'Captured method lines ' + report.methods.join(' → ') + (report.contract ? ' · ' + report.contract : '')));
+    if (report.setup.length) { box.appendChild(el('p', 'muted', 'Request setup omitted from replay on lines ' + report.setup.join(', '))); }
     if (report.skipped.length) { box.appendChild(el('p', 'notice', 'Partial replay. Skipped lines ' + report.skipped.join(', '))); }
     if (report.limited) { box.appendChild(el('p', 'notice', 'Showing the first 100 mutations only.')); }
     report.scores.forEach(function (s) {

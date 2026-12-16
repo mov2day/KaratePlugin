@@ -24,7 +24,7 @@ async function main() {
             classpath: [path.resolve(jar), root, path.dirname(feature), ...(values.classpath ?? '').split(path.delimiter).filter(Boolean).map(p => path.resolve(root, p))]
         })
     });
-    console.log(JSON.stringify({ passed: result.passed, ...result.summary, delta: result.delta, failures: result.failures,
+    console.log(JSON.stringify({ passed: result.passed, ...result.summary, delta: result.delta, comparison: result.comparison, failures: result.failures,
         errors: result.entries.filter(e => e.error), report: path.join(root, '.karate-mutations/index.html') }));
     process.exitCode = result.entries.some(e => e.error) || !result.summary.total ? 2 : result.passed ? 0 : 1;
 }

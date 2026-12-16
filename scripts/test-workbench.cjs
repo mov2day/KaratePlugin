@@ -138,6 +138,15 @@ describe('Response mutation testing', () => {
     assert.throws(() => prepareReplay([capture({ x: '[truncated: too large]' }, 'Then status 200')]), /truncated/);
   });
 
+  test('request construction is informational while unknown validation steps stay partial', () => {
+    const input = prepareReplay([capture({ id: 1 }, 'Then status 200', '* def savedId = response.id',
+      "Given url 'http://localhost'", "And path 'tracking', savedId", 'And param size = 1',
+      "And header X-Test = 'abc'", 'And request { item: 1 }', '* eval customCheck()', '* status expectedStatus')]);
+    assert.deepEqual(input.setup, [4, 5, 6, 7, 8, 9]);
+    assert.deepEqual(input.skipped, [10, 11]);
+    assert.deepEqual(input.plan.frames[0].steps, [{ line: 3, text: 'status 200' }]);
+  });
+
   test('caps samples, separates errors and excludes them from the score', async () => {
     const input = prepareReplay([capture(Array(50).fill(1), 'Then status 200')]);
     const report = await testMutations(input, async (_, variants) => variants.map(v => ({

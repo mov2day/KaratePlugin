@@ -78,3 +78,78 @@ test('explicit live mode sends a baseline exactly once and never repeats it duri
   assert.equal(requests, 1);
   assert.ok(JSON.parse(read('mutations.json')).summary.killed > 0);
 });
+
+test('maxDrop compares the last passing run of the same suite, even after switching suites', { skip }, async t => {
+  const { write, read, run } = fixture(t);
+  const strong = 'Feature: parcel\nScenario: check\nWhen method get\nThen status 200\nAnd match response.id == 42\n';
+  const weak = strong.replace('== 42', "== '#number'");
+  for (const [file, text] of [['shipment', strong], ['order', weak]]) {
+    write('suite/' + file + '.feature', text);
+    write('suite/' + file + '.feature.captures.json', { 3: { body: { id: 42 }, headers: {}, status: 200, timeMs: 1 } });
+  }
+  const use = file => write('karate-mutation.json', { include: ['suite/' + file + '.feature'], gates: { maxDrop: 0 } });
+  use('shipment');
+  const first = JSON.parse(await run(0));
+  use('order');
+  const second = JSON.parse(await run(0));
+  assert.ok(second.score < first.score);
+  assert.equal(second.delta, null);
+  assert.match(read('index.html'), /No comparable baseline/);
+  assert.notEqual(first.scopeId, second.scopeId);
+  use('shipment');
+  write('suite/shipment.feature', weak);
+  const regression = JSON.parse(await run(1));
+  assert.equal(regression.scopeId, first.scopeId);
+  assert.equal(regression.delta, second.score - first.score);
+  assert.deepEqual(regression.failures, ['Score regression']);
+  assert.equal(JSON.parse(read('history.json')).length, 2);
+});
+
+test('failOnPartial distinguishes downstream request setup from skipped checks', { skip }, async t => {
+  const { write, read, run } = fixture(t);
+  write('karate-mutation.json', { include: ['suite'], dependencies: true, gates: { failOnPartial: true } });
+  const scenario = [
+    'Feature: dependency', 'Scenario: order tracking', "Given url 'http://127.0.0.1:1/orders'", 'When method get',
+    'Then status 200', '* def orderId = response.id', "Given url 'http://127.0.0.1:1/tracking'", 'When method get',
+    'Then status 200', 'And match response.parent == orderId', "And match response.state == 'OK'"
+  ];
+  const capture = body => ({ body, headers: {}, status: 200, timeMs: 1 });
+  write('suite/orders.feature', scenario.join('\n'));
+  write('suite/orders.feature.captures.json', {
+    4: capture({ id: 42 }), 8: { ...capture({ parent: 42, state: 'OK' }), variables: { orderId: 42 } }
+  });
+  await run(0, '--trust');
+  const report = JSON.parse(read('mutations.json')).entries[0].report;
+  assert.equal(report.checks, 4);
+  assert.deepEqual(report.setup, [7]);
+  assert.deepEqual(report.skipped, []);
+  assert.ok(report.rows.some(r => r.category === 'Dependency' && r.lines.includes(10)));
+  assert.match(read('index.html'), /Request setup.*7/);
+  write('suite/orders.feature', [...scenario, '* eval validateResponse()'].join('\n'));
+  const failed = JSON.parse(await run(1, '--trust'));
+  assert.deepEqual(failed.failures, ['Partial analysis']);
+  assert.deepEqual(JSON.parse(read('mutations.json')).entries[0].report.skipped, [12]);
+});
+
+test('legacy history, scope settings and a capped sample preserve independent gates', { skip }, async t => {
+  const { write, read, run } = fixture(t);
+  write('suite/a.feature', 'Feature: legacy\nScenario: check\nWhen method get\nThen status 200\n');
+  write('suite/a.feature.captures.json', { 3: { body: Array(50).fill(1), status: 200, headers: {}, timeMs: 1 } });
+  const gates = { maxDrop: 0 };
+  write('karate-mutation.json', { gates });
+  await run(0);
+  write('.karate-mutations/history.json', [{ score: 100 }]);
+  const legacy = JSON.parse(await run(0));
+  assert.equal(legacy.delta, null);
+  const config = { include: ['suite/a.feature'], rules: [{ path: 'response[0]', set: 9 }] };
+  write('karate-mutation.json', { ...config, gates: { ...gates, failOnPartial: true } });
+  const changed = JSON.parse(await run(1));
+  assert.notEqual(changed.scopeId, legacy.scopeId);
+  assert.equal(changed.delta, null);
+  assert.deepEqual(changed.failures, ['Partial analysis']);
+  write('karate-mutation.json', { include: ['suite/a.feature'], gates: { ...gates, minimum: 0 } });
+  const equivalent = JSON.parse(await run(0));
+  assert.equal(equivalent.scopeId, legacy.scopeId);
+  assert.equal(equivalent.delta, 0);
+  assert.equal(JSON.parse(read('mutations.json')).entries[0].report.limited, true);
+});

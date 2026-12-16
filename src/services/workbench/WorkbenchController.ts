@@ -513,7 +513,7 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
             }));
             const report = vscode.Uri.file(path.join(root, '.karate-mutations', 'index.html'));
             const message = 'Mutation tests ' + (result.passed ? 'passed' : 'failed') + '. ' + result.summary.killed + '/' +
-                result.summary.total + ' killed. ' + result.entries.filter(e => e.error).length + ' execution errors.';
+                result.summary.total + ' killed. ' + result.comparison + '. ' + result.entries.filter(e => e.error).length + ' execution errors.';
             const answer = result.passed ? await vscode.window.showInformationMessage(message, 'Open report')
                 : await vscode.window.showWarningMessage(message, 'Open report');
             if (answer) { await vscode.env.openExternal(report); }

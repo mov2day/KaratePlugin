@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Mutation history now compares matching workloads for `maxDrop`. Expected request setup appears separately from partial replay evidence in Workbench and workspace reports.
+
 ### Added
 
 - **Response mutation testing** in Karate Workbench replays captured responses with native Karate assertions. Compare masked values, insert and retest suggested assertions, validate composed OpenAPI schemas and apply custom business rules. Workspace and CLI runs include JSON, HTML, JUnit XML, history and configurable quality gates.
