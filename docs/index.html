@@ -233,8 +233,6 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
 #presence:checked~.extra,#presence:checked~.caught,#presence:checked+label .remove{display:block}
 #roadmap .stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px;margin:32px 0}
 .stages article{border-top:2px solid var(--accent);padding-top:16px}
-.stages article:first-child{border-color:var(--green)}
-.stages article:first-child .kicker{color:var(--green)}
 .stages h3{margin:6px 0;font-size:21px;letter-spacing:-.03em}
 .stages p{color:var(--soft);margin:0}
 @media(max-width:800px){#roadmap .stages{grid-template-columns:1fr}}
@@ -490,12 +488,11 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
 
   <section class="block shell" id="roadmap">
     <span class="kicker">Community roadmap</span>
-    <h2>Free Karate tooling, from editing to debugging.</h2>
-    <p>Our goal is to support every paid workflow in the <a href="https://docs.karatelabs.io/ide-support/vs-code/">Karate Labs VS Code extension</a> with independently built, MIT-licensed tools. This community project is unaffiliated with Karate Labs.</p>
+    <h2>What’s next for Karate Runner &amp; Workbench?</h2>
     <div class="stages">
-      <article><span class="kicker">Available · 2.4.0</span><h3>Find gaps in your tests</h3><p>Write tests with completion and folding. Run them in Test Explorer, step through Karate, inspect failures and replay mutations against your assertions.</p></article>
-      <article><span class="kicker">Next · Planned</span><h3>Format and validate</h3><p>Align Examples tables, format feature files and switch between strict JSON and Karate syntax. Catch errors in match expressions and embedded JavaScript as you type.</p></article>
-      <article><span class="kicker">Later · Planned</span><h3>Debug across languages</h3><p>Set breakpoints inside embedded JavaScript. Step from a Karate scenario into a Java helper, or start in a Java runner and stop inside the feature.</p></article>
+      <article><span class="kicker">Next</span><h3>Feature and JSON formatting</h3><p>Format feature files, align Examples tables and switch between strict JSON and Karate syntax.</p></article>
+      <article><span class="kicker">Next</span><h3>Inline diagnostics</h3><p>Catch errors in <code>match</code> expressions and embedded JavaScript as you type.</p></article>
+      <article><span class="kicker">Later</span><h3>Debug across languages</h3><p>Set breakpoints inside embedded JavaScript. Step from a Karate scenario into a Java helper, or start in a Java runner and stop inside the feature.</p></article>
     </div>
     <p>Which workflow would save you the most time? <a href="https://github.com/mov2day/KaratePlugin/issues/new">Suggest a feature on GitHub</a></p>
   </section>

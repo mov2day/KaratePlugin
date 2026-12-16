@@ -27,15 +27,12 @@ Use saved fixtures for offline replay. Live baselines send requests. Review exec
 
 [Try the saved example](docs/workbench.md#run-the-included-example) · [Replay limits](docs/workbench.md#replay-scope-and-trust) · [CI setup](docs/workbench.md#reports-and-pipelines)
 
-## Free tooling roadmap
+## Roadmap
 
-Our goal is to support every paid [Karate Labs VS Code workflow](https://docs.karatelabs.io/ide-support/vs-code/) through independent, MIT-licensed tools. This community project is unaffiliated with Karate Labs.
-
-- **Available today** — completion, folding, Test Explorer, Karate step debugging, Run Inspector and Workbench.
 - **Next** — feature formatting, aligned Examples tables, JSON conversion and deeper inline diagnostics for `match` and embedded JavaScript.
 - **Later** — breakpoints inside embedded JavaScript and debugging across Karate and Java in both directions.
 
-[Explore the roadmap](https://mov2day.github.io/KaratePlugin/#roadmap) · [Suggest a missing workflow](https://github.com/mov2day/KaratePlugin/issues/new)
+[Explore the roadmap](https://mov2day.github.io/KaratePlugin/#roadmap) · [Suggest a feature](https://github.com/mov2day/KaratePlugin/issues/new)
 
 ## Version 2.3.0 highlights
 
