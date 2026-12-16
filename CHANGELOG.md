@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Mutation history now compares matching workloads for `maxDrop`. Expected request setup appears separately from partial replay evidence in Workbench and workspace reports.
+- Mutation history now compares matching workloads and sampled mutation sets for `maxDrop`. Changes to fixture structure that alter the mutation set establish a separate baseline. Expected request setup appears separately from partial replay evidence in Workbench and workspace reports.
 
 ### Added
 

@@ -153,3 +153,27 @@ test('legacy history, scope settings and a capped sample preserve independent ga
   assert.equal(equivalent.delta, 0);
   assert.equal(JSON.parse(read('mutations.json')).entries[0].report.limited, true);
 });
+
+test('maxDrop tracks sampled mutation identities across saved fixture revisions', { skip }, async t => {
+  const { write, run } = fixture(t);
+  write('karate-mutation.json', { include: ['suite'], gates: { maxDrop: 0 } });
+  write('suite/order.feature', 'Feature: orders\nScenario: order\nWhen method get\nThen status 200\nAnd match response.id == 42\n');
+  const capture = async body => {
+    write('suite/order.feature.captures.json', { 3: { body, headers: {}, status: 200, timeMs: 1 } });
+    return JSON.parse(await run(0));
+  };
+  const empty = await capture({ id: 42, lines: [] });
+  const full = await capture({ id: 42, lines: [{ qty: 23 }, { qty: 34 }] });
+  assert.equal(full.killed, empty.killed);
+  assert.ok(full.total > empty.total);
+  assert.notEqual(full.scopeId, empty.scopeId);
+  assert.equal(full.delta, null);
+  const updated = await capture({ lines: [{ qty: 45 }, { qty: 56 }], id: 42 });
+  assert.equal(updated.scopeId, full.scopeId);
+  assert.equal(updated.delta, 0);
+  const renamed = await capture({ id: 42, lines: [{ count: 23 }, { count: 34 }] });
+  assert.equal(renamed.total, full.total);
+  assert.notEqual(renamed.scopeId, full.scopeId);
+  assert.equal(renamed.delta, null);
+  assert.equal((await capture({ id: 42, lines: [] })).delta, 0);
+});

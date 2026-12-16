@@ -162,7 +162,9 @@ export async function runWorkspace(folder: string, options: Options) {
                             request: [...parsed.background, ...scenario.steps.slice(i ? frames[i - 1].index + 1 : 0, frame.index)]
                                 .filter(isRequestSetup).map(step => step.text),
                             environment: options.live ? launch.env ?? '' : undefined,
-                            contract
+                            contract,
+                            // Preserve duplicate mutations but ignore traversal order, values and replay outcomes.
+                            mutations: report.rows.map(row => JSON.stringify([row.path, row.operation, row.category])).sort()
                         }));
                         entries.push({ file, line, report });
                     }
@@ -176,7 +178,7 @@ export async function runWorkspace(folder: string, options: Options) {
     const dir = path.join(root, '.karate-mutations');
     if (fs.existsSync(dir)) { local(root, dir); }
     const scopeId = fingerprint({
-        version: 1, mode: options.live ? 'live' : 'saved', targets: targets.sort(),
+        version: 2, mode: options.live ? 'live' : 'saved', targets: targets.sort(),
         dependencies: config.dependencies ?? false, rules: config.rules ?? [], limit: SAMPLE_LIMIT
     });
     return writeReports(dir, entries, scopeId, config.gates);
