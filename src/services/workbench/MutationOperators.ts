@@ -6,6 +6,7 @@ import { HostResponse } from './SessionProtocol';
 export type Category = 'Contract' | 'Exploratory' | 'Business' | 'Dependency';
 export interface Mutation {
     path: string;
+    segments?: PathSegment[];
     operation: string;
     category: Category;
     apply(): HostResponse;
@@ -21,8 +22,8 @@ const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 export function generateMutations(source: HostResponse, schema?: JsonSchema,
     dependencies = new Set<string>(), relationships = new Set<string>()): Mutation[] {
     const changes: Mutation[] = [];
-    function add(path: string, operation: string, category: Category, apply: Mutation['apply']): void {
-        changes.push({ path, operation, category, apply });
+    function add(path: string, operation: string, category: Category, apply: Mutation['apply'], segments?: PathSegment[]): void {
+        changes.push({ path, operation, category, apply, segments });
     }
     const status = source.status === 500 ? 200 : 500;
     add('responseStatus', 'Change HTTP status', 'Exploratory', () => ({ ...source, status }));
@@ -34,12 +35,12 @@ export function generateMutations(source: HostResponse, schema?: JsonSchema,
             const headers = { ...source.headers };
             delete headers[key];
             return { ...source, headers };
-        });
+        }, [key]);
         const content = key.toLowerCase() === 'content-type';
         const replacement = content ? 'text/plain' : 'mutated';
         const next = String(value) === replacement ? 'application/octet-stream' : replacement;
         add(path, content ? 'Change Content-Type' : 'Change header', 'Exploratory', () =>
-            ({ ...source, headers: { ...source.headers, [key]: Array.isArray(value) ? [next] : next } }));
+            ({ ...source, headers: { ...source.headers, [key]: Array.isArray(value) ? [next] : next } }), [key]);
     }
 
     function visit(value: unknown, segments: PathSegment[], spec: JsonSchema = {}, required = false): void {
@@ -62,7 +63,7 @@ export function generateMutations(source: HostResponse, schema?: JsonSchema,
                 }
                 if (next === undefined) { delete parent[key]; } else { parent[key] = next; }
                 return { ...source, body };
-            });
+            }, segments);
         }
         if (typeof key === 'string') { replace('Remove field', undefined, contract(required)); }
         const typed = typeof spec.type === 'string' && !spec['x-note'] && !spec['x-truncated'];
@@ -118,6 +119,11 @@ export function generateMutations(source: HostResponse, schema?: JsonSchema,
             replace('Fractional number', 0.5, contract(spec.type === 'integer'));
         } else if (typeof value === 'string') {
             if (dependencies.has(path)) { replace('Change value used by later request', value + '-changed', 'Dependency'); }
+            if (typeof spec.pattern === 'string') {
+                const pattern = new RegExp(spec.pattern, 'u');
+                const invalid = ['!', '0', 'a', ' ', '', 'INVALID', value + '!'].find(v => !pattern.test(v));
+                if (invalid !== undefined) { replace('Violate pattern', invalid, 'Contract'); }
+            }
             if (Number.isInteger(spec.minLength) && spec.minLength > 0 && spec.minLength <= value.length) {
                 replace('Below minLength', 'x'.repeat(spec.minLength - 1), 'Contract');
             }

@@ -38,7 +38,8 @@ function tempCopy(from) {
 
 const { testMutations, prepareReplay } = require(path.join(out, 'MutationTesting.js'));
 const { generateMutations } = require(path.join(out, 'MutationOperators.js'));
-const { responseSchemas } = require(path.join(out, 'MutationContract.js'));
+const { businessMutations } = require(path.join(out, 'MutationRules.js'));
+const { responseSchemas, compileContract } = require(path.join(out, 'MutationContract.js'));
 const scopeFor = (...lines) => steps.parseFeature(['Feature: sample', 'Scenario: test', ...lines].join('\n')).scenarios[0].steps;
 const capture = (body, ...lines) => ({
   response: { body, status: 200, headers: { 'Content-Type': ['application/json'], 'X-Id': ['123'] }, timeMs: 20 },
@@ -74,11 +75,57 @@ describe('Response mutation testing', () => {
     const [contract] = responseSchemas(JSON.stringify(spec), 'get', 200);
     assert.equal(responseSchemas(JSON.stringify(spec), 'post', 200).length, 0);
     const { response } = capture({ name: 'Ada', price: 4, values: [1, 2] });
-    const ops = generateMutations(response, contract.schema).filter(m => m.category === 'Contract');
+    const ops = generateMutations(response, compileContract(contract, response.body).schema).filter(m => m.category === 'Contract');
     for (const op of ['Below minimum', 'Above maximum', 'Below minLength', 'Above maxLength', 'Outside enum', 'Remove field',
       'Add unexpected field', 'Below minItems', 'Above maxItems']) {
       assert.ok(ops.some(m => m.operation === op), op);
     }
+  });
+
+  test('validates full composed schemas, original response and pattern violations with local refs', async () => {
+    const schema = {
+      type: 'object', allOf: [{ required: ['name'] }, { properties: {
+        name: { oneOf: [{ type: 'number' }, { type: 'string', pattern: '^[A-Z]+$' }] },
+        count: { anyOf: [{ type: 'null' }, { type: 'integer', minimum: 1 }] }
+      } }]
+    };
+    const contract = { name: 'GET /objects', modern: true, schema };
+    const body = { name: 'ABC', count: 2 };
+    const { valid } = compileContract(contract, body);
+    assert.ok(valid({ name: 10, count: null }));
+    assert.equal(valid({ name: 'abc' }), false);
+    assert.equal(valid({ name: 'OK', count: -1 }), false);
+    assert.throws(() => compileContract(contract, {}), /Original response/);
+    const input = prepareReplay([capture(body, 'Then status 200')]);
+    const report = await testMutations(input, async (_, variants) => variants.map(() => ({ caught: [], errors: [] })), contract);
+    assert.equal(report.rows.find(r => r.operation === 'Violate pattern').category, 'Contract');
+    assert.equal(report.rows.find(r => r.path === 'response.name' && r.operation === 'Change type').category, 'Exploratory');
+  });
+
+  test('custom mutations support arithmetic, conditional and domain-specific rules without altering the capture', () => {
+    const { response } = capture({ state: 'PAID', items: [{ total: 25, net: 20 }] });
+    const rules = [{ path: 'response.items[0].total', from: 'response.items[0].net', multiply: 1.5, add: 2,
+      when: { path: 'response.state', equals: 'PAID' } }, { path: 'response.state', set: 'INVALID' },
+      { path: 'response.state', set: 'DRAFT', when: { path: 'response.state', equals: 'VOID' } }];
+    const changes = businessMutations(response, rules);
+    assert.equal(changes.length, 2);
+    assert.equal(changes[0].apply().body.items[0].total, 32);
+    assert.equal(changes[1].apply().body.state, 'INVALID');
+    assert.equal(response.body.items[0].total, 25);
+    assert.throws(() => businessMutations(response, [{ path: 'response.token', set: 'x' }]), /restricted/);
+    assert.throws(() => businessMutations(response, [{ path: 'response.state', multiply: 3 }]), /Invalid/);
+  });
+
+  test('preview shows masked diffs with actionable suggestions and keeps reports value-free by default', async () => {
+    const input = prepareReplay([capture({ name: 'Alice', password: 'secret123' }, 'Then status 200')]);
+    const replay = async (_, variants) => variants.map(() => ({ caught: [], errors: [] }));
+    const result = await testMutations(input, replay, undefined, [], true);
+    assert.doesNotMatch(JSON.stringify(result), /secret123/);
+    const row = result.rows.find(r => r.operation === 'Remove field');
+    assert.equal(row.detail.before, '"Alice"');
+    assert.equal(row.detail.after, '(missing)');
+    assert.equal(row.detail.assertion, "match response.name == '#present'");
+    assert.doesNotMatch(JSON.stringify(await testMutations(input, replay)), /Alice|secret123/);
   });
 
   test('rejects invalid baselines, reports unsupported lines and requires review of custom expressions', async () => {
@@ -692,7 +739,7 @@ describe('Integration: plain project', () => {
     const feature = path.join(project, 'src', 'test', 'java', 'users.feature');
     const resolved = await classpath.resolveClasspath({ projectRoot: project, strategy: 'cli', karateJar });
     const { session: short } = await WorkbenchSession.start({
-      hostDir, classpath: resolved.entries, feature, configDir: path.join(project, 'src', 'test', 'java'), workDir: project, requestTimeoutMs: 1500
+      hostDir, classpath: resolved.entries, feature, configDir: path.join(project, 'src', 'test', 'java'), workDir: project, startupTimeoutMs: 60000, requestTimeoutMs: 1500
     });
     await assert.rejects(short.step("* eval Java.type('java.lang.Thread').sleep(20000)"), error => error.code === 'timeout');
     assert.equal(short.alive, false);

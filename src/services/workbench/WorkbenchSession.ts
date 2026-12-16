@@ -14,6 +14,7 @@ export interface SessionOptions {
     configDir?: string;
     workDir: string;
     requestTimeoutMs?: number;
+    startupTimeoutMs?: number;
     onLog?: (text: string) => void;
 }
 
@@ -75,7 +76,7 @@ export class WorkbenchSession {
                 env: options.env ?? '',
                 configDir: options.configDir ?? '',
                 workDir: options.workDir
-            });
+            }, options.startupTimeoutMs);
             return { session, result: toStartResult(reply) };
         } catch (error) {
             session.kill();
@@ -98,19 +99,32 @@ export class WorkbenchSession {
         const worker = WorkbenchSession.launch({ ...this.options, onLog: undefined });
         this.worker = worker;
         try {
-            return await run(async (plan, responses) => {
-                const { results } = assertOk(await worker.request({ cmd: 'replay', plan, responses }));
-                if (!Array.isArray(results) || results.length !== responses.length ||
-                    !results.every(r => Array.isArray(r?.caught) && Array.isArray(r?.errors)
-                        && [...r.caught, ...r.errors].every(Number.isInteger))) {
-                    throw new WorkbenchError('Unexpected mutation replay reply.', 'protocol');
-                }
-                return results;
-            });
+            return await worker.runReplay(run);
         } finally {
             this.worker = undefined;
             worker.kill();
         }
+    }
+
+    static async replayCaptured<T>(options: SessionOptions, run: (replay: Replay) => Promise<T>): Promise<T> {
+        const worker = WorkbenchSession.launch({ ...options, onLog: undefined });
+        try {
+            return await worker.runReplay(run);
+        } finally {
+            worker.kill();
+        }
+    }
+
+    private runReplay<T>(run: (replay: Replay) => Promise<T>): Promise<T> {
+        return run(async (plan, responses) => {
+            const { results } = assertOk(await this.request({ cmd: 'replay', plan, responses }));
+            if (!Array.isArray(results) || results.length !== responses.length ||
+                !results.every(r => Array.isArray(r?.caught) && Array.isArray(r?.errors)
+                    && [...r.caught, ...r.errors].every(Number.isInteger))) {
+                throw new WorkbenchError('Unexpected mutation replay reply.', 'protocol');
+            }
+            return results;
+        });
     }
 
     async step(text: string): Promise<StepResult> {
@@ -165,7 +179,7 @@ export class WorkbenchSession {
         }
     }
 
-    private request(payload: Record<string, unknown>): Promise<HostReply> {
+    private request(payload: Record<string, unknown>, timeout = this.timeoutMs): Promise<HostReply> {
         if (this.exited) {
             return Promise.reject(new WorkbenchError('The Karate session is not running.', 'exited'));
         }
@@ -173,9 +187,9 @@ export class WorkbenchSession {
         return new Promise<HostReply>((resolve, reject) => {
             const timer = setTimeout(() => {
                 this.pending.delete(id);
-                this.kill(new WorkbenchError(`No reply from Karate within ${Math.round(this.timeoutMs / 1000)} seconds. The session was stopped.`, 'timeout'));
-                reject(new WorkbenchError(`No reply from Karate within ${Math.round(this.timeoutMs / 1000)} seconds. The session was stopped.`, 'timeout'));
-            }, this.timeoutMs);
+                this.kill(new WorkbenchError(`No reply from Karate within ${Math.round(timeout / 1000)} seconds. The session was stopped.`, 'timeout'));
+                reject(new WorkbenchError(`No reply from Karate within ${Math.round(timeout / 1000)} seconds. The session was stopped.`, 'timeout'));
+            }, timeout);
             this.pending.set(id, { resolve, reject, timer });
             this.child.stdin?.write(JSON.stringify({ id, ...payload }) + '\n', error => {
                 if (error) {

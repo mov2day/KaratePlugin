@@ -1,4 +1,6 @@
-import { JsonSchema } from '../../generation/model/TestModel';
+import { compileContract, Contract } from './MutationContract';
+import { businessMutations, BusinessRule } from './MutationRules';
+import { describeChange, MutationDetail } from './MutationDetails';
 import { FeatureStep } from './GherkinSteps';
 import { Category, generateMutations, SAMPLE_LIMIT } from './MutationOperators';
 import { HostResponse } from './SessionProtocol';
@@ -22,8 +24,10 @@ interface Row {
     outcome: 'Killed' | 'Survived' | 'Inconclusive';
     lines: number[];
     errors: number[];
+    detail?: MutationDetail;
 }
 export interface MutationReport {
+    runId?: number;
     checks: number;
     skipped: number[];
     limited: boolean;
@@ -101,21 +105,28 @@ export function prepareReplay(captures: Capture[], variables: Record<string, unk
 }
 
 export async function testMutations(input: ReturnType<typeof prepareReplay>, replay: Replay,
-    contract?: { name: string; schema: JsonSchema }): Promise<MutationReport> {
+    contract?: Contract, rules: BusinessRule[] = [], preview = false): Promise<MutationReport> {
     const { plan, source, skipped, checks, methods, dependencies, relationships } = input;
     const [baseline] = await replay(plan, [source]);
     const failed = [...baseline.caught, ...baseline.errors];
     if (failed.length) { throw new Error('Baseline failed or could not run on lines ' + failed.join(', ') + '. No score.'); }
-    const changes = generateMutations(source, contract?.schema, dependencies, relationships);
+    const schema = contract && compileContract(contract, source.body);
+    const changes = [...businessMutations(source, rules), ...generateMutations(source, schema?.schema, dependencies, relationships)];
     const rows: Row[] = [];
     const sample = changes.slice(0, SAMPLE_LIMIT);
     for (let i = 0; i < sample.length; i += 8) {
         const batch = sample.slice(i, i + 8);
-        const results = await replay(plan, batch.map(m => m.apply()));
+        const variants = batch.map(m => m.apply());
+        const results = await replay(plan, variants);
         batch.forEach(({ path, operation, category }, j) => {
             const { caught, errors } = results[j];
             const outcome = caught.length ? 'Killed' : errors.length ? 'Inconclusive' : 'Survived';
-            rows.push({ path, operation, category, outcome, lines: caught, errors });
+            if (schema && (path === 'response' || path.startsWith('response.') || path.startsWith('response['))) {
+                if (!schema.valid(variants[j].body)) { category = 'Contract'; }
+                else if (category === 'Contract') { category = 'Exploratory'; }
+            }
+            const detail = preview ? describeChange(source, variants[j], batch[j]) : undefined;
+            rows.push({ path, operation, category, outcome, lines: caught, errors, detail });
         });
     }
     const scores = [...new Set(rows.map(r => r.category))].map(category => {

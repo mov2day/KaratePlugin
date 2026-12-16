@@ -18,3 +18,12 @@ esbuild.buildSync({
   external: ['vscode'],
   outfile: 'out/extension.js'
 });
+
+esbuild.buildSync({
+  entryPoints: ['src/services/workbench/MutationCli.ts'],
+  bundle: true,
+  platform: 'node',
+  target: ['node18'],
+  format: 'cjs',
+  outfile: 'out/mutations.cjs'
+});

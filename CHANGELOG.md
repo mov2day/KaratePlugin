@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Response mutation testing** in Karate Workbench replays captured responses with native Karate assertions. Review per-line coverage, test OpenAPI constraints and check dependencies across captured requests.
+- **Response mutation testing** in Karate Workbench replays captured responses with native Karate assertions. Compare masked values, insert and retest suggested assertions, validate composed OpenAPI schemas and apply custom business rules. Workspace and CLI runs include JSON, HTML, JUnit XML, history and configurable quality gates.
 
 ## [2.3.0] - 2026-12-12
 

@@ -81,6 +81,15 @@ async function main() {
   assert.equal(text(), afterInsert, 'mutation testing must not edit the scenario');
   note('mutation test caught changed names and identified a surviving numeric id');
 
+  const report = state().mutations;
+  const missing = report.rows.findIndex(r => r.path === 'response.role' && r.operation === 'Remove field');
+  assert.ok(missing >= 0);
+  assert.equal(report.rows[missing].detail.after, '(missing)');
+  await api.send({ type: 'fixMutation', index: missing, runId: report.runId });
+  assert.ok(text().includes("match response.role == '#present'"));
+  assert.ok(state().mutations?.rows.some(r => r.path === 'response.role' && r.operation === 'Remove field' && r.outcome === 'Killed'));
+  note('insert and retest caught the missing role without resending the POST');
+
   // 2b. Advanced options (applied directly; the editor shows the same options in a quick pick).
   const stepPassed = () => assert.equal(state().step.status, 'PASSED', state().step.error);
   await send({ path: ['name'], action: 'advanced', option: 'startsWith', param: 'Ad' });

@@ -29,6 +29,10 @@ export function renderWorkbenchHtml(nonce: string, cspSource: string): string {
   pre.error { white-space: pre-wrap; background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; border-radius: 3px; margin: 6px 0; }
   section { margin: 10px 0; }
   .line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
+  .mutation-diff { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:8px 0; }
+  .mutation-diff > div { background:var(--vscode-diffEditor-removedTextBackground); padding:8px; }
+  .mutation-diff > div + div { background:var(--vscode-diffEditor-insertedTextBackground); }
+  details pre { white-space:pre-wrap; overflow-wrap:anywhere; }
   .mutation { display: grid; grid-template-columns: minmax(0, 1fr) 1fr auto; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--vscode-widget-border); overflow-wrap: anywhere; }
   .survived { color: var(--vscode-editorWarning-foreground); }
   .tree { margin-top: 6px; }
@@ -152,7 +156,31 @@ export function renderWorkbenchHtml(nonce: string, cspSource: string): string {
         row.appendChild(el('span', 'mono', r.path));
         row.appendChild(el('span', '', r.operation + ' · ' + r.category));
         row.appendChild(el('span', 'muted', [r.lines.length ? 'Caught at ' + r.lines.join(', ') : '', r.errors.length ? 'Error at ' + r.errors.join(', ') : ''].filter(Boolean).join(' · ')));
-        group.appendChild(row);
+        var item = el('details');
+        var summary = el('summary');
+        summary.appendChild(row);
+        item.appendChild(summary);
+        if (r.detail) {
+          var diff = el('div', 'mutation-diff');
+          [['Original', r.detail.before], ['Mutated', r.detail.after]].forEach(function (pair) {
+            var pane = el('div');
+            pane.appendChild(el('strong', '', pair[0]));
+            pane.appendChild(el('pre', '', pair[1]));
+            diff.appendChild(pane);
+          });
+          item.appendChild(diff);
+          if (outcome === 'Survived') {
+            item.appendChild(el('p', 'muted', 'Review against your requirements'));
+            item.appendChild(el('pre', '', r.detail.recommendation));
+            if (r.detail.assertion && report.methods.length === 1) {
+              item.appendChild(button('Insert & retest', 'Insert this suggestion and replay the same capture', function () {
+                post({ type: 'fixMutation', index: report.rows.indexOf(r), runId: report.runId });
+              }));
+            }
+          }
+        }
+        group.appendChild(item);
+
       });
       box.appendChild(group);
     });

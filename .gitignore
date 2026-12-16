@@ -27,3 +27,6 @@ out
 /docs/superpowers/
 /.opencode
 .agent-harness/harness.toml
+
+.karate-mutations/
+*.feature.captures.json

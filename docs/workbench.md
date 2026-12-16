@@ -126,7 +126,7 @@ Changing a positive total to another positive number can pass the numeric predic
 The original response must pass the replayed checks. **Killed** means at least one assertion failed. **Survived** means every replayed check passed. A runtime error without an assertion failure is **inconclusive**. The report lists skipped lines and shows killed divided by killed plus survived separately for each category.
 
 - **Exploratory** changes include HTTP status, synthetic delays, missing or changed headers including Content-Type, removed or added fields, nulls, type changes, numbers, booleans, string length, invalid dates and UUIDs. Arrays can be emptied, reordered, duplicated or shortened. Valid changes can survive.
-- **Contract** changes target declared requirements such as required properties, types, nullability, closed objects, enum membership, numeric limits, string lengths, formats and collection limits. The generator uses the existing OpenAPI adapter with local references and the matching status, status range or default schema. The report samples constraints. Check the original response independently for full contract compliance.
+- **Contract** changes target declared requirements such as required properties, types, nullability, closed objects, enum membership, numeric limits, string lengths, formats and collection limits. Workbench selects the status, status range or default response. Ajv validates the original JSON body and every changed body against the selected schema. An invalid original stops scoring. Local references, allOf, oneOf, anyOf, patterns and standard formats are supported. Candidate generation samples constraints. Custom vocabularies, external references and every OpenAPI dialect feature are outside this scope.
 - **Business** changes alter one scalar in a check referencing multiple response paths, such as a total and its components. Express the rule in the feature. Workbench infers candidate paths from simple dot and indexed references.
 - **Dependency** changes target a field saved with a direct binding such as `* def savedId = response.id` and used in a later check such as `* match response.parentId == savedId`. Workbench replays derived variables against fixed downstream captures. It does not predict what a server would return for a changed request.
 
@@ -136,4 +136,60 @@ Workbench starts a separate Java process and a fresh Karate runtime per sample. 
 
 **Only approve trusted, side-effect-free expressions.** The replay HTTP client is disabled, but custom JavaScript and Java interop still have local process permissions. The dialog identifies expression lines before repeated execution. A run can evaluate each expression up to 101 times.
 
-Workbench keeps up to ten method captures in memory per active session. Replay limits are 100 checks, 150 steps, 100 mutations in traversal order, 100,000 serialized characters in the selected JSON object or array and 1,000,000 characters of combined context. Mutation reports contain paths, operator names and line numbers. Secret-looking keys and values are excluded from direct mutation. **Stop** ends the session.
+Workbench keeps up to ten method captures in memory per active session. Replay limits are 100 checks, 150 steps, 100 mutations in traversal order, 100,000 serialized characters in the selected JSON object or array and 1,000,000 characters of combined context. Saved reports contain paths, operator names and line numbers. Interactive previews also show masked field values. Secret-looking keys and values are excluded from direct mutation. **Stop** ends the session.
+
+### Review and improve a surviving change
+
+Expand a row to compare the original and changed field. Review the recommendation against the intended behaviour. **Insert & retest** inserts a supported check into the active feature, then recomputes the report using the same response and selected contract. Review prompts still apply to executable expressions. Use editor Undo to revert. Cross-request results and changes requiring a domain decision show guidance only. The preview masks recognised secrets, but can still contain personal or confidential data.
+
+## Workspace and CI
+
+Use **Karate Workbench: Mutation Test Workspace** in a trusted folder. Choose **Saved responses** or **Live baseline**. Both use the saved feature files. Save your changes first. **Live baseline sends real requests**, including writes. Use only a disposable test environment. Use saved, sanitized fixtures on pull requests. The extension may run a project build to resolve the classpath even in saved mode.
+
+### Run the included example
+
+From a checkout with Node 22, JDK 21 and Karate 2.1.4 available locally, run the following commands.
+
+~~~sh
+npm ci
+npm run build:mutations
+node out/mutations.cjs --root scripts/fixtures/mutations --jar /path/to/karate-2.1.4.jar
+~~~
+
+[The fixture](../scripts/fixtures/mutations) includes a feature, a synthetic saved response, an OpenAPI file and configuration. It runs without contacting the example server. A packaged extension includes the same CLI under `out/mutations.cjs`. Keep its `resources/workbench/host` directory alongside `out` at the extension root.
+
+For your own suite, put `karate-mutation.json` in the folder passed to `--root`. Paths are relative to that folder. Each include entry is a feature file or a directory searched recursively. Omit include in saved mode to discover the whole folder. Use a separate root per project when classpaths differ.
+
+~~~json
+{
+  "include": ["features/orders"],
+  "spec": "openapi.yaml",
+  "operations": { "features/orders/read.feature:8": "GET /orders/{id} · 200" },
+  "dependencies": false,
+  "rules": [
+    { "path": "response.state", "set": "CANCELLED" },
+    { "path": "response.total", "from": "response.subtotal", "multiply": 1.19, "add": 1,
+      "when": { "path": "response.currency", "equals": "EUR" } }
+  ],
+  "gates": {
+    "minimum": 40,
+    "categories": { "Contract": 80 },
+    "maxDrop": 5,
+    "maxInconclusive": 0,
+    "failOnPartial": false
+  }
+}
+~~~
+
+- **Rules** apply to matching scalar paths in the workspace and in interactive runs. They use literal values or a source path, optional multiplication then addition, and an optional equality condition. No rule scripts are evaluated. Missing targets and unchanged replacements produce no mutation.
+- **Schema selection** uses the method and response status. Where more than one operation matches, supply the exact operation name keyed by feature path and one-based method line. Omit the spec for suites without a contract. The spec validates the response body. A change that violates the schema counts toward Contract.
+- **Saved mode** expects a JSON file beside each feature, named for example `read.feature.captures.json`. Key each response by its one-based method line. Include `status`, `headers`, `timeMs`, `body` and optional JSON-compatible `variables`. Update the keys after moving steps. Keep sensitive captures out of source control. The synthetic example is intentionally tracked.
+- **Trust** is required for executable expressions. Supply `--trust` only after reviewing the suite. For live runs add `--live --trust` and specify include paths. The CLI accepts `--env`, `--config-dir`, and `--classpath` with platform-separated paths. Live runs execute the background and scenario once, then replay each method capture separately. Set dependencies to true for downstream checks on fixed captures.
+- **Scope** is plain scenarios with HTTP method steps. Outlines, missing evidence, unsupported baselines and failed replays are reported as execution errors. A failure can stop the affected scenario. Other scenarios continue. The CLI uses the standalone Workbench host and does not reproduce an entire Maven or Gradle test lifecycle.
+- **Gates** compare the unrounded percentage across conclusive changes and optional category thresholds. A required category without evidence fails. The maximum drop is measured in percentage points against the previous successful run. Partial analysis includes capped samples and skipped steps, including setup lines. Keep comparable suites and configurations together.
+
+### Reports and pipelines
+
+The CLI returns **0** for a pass, **1** for a rejected quality gate and **2** for execution errors or no conclusive evidence. The `.karate-mutations` directory contains `index.html`, `mutations.json`, `mutations.xml` and up to 50 successful summaries in `history.json`. Preserve history across builds for regression comparisons. Reports omit raw response values but include field paths, filenames and operation names.
+
+[GitHub Actions example](ci/mutations.yml) and [Jenkins pipeline](ci/Jenkinsfile) run the saved fixture from this repository. Copy the Actions template to your workflows directory or point Jenkins at the example pipeline, then change SUITE. Jenkins requires Node, JDK 21 and a local KARATE_TEST_JAR. The repository verification command also runs CLI tests with the pinned Karate jar in CI.
