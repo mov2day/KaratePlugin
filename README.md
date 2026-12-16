@@ -1,12 +1,38 @@
 # Karate Runner & Workbench: Free Karate for Cursor and VS Code
 
-Turn a copied request into a Karate scenario, add assertions from a JSON response and check which OpenAPI operations your tests exercised.
+Write, run and debug Karate tests in your editor. Change a captured API response to see which bugs your assertions would catch.
 
-[![Version](https://img.shields.io/badge/version-2.3.0-1688c9.svg)](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator)
+[![Version](https://img.shields.io/badge/version-2.4.0-1688c9.svg)](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator)
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.108.0+-2c9b69.svg)](https://code.visualstudio.com/)
 [![License](https://img.shields.io/badge/license-MIT-5c6370.svg)](LICENSE)
 
 [Install for VS Code](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator) · [Install from Open VSX](https://open-vsx.org/extension/MuthuKumarKoodalingam/karate-test-generator) · [Explore the demos](https://mov2day.github.io/KaratePlugin/)
+
+## Version 2.4.0 highlights
+
+**Would your test pass if the delivery city disappeared?** A status check still passes on HTTP 200. Workbench can remove the field from a captured response and show which assertion, if any, detects the change.
+
+1. Choose **Send** above a method in a trusted, disposable scenario. This sends a real request.
+2. Select **Mutation Test**. Workbench replays native Karate checks against up to 100 changes without resending the request. Review caught, surviving and inconclusive changes by assertion line.
+3. Expand a survivor to compare values. If the city is required, review the suggested `* match response.delivery.city == '#present'` and choose **Insert & retest**. Presence alone still permits a null value.
+
+| What to test | How |
+| --- | --- |
+| Response body and HTTP metadata | Remove fields, flip booleans, change numbers, strings and arrays, alter status or headers and simulate a delay. |
+| Contract and business rules | Choose **With OpenAPI** for schema violations. Configure business rules for relationships between fields. |
+| Multi-request scenarios | Choose **Test dependencies** to change an earlier response while keeping later captures fixed. |
+| Workspace and CI | Run **Karate Workbench: Mutation Test Workspace** or the CLI. Export JSON, HTML and JUnit XML. The score-drop gate compares matching workloads and sampled mutation sets. |
+
+Use saved fixtures for offline replay. Live baselines send requests. Review executable expressions first because custom code retains local process permissions.
+
+[Try the saved example](docs/workbench.md#run-the-included-example) · [Replay limits](docs/workbench.md#replay-scope-and-trust) · [CI setup](docs/workbench.md#reports-and-pipelines)
+
+## Roadmap
+
+- **Next** — feature formatting, aligned Examples tables, JSON conversion and deeper inline diagnostics for `match` and embedded JavaScript.
+- **Later** — breakpoints inside embedded JavaScript and debugging across Karate and Java in both directions.
+
+[Explore the roadmap](https://mov2day.github.io/KaratePlugin/#roadmap) · [Suggest a feature](https://github.com/mov2day/KaratePlugin/issues/new)
 
 ## Version 2.3.0 highlights
 
@@ -32,6 +58,7 @@ The extension is free under the MIT license. No account or license key is requir
 - **Run and Test Explorer** for features and scenarios, with CodeLens above each one.
 - **Run Inspector** (Karate 2.1+, opt-in): record runs locally and open a failure with the exact request, response and variables.
 - **Step debugger**: set breakpoints on Karate steps, step over, in and out, pause a running feature, and inspect variables or evaluate expressions. Run **Karate: Debug Feature** or use the `karate-dsl` debug type.
+- **[Response mutation testing](docs/workbench.md#response-mutation-testing)** — use **Send**, then **Mutation Test**, **With OpenAPI** or **Test dependencies** to see which changes each assertion catches. Expand a change to compare values and insert a suggested check. Run **Karate Workbench: Mutation Test Workspace** or use the [CLI and CI examples](docs/workbench.md#workspace-and-ci).
 - **Karate Workbench**: run a scenario one step at a time and click response fields to write assertions.
 - **Test generation** from OpenAPI, Postman, HAR, GraphQL, Confluence and Jira.
 

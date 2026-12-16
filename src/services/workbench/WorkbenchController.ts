@@ -1,3 +1,7 @@
+import { readMutationConfig, runWorkspace } from './MutationWorkspace';
+import type { Contract } from './MutationContract';
+import { responseSchemas } from './MutationContract';
+import { prepareReplay, testMutations } from './MutationTesting';
 import type { DebugLaunch } from '../../debug/KarateDebugAdapter';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -30,6 +34,7 @@ interface LastResponse {
     /** Index in the scenario's steps; -1 when it came from the Background. */
     stepIndex: number;
     stepText: string;
+    requestSteps?: string[];
     fresh: boolean;
 }
 
@@ -41,6 +46,7 @@ interface FeatureSession {
     config: Record<string, unknown>;
     variables: Record<string, unknown>;
     lastResponse?: LastResponse;
+    captures: { index: number; response: HostResponse; variables: Record<string, unknown> }[];
     prodConfirmed: boolean;
     lastUsed: number;
 }
@@ -54,6 +60,8 @@ interface AssertionContext {
 }
 
 type WebviewMessage =
+    | { type: 'mutate'; mode?: 'contract' | 'chain' }
+    | { type: 'fixMutation'; index: number; runId: number }
     | { type: 'ready' }
     | { type: 'restart' }
     | { type: 'stop' }
@@ -76,6 +84,8 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
     private state: PanelState = emptyState();
     private current?: string;
     private running = false;
+    private mutationRun = 0;
+    private selectedContract?: Contract;
     private idleTimer?: NodeJS.Timeout;
 
     readonly onDidChangeCodeLenses = this.lensChanged.event;
@@ -91,12 +101,18 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
         this.idleTimer = setInterval(() => this.stopIdleSessions(), 60_000);
         this.idleTimer.unref();
         return [
+            vscode.commands.registerCommand('karate-dsl.workbench.mutateWorkspace', () => this.mutationWorkspace()),
             vscode.commands.registerCommand('karate-dsl.workbench.runToCursor', (uri?: vscode.Uri, line?: number) => this.run('to', uri, line)),
             vscode.commands.registerCommand('karate-dsl.workbench.runStep', (uri?: vscode.Uri, line?: number) => this.run('this', uri, line)),
             vscode.commands.registerCommand('karate-dsl.workbench.restart', () => this.restart()),
             vscode.commands.registerCommand('karate-dsl.workbench.stop', () => this.stop()),
             vscode.commands.registerCommand('karate-dsl.workbench.selectEnvironment', () => this.pickEnvironment()),
             vscode.languages.registerCodeLensProvider({ pattern: '**/*.feature' }, this),
+            vscode.workspace.onDidChangeTextDocument(({ document }) => {
+                if (document.uri.fsPath === this.current && this.state.mutations) {
+                    this.setState({ mutations: undefined });
+                }
+            }),
             vscode.workspace.onDidCloseTextDocument(doc => { void this.dispose1(doc.uri.fsPath); }),
             vscode.workspace.onDidChangeConfiguration(event => {
                 if (event.affectsConfiguration('karateDsl.workbench')) { this.lensChanged.fire(); }
@@ -218,6 +234,7 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
         }
         if (effectiveMode === 'this') {
             // A single step breaks the "everything before it ran in order" guarantee, so the next run-to-here starts over.
+            entry.captures = [];
             entry.executed = ['\u0000single-step'];
         }
         this.setState({
@@ -247,8 +264,12 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
             if (result.response) {
                 const fresh = isMethod && result.status === 'PASSED';
                 const index = position < background.length ? -1 : position - background.length;
+                if (fresh && index >= 0) {
+                    entry.captures.push({ index, response: result.response, variables: result.variables });
+                    if (entry.captures.length > 10) { entry.captures.shift(); }
+                }
                 entry.lastResponse = fresh
-                    ? { response: result.response, stepIndex: index, stepText: text, fresh }
+                    ? { response: result.response, stepIndex: index, stepText: text, fresh, requestSteps: [...background, ...stepTexts.slice(0, index + 1)] }
                     : { response: result.response, stepIndex: entry.lastResponse?.stepIndex ?? -1, stepText: entry.lastResponse?.stepText ?? '', fresh: false };
             }
             if (effectiveMode === 'to' && result.status === 'PASSED') {
@@ -402,7 +423,7 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
                 }
             });
             return {
-                session, env, scenarioKey, executed: [], config: result.config, variables: result.variables, prodConfirmed: false, lastUsed: Date.now()
+                session, env, scenarioKey, executed: [], captures: [], config: result.config, variables: result.variables, prodConfirmed: false, lastUsed: Date.now()
             };
         });
     }
@@ -463,6 +484,134 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
                     this.setState({ notice: 'The session was stopped after being idle for 30 minutes.', variables: {}, step: undefined, response: undefined });
                 }
             }
+        }
+    }
+
+    private async mutationWorkspace(): Promise<void> {
+        if (this.running || !vscode.workspace.isTrusted) { return; }
+        const folders = vscode.workspace.workspaceFolders;
+        const folder = folders?.length === 1 ? folders[0] : await vscode.window.showWorkspaceFolderPick();
+        if (!folder) { return; }
+        const root = folder.uri.fsPath;
+        const choice = await vscode.window.showQuickPick([
+            { label: 'Saved responses', description: 'Read .feature.captures.json files', live: false },
+            { label: 'Live baseline', description: 'Run all included scenarios against the configured environment', live: true }
+        ], { placeHolder: 'Choose a mutation baseline for ' + folder.name });
+        if (!choice) { return; }
+        try {
+            const config = readMutationConfig(root);
+            const detail = (choice.live ? 'Live mode sends real requests and can change server data. ' : 'Saved mode uses captured responses. ') +
+                'Both modes may execute project code, build tools and trusted expressions repeatedly. Review your workspace and configuration before continuing. Included paths: ' +
+                (config.include ?? ['.']).join(', ');
+            if (!await vscode.window.showWarningMessage('Run mutation tests in ' + folder.name + '?', { modal: true, detail }, 'Run tests')) { return; }
+            this.running = true;
+            const result = await vscode.window.withProgress({
+                location: vscode.ProgressLocation.Notification, title: 'Karate workspace mutations'
+            }, progress => runWorkspace(root, {
+                live: choice.live, trust: true, launch: file => this.prepareDebugLaunch(file),
+                progress: file => progress.report({ message: file })
+            }));
+            const report = vscode.Uri.file(path.join(root, '.karate-mutations', 'index.html'));
+            const message = 'Mutation tests ' + (result.passed ? 'passed' : 'failed') + '. ' + result.summary.killed + '/' +
+                result.summary.total + ' killed. ' + result.comparison + '. ' + result.entries.filter(e => e.error).length + ' execution errors.';
+            const answer = result.passed ? await vscode.window.showInformationMessage(message, 'Open report')
+                : await vscode.window.showWarningMessage(message, 'Open report');
+            if (answer) { await vscode.env.openExternal(report); }
+        } catch (error) {
+            void vscode.window.showErrorMessage('Workspace mutations: ' + friendlyError(error));
+        } finally { this.running = false; }
+    }
+
+    private async fixMutation(index: number, runId: number): Promise<void> {
+        if (this.running || !vscode.workspace.isTrusted || !Number.isInteger(index)) { return; }
+        const report = this.state.mutations;
+        const row = report?.rows[index];
+        const assertion = row?.detail?.assertion;
+        if (!report || report.runId !== runId || report.methods.length !== 1 || row?.outcome !== 'Survived' || !assertion) { return; }
+        const ctx = await this.assertionContext();
+        if (!ctx || report !== this.state.mutations || this.running) { return; }
+        const version = ctx.document.version;
+        const contract = this.selectedContract;
+        try {
+            this.running = true;
+            await this.insertAssertion(ctx, assertion.startsWith('status ') ? 'status' : 'match', assertion);
+        } catch (error) {
+            this.setState({ notice: friendlyError(error) });
+            return;
+        } finally { this.running = false; }
+        if (version !== ctx.document.version && this.sessions.get(ctx.document.uri.fsPath) === ctx.entry) {
+            await this.mutate(undefined, contract);
+        }
+    }
+
+    private async mutate(mode?: 'contract' | 'chain', previous?: Contract): Promise<void> {
+        if (this.running || !vscode.workspace.isTrusted) { return; }
+        this.running = true;
+        this.setState({ mutations: undefined, notice: '', busy: 'Testing captured response locally…' });
+        try {
+            const ctx = await this.assertionContext();
+            if (!ctx) { return; }
+            const { document, scenario, last, entry } = ctx;
+            const prefix = [...ctx.parsed.background, ...scenario.steps.slice(0, last.stepIndex + 1)];
+            if (!last.requestSteps || last.requestSteps.length !== prefix.length ||
+                prefix.some((step, i) => step.text !== last.requestSteps?.[i])) {
+                this.setState({ notice: 'Request steps changed. Run to the method again before mutation testing.' });
+                return;
+            }
+            const version = document.version;
+            const history = entry.captures;
+            let start = history.length - 1;
+            if (mode === 'chain') {
+                if (start < 1) {
+                    this.setState({ notice: 'Use Run to Cursor on a later method to capture at least two requests in order.' });
+                    return;
+                }
+                const choice = await vscode.window.showQuickPick(history.slice(0, -1).map(({ index }, i) => ({
+                    label: 'Line ' + (scenario.steps[index].line + 1) + ' · ' + scenario.steps[index].text, i
+                })), { placeHolder: 'Mutate this response and replay the checks through the latest captured method' });
+                if (!choice) { return; }
+                start = choice.i;
+            }
+            const target = history[start];
+            if (!target || history[history.length - 1].index !== last.stepIndex) {
+                this.setState({ notice: 'Run to the method again to capture the response.' });
+                return;
+            }
+            const captures = history.slice(start).map(({ index, response }) => ({
+                methodLine: scenario.steps[index].line + 1, response, steps: responseScope(scenario.steps, index)
+            }));
+            const input = prepareReplay(captures, target.variables,
+                [...ctx.parsed.background, ...scenario.steps.slice(0, target.index)]);
+            let contract = previous;
+            if (mode === 'contract') {
+                const files = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { OpenAPI: ['json', 'yaml', 'yml'] } });
+                if (!files?.length) { return; }
+                const text = Buffer.from(await vscode.workspace.fs.readFile(files[0])).toString('utf8');
+                const choices = responseSchemas(text, methodVerb(last.stepText) ?? '', last.response.status);
+                if (!choices.length) { throw new Error('No matching method and response schema in this OpenAPI file.'); }
+                contract = await vscode.window.showQuickPick(choices, { placeHolder: 'Choose the operation for this response' });
+                if (!contract) { return; }
+            }
+            if (input.review.length) {
+                const proceed = await vscode.window.showWarningMessage('Replay feature expressions up to 101 times?', {
+                    modal: true, detail: 'Review lines ' + input.review.join(', ') + '. Replay uses a separate Java process without method steps. Custom code still has local permissions and can perform I/O. Only run trusted, side-effect-free checks.'
+                }, 'Replay checks');
+                if (!proceed) { return; }
+            }
+            if (document.version !== version || this.sessions.get(document.uri.fsPath) !== entry) { return; }
+            const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+            const rules = folder ? readMutationConfig(folder.uri.fsPath).rules : [];
+            const mutations = await entry.session.withReplay(replay => testMutations(input, replay, contract, rules, true));
+            if (document.version === version && this.current && this.sessions.get(this.current) === entry) {
+                this.selectedContract = contract;
+                mutations.runId = ++this.mutationRun;
+                this.setState({ mutations });
+            }
+        } catch (error) {
+            this.setState({ notice: friendlyError(error) });
+        } finally {
+            this.running = false;
+            this.setState({ busy: '' });
         }
     }
 
@@ -658,7 +807,10 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
     }
 
     private async onMessage(message: WebviewMessage): Promise<void> {
+        if (this.running && message.type === 'assert') { return; }
         switch (message.type) {
+            case 'fixMutation': await this.fixMutation(message.index, message.runId); break;
+            case 'mutate': await this.mutate(message.mode); break;
             case 'ready': this.post(); break;
             case 'restart': await this.restart(); break;
             case 'stop': await this.stop(); break;
@@ -669,6 +821,7 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
     }
 
     private setState(patch: Partial<PanelState>): void {
+        if ('response' in patch) { patch.mutations = undefined; }
         this.state = { ...this.state, ...patch };
         this.post();
     }

@@ -29,6 +29,12 @@ export function renderWorkbenchHtml(nonce: string, cspSource: string): string {
   pre.error { white-space: pre-wrap; background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; border-radius: 3px; margin: 6px 0; }
   section { margin: 10px 0; }
   .line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
+  .mutation-diff { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:8px 0; }
+  .mutation-diff > div { background:var(--vscode-diffEditor-removedTextBackground); padding:8px; }
+  .mutation-diff > div + div { background:var(--vscode-diffEditor-insertedTextBackground); }
+  details pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .mutation { display: grid; grid-template-columns: minmax(0, 1fr) 1fr auto; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--vscode-widget-border); overflow-wrap: anywhere; }
+  .survived { color: var(--vscode-editorWarning-foreground); }
   .tree { margin-top: 6px; }
   .row { display: flex; align-items: center; gap: 6px; min-height: 22px; padding-left: calc(var(--depth, 0) * 14px); border-radius: 3px; }
   .row:hover, .row:focus-within { background: var(--vscode-list-hoverBackground); }
@@ -124,6 +130,64 @@ export function renderWorkbenchHtml(nonce: string, cspSource: string): string {
     container.appendChild(row);
   }
 
+  function mutationResults(report) {
+    var box = el('details'); box.open = true;
+    box.appendChild(el('summary', '', 'Mutation test · ' + report.checks + ' checks · ' + report.rows.length + ' changes'));
+    box.appendChild(el('p', 'muted', 'Captured method lines ' + report.methods.join(' → ') + (report.contract ? ' · ' + report.contract : '')));
+    if (report.setup.length) { box.appendChild(el('p', 'muted', 'Request setup omitted from replay on lines ' + report.setup.join(', '))); }
+    if (report.skipped.length) { box.appendChild(el('p', 'notice', 'Partial replay. Skipped lines ' + report.skipped.join(', '))); }
+    if (report.limited) { box.appendChild(el('p', 'notice', 'Showing the first 100 mutations only.')); }
+    report.scores.forEach(function (s) {
+      var score = s.total ? Math.round(100 * s.killed / s.total) + '% killed (' + s.killed + '/' + s.total + ')' : 'No score';
+      box.appendChild(el('div', 'line', s.category + ' · ' + score));
+    });
+    box.appendChild(el('p', 'muted', 'Original checks passed. Inconclusive results are excluded. Surviving exploratory changes may be valid.'));
+    var coverage = el('details');
+    coverage.appendChild(el('summary', '', 'Assertion coverage'));
+    report.coverage.forEach(function (c) {
+      coverage.appendChild(el('div', c.kills ? 'line' : 'line survived', 'Line ' + c.line + ' · ' + c.kills + ' caught · ' + c.errors + ' errors'));
+    });
+    box.appendChild(coverage);
+    ['Survived', 'Inconclusive', 'Killed'].forEach(function (outcome) {
+      var rows = report.rows.filter(function (r) { return r.outcome === outcome; });
+      var group = el('details'); group.open = outcome !== 'Killed' && rows.length > 0;
+      group.appendChild(el('summary', outcome === 'Survived' && rows.length ? 'survived' : '', outcome + ' (' + rows.length + ')'));
+      rows.forEach(function (r) {
+        var row = el('div', 'mutation');
+        row.appendChild(el('span', 'mono', r.path));
+        row.appendChild(el('span', '', r.operation + ' · ' + r.category));
+        row.appendChild(el('span', 'muted', [r.lines.length ? 'Caught at ' + r.lines.join(', ') : '', r.errors.length ? 'Error at ' + r.errors.join(', ') : ''].filter(Boolean).join(' · ')));
+        var item = el('details');
+        var summary = el('summary');
+        summary.appendChild(row);
+        item.appendChild(summary);
+        if (r.detail) {
+          var diff = el('div', 'mutation-diff');
+          [['Original', r.detail.before], ['Mutated', r.detail.after]].forEach(function (pair) {
+            var pane = el('div');
+            pane.appendChild(el('strong', '', pair[0]));
+            pane.appendChild(el('pre', '', pair[1]));
+            diff.appendChild(pane);
+          });
+          item.appendChild(diff);
+          if (outcome === 'Survived') {
+            item.appendChild(el('p', 'muted', 'Review against your requirements'));
+            item.appendChild(el('pre', '', r.detail.recommendation));
+            if (r.detail.assertion && report.methods.length === 1) {
+              item.appendChild(button('Insert & retest', 'Insert this suggestion and replay the same capture', function () {
+                post({ type: 'fixMutation', index: report.rows.indexOf(r), runId: report.runId });
+              }));
+            }
+          }
+        }
+        group.appendChild(item);
+
+      });
+      box.appendChild(group);
+    });
+    return box;
+  }
+
   function render(state) {
     $('title').textContent = state.title;
     var select = $('env'); select.textContent = '';
@@ -152,7 +216,13 @@ export function renderWorkbenchHtml(nonce: string, cspSource: string): string {
       if (r.assertable) { head.appendChild(button('status', 'Add a status assertion', function () { post({ type: 'assert', root: 'body', path: [], action: 'status' }); })); }
       if (r.assertable) { head.appendChild(button('schema match', 'Add a schema match for the whole body', function () { post({ type: 'assert', root: 'body', path: [], action: 'schema' }); })); }
       if (r.assertable) { head.appendChild(button('more\u2026', 'More assertions for the response: response time, status class, body size, contains, exact match and more', function () { post({ type: 'assert', root: 'body', path: [], action: 'more' }); })); }
+      if (r.assertable) { head.appendChild(button('Mutation Test', 'Check this response against the following assertions without another HTTP request', function () { post({ type: 'mutate' }); }, !!state.busy)); }
+      if (r.assertable) {
+        head.appendChild(button('With OpenAPI', 'Choose a local specification and response schema', function () { post({ type: 'mutate', mode: 'contract' }); }, !!state.busy));
+        head.appendChild(button('Test dependencies', 'Mutate an earlier capture and replay downstream checks', function () { post({ type: 'mutate', mode: 'chain' }); }, !!state.busy));
+      }
       sec.appendChild(head);
+      if (state.mutations) { sec.appendChild(mutationResults(state.mutations)); }
       var details = el('details'); details.appendChild(el('summary', '', 'Headers'));
       var hdr = el('div', 'tree');
       Object.keys(r.headers || {}).forEach(function (k) { headerRow(hdr, k, r.headers[k], r.assertable); });

@@ -1,0 +1,9 @@
+{
+  "include": ["customer.feature"],
+  "spec": "openapi.yaml",
+  "operations": { "customer.feature:4": "GET /users/{id} · 200" },
+  "rules": [
+    { "path": "response.amount", "multiply": -1, "when": { "path": "response.state", "equals": "PAID" } }
+  ],
+  "gates": { "minimum": 10, "categories": { "Contract": 10 }, "maxDrop": 5 }
+}

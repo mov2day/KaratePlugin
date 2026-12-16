@@ -1,0 +1,8 @@
+{
+  "4": {
+    "status": 200,
+    "headers": { "Content-Type": ["application/json"] },
+    "timeMs": 85,
+    "body": { "id": 42, "name": "Ada", "state": "PAID", "amount": 10 }
+  }
+}

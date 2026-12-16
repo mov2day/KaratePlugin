@@ -61,6 +61,7 @@ if (offenders.length > 0) {
 const required = [
   'package.json',
   'out/extension.js',
+  'out/mutations.cjs',
   'lib/scout-runtime/playwright-core/index.js',
   'resources/scout-companion/manifest.json',
   'resources/scout-companion/browser-scripts.js',

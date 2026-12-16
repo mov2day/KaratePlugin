@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Karate Runner &amp; Workbench 2.3.0: free Karate for Cursor and VS Code</title>
-<meta name="description" content="Import cURL, turn JSON into Karate assertions and check recorded runs against OpenAPI. Run recording and Run Inspector, step-by-step Workbench, debugger, smart suggestions and test generation. Free and MIT.">
+<title>Karate Runner &amp; Workbench 2.4.0: free Karate for Cursor and VS Code</title>
+<meta name="description" content="Find missing Karate assertions with response mutation testing. Replay captures, compare OpenAPI changes and check regressions in CI. Free for VS Code and Cursor.">
 <meta name="theme-color" content="#faf9f5">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Karate Runner &amp; Workbench 2.3.0">
-<meta property="og:description" content="Import cURL, turn JSON into Karate assertions and check recorded runs against OpenAPI. Free Karate for Cursor and VS Code.">
+<meta property="og:title" content="Karate Runner &amp; Workbench 2.4.0">
+<meta property="og:description" content="Find missing Karate assertions with response mutation testing. Replay captures, compare OpenAPI changes and check regressions in CI. Free for VS Code and Cursor.">
 <meta property="og:image" content="https://mov2day.github.io/KaratePlugin/og.png">
 <meta property="og:url" content="https://mov2day.github.io/KaratePlugin/">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Karate Runner &amp; Workbench 2.3.0">
-<meta name="twitter:description" content="Import cURL, turn JSON into Karate assertions and check recorded runs against OpenAPI. Free Karate for Cursor and VS Code.">
+<meta name="twitter:title" content="Karate Runner &amp; Workbench 2.4.0">
+<meta name="twitter:description" content="Find missing Karate assertions with response mutation testing. Replay captures, compare OpenAPI changes and check regressions in CI. Free for VS Code and Cursor.">
 <meta name="twitter:image" content="https://mov2day.github.io/KaratePlugin/og.png">
 <link rel="icon" href="icon.png">
 <style>
@@ -60,7 +60,7 @@ html{scroll-padding-top:82px}
 .sample input:checked+label{color:#fff;border-color:#ff8653}
 .sample input:focus-visible+label{outline:2px solid white;outline-offset:-2px}
 .example{display:none;border-top:1px solid #383a40}
-#curl:checked~.curl,#json:checked~.json,#openapi:checked~.openapi{display:block}
+#mutate:checked~.mutate,#curl:checked~.curl,#json:checked~.json,#openapi:checked~.openapi{display:block}
 .snippet{padding:21px clamp(16px,2vw,26px)}
 .snippet:first-child{background:#22252a}
 .snippet b{display:block;color:#b9c1cd;font:600 11px var(--mono);letter-spacing:.1em;text-transform:uppercase;margin-bottom:10px}
@@ -226,6 +226,17 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
   *,*::before,*::after{animation:none!important;transition:none!important}
   .replay{display:none}
 }
+.mutate label[for=presence]{margin:12px 0;padding:7px 10px;border:1px solid #63717a;border-radius:6px; font-size:12px}
+.mutate .miss,.mutate .caught{margin:12px 0 0;font:600 13px/1.5 var(--mono);color:#ffb18e}
+.mutate .caught{color:#a7e8cb}
+.extra,.caught,.remove,#presence:checked~.miss,#presence:checked+label .add{display:none}
+#presence:checked~.extra,#presence:checked~.caught,#presence:checked+label .remove{display:block}
+#roadmap .stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px;margin:32px 0}
+.stages article{border-top:2px solid var(--accent);padding-top:16px}
+.stages h3{margin:6px 0;font-size:21px;letter-spacing:-.03em}
+.stages p{color:var(--soft);margin:0}
+@media(max-width:800px){#roadmap .stages{grid-template-columns:1fr}}
+@media(max-width:420px){.sample>label{margin-left:10px;font-size:12px}}
 </style>
 </head>
 <body>
@@ -234,26 +245,40 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
 <header class="bar">
   <nav class="shell" aria-label="Main">
     <a class="brand" href="#main"><svg viewBox="0 0 88 120" aria-hidden="true"><path d="M0 0H28V45L56 0H88L52 58L88 120H56L28 72V120H0Z"/></svg>Karate Runner &amp; Workbench</a>
-    <div class="links"><a href="#record">Run Inspector</a><a href="#gallery">Features</a><a class="wide" href="#releases">Releases</a><a href="https://github.com/mov2day/KaratePlugin">GitHub ↗</a></div>
+    <div class="links"><a class="wide" href="#record">Run Inspector</a><a href="#gallery">Features</a><a href="#roadmap">Roadmap</a><a class="wide" href="#releases">Releases</a><a href="https://github.com/mov2day/KaratePlugin">GitHub ↗</a></div>
   </nav>
 </header>
 <main id="main">
   <section class="intro">
     <div class="shell spread">
       <div>
-        <a class="version" href="#releases">Version 2.3.0 &nbsp; ↓</a>
-        <h1>From cURL to a <span>Karate test.</span></h1>
-        <p>Copy a request from Chrome or Postman. Add assertions from a JSON response and check your recorded calls against OpenAPI, all in your editor.</p>
+        <a class="version" href="#releases">Version 2.4.0 &nbsp; ↓</a>
+        <h1>What would your <span>tests miss?</span></h1>
+        <p>Change a captured API response and see which Karate assertions catch it. Compare the values, add a missing check and retest without resending the request.</p>
         <div class="actions">
           <a class="btn solid" href="https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator">Install for VS Code ↗</a>
           <a class="btn" href="https://open-vsx.org/extension/MuthuKumarKoodalingam/karate-test-generator">Get on Open VSX ↗</a>
         </div>
-        <small>Free under MIT · VS Code, Cursor, Windsurf and VSCodium</small>
+        <small>Free under MIT · VS Code, Cursor, Windsurf and VSCodium<br><a href="#roadmap">See the roadmap ↓</a></small>
       </div>
       <div class="sample" role="group" aria-label="Command examples with sample data">
-        <input id="curl" type="radio" name="example" checked><label for="curl">cURL</label>
+        <input id="mutate" type="radio" name="example" checked><label for="mutate">Mutation</label>
+        <input id="curl" type="radio" name="example"><label for="curl">cURL</label>
         <input id="json" type="radio" name="example"><label for="json">JSON</label>
         <input id="openapi" type="radio" name="example"><label for="openapi">OpenAPI</label>
+        <div class="example mutate">
+          <div class="snippet"><b>Example · Remove a field</b><pre>HTTP 200
+<em>−</em> response.delivery.city = "Frankfurt"
+<span>+</span> response.delivery.city = (missing)</pre></div>
+          <div class="snippet"><b>Assertions</b><pre><em>Then</em> status 200</pre>
+            <input id="presence" type="checkbox" aria-label="Add the city presence check">
+            <label for="presence"><span class="add">+ Add presence check</span><span class="remove">− Remove presence check</span></label>
+            <pre class="extra"><em>And</em> match response.delivery.city == <span>'#present'</span></pre>
+            <p class="miss" role="status">Survived · The status is still 200.</p>
+            <p class="caught" role="status">Caught · The city field is missing.</p>
+          </div>
+          <footer><strong>Try it in Workbench</strong>Choose Send once, then Mutation Test. Expand a surviving change to review a suggested check. <a href="https://github.com/mov2day/KaratePlugin/blob/main/docs/workbench.md#response-mutation-testing">Read the guide ↗</a></footer>
+        </div>
         <div class="example curl">
           <div class="snippet"><b>Copied request</b><pre><em>curl</em> <span>'https://example.org/orders?limit=5'</span></pre></div>
           <div class="snippet"><b>Draft excerpt · expected status 200</b><pre><em>@ignore</em>
@@ -461,9 +486,21 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
     <div class="tile"><div class="stage"><a class="shot crop" style="display:block" href="scout-journey.png" aria-label="View the full Scout journey capture"><img src="scout-journey.png" width="1360" height="2357" loading="lazy" alt="Karate Scout on the sample shop: browser actions linked to API calls, a passing baseline and a failed repeat-checkout assertion"></a></div><div class="tile-foot"><p><a href="https://github.com/mov2day/KaratePlugin/blob/main/docs/scout.md" target="_blank" rel="noreferrer">Scout setup guide</a></p></div></div>
   </section>
 
+  <section class="block shell" id="roadmap">
+    <span class="kicker">Community roadmap</span>
+    <h2>What’s next for Karate Runner &amp; Workbench?</h2>
+    <div class="stages">
+      <article><span class="kicker">Next</span><h3>Feature and JSON formatting</h3><p>Format feature files, align Examples tables and switch between strict JSON and Karate syntax.</p></article>
+      <article><span class="kicker">Next</span><h3>Inline diagnostics</h3><p>Catch errors in <code>match</code> expressions and embedded JavaScript as you type.</p></article>
+      <article><span class="kicker">Later</span><h3>Debug across languages</h3><p>Set breakpoints inside embedded JavaScript. Step from a Karate scenario into a Java helper, or start in a Java runner and stop inside the feature.</p></article>
+    </div>
+    <p>Which workflow would save you the most time? <a href="https://github.com/mov2day/KaratePlugin/issues/new">Suggest a feature on GitHub</a></p>
+  </section>
+
   <section class="block shell" id="releases">
     <h2>Recent releases</h2>
     <ul class="log">
+      <li><b>2.4.0</b><p>Replay up to 100 changes per capture across JSON, HTTP metadata, OpenAPI and business rules. Trace catches to assertion lines, test dependencies and compare matching mutation sets in CI. <a href="https://github.com/mov2day/KaratePlugin/blob/main/docs/workbench.md#run-the-included-example">Try a saved fixture ↗</a></p><time datetime="2026-12-16">16 December 2026</time></li>
       <li><b>2.3.0</b><p>Import cURL from Chrome or Postman, choose assertions from JSON and compare recorded calls with OpenAPI. Ambiguous routes stay unknown while unrelated gaps remain available to draft.</p><time datetime="2026-12-12">12 December 2026</time></li>
       <li><b>2.2.0</b><p>Run recording and the Run Inspector, comparison with the last passing run, mocks from runs, Gradle and CI support.</p><time datetime="2026-12-02">December 2026</time></li>
       <li><b>2.1.0</b><p>Free Karate language mode, smart suggestions and the step debugger.</p><time datetime="2026-11-05">November 2026</time></li>

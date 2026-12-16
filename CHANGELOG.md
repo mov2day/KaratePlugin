@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-16
+
+### Added
+
+- **Response mutation testing** replays native Karate checks against up to 100 variations of a captured response. Test missing and unexpected fields, nulls, types, booleans, numbers, strings, arrays, HTTP status, headers and simulated delays.
+- **Assertion coverage** shows which lines caught a change. Compare masked values and use **Insert & retest** to try a suggested assertion on the same capture.
+- **OpenAPI and business rules** generate schema violations and cross-field changes. Dependency testing changes an earlier response while holding later captures fixed.
+- **Workspace and CLI runs** support saved fixtures or explicitly trusted live baselines. Export HTML, JSON and JUnit XML and gate scores, regressions, partial analysis and inconclusive results.
+
+### Fixed
+
+- `maxDrop` compares the latest passing run with the same workload and sampled mutation identities. Older history without these identities needs a new passing baseline. Other gates still apply on the first run.
+- `failOnPartial` distinguishes omitted request setup from skipped checks. Unsupported steps and capped samples can still fail the gate.
+
 ## [2.3.0] - 2026-12-12
 
 ### Added

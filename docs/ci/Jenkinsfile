@@ -1,0 +1,19 @@
+pipeline {
+    agent any
+    options { disableConcurrentBuilds() }
+    environment { SUITE = 'scripts/fixtures/mutations' }
+    stages {
+        stage('Mutation testing') {
+            steps {
+                sh 'npm ci && npm run build:mutations'
+                sh 'node out/mutations.cjs --root "$SUITE" --jar "$KARATE_TEST_JAR"'
+            }
+        }
+    }
+    post {
+        always {
+            junit testResults: "**/.karate-mutations/mutations.xml", allowEmptyResults: false
+            archiveArtifacts artifacts: "**/.karate-mutations/*.json,**/.karate-mutations/index.html", allowEmptyArchive: true
+        }
+    }
+}
