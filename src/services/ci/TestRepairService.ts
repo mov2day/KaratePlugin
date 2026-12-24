@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { InputSanitizer } from '../InputSanitizer';
 import * as fs from 'fs';
 import * as path from 'path';
 import { CIFailurePayload } from './CIFailureIngestor';
@@ -119,14 +120,14 @@ export class TestRepairService {
 HTTP EVIDENCE (from CI run)
   Request:   ${payload.httpRequest.method} ${payload.httpRequest.url}`;
             if (payload.httpRequest.body) {
-                prompt += `\n  Body:      ${payload.httpRequest.body.substring(0, 500)}`;
+                prompt += `\n  Body:      ${InputSanitizer.maskEvidence(payload.httpRequest.body).substring(0, 500)}`;
             }
         }
 
         if (payload.httpResponse) {
             prompt += `\n  Response:  ${payload.httpResponse.status}`;
             if (payload.httpResponse.body) {
-                prompt += ` — ${payload.httpResponse.body.substring(0, 500)}`;
+                prompt += ` — ${InputSanitizer.maskEvidence(payload.httpResponse.body).substring(0, 500)}`;
             }
         }
 
@@ -143,7 +144,7 @@ CONSTRAINT
 OUTPUT
   Return the complete fixed Scenario block. Pure Karate DSL only.`;
 
-        return prompt;
+        return InputSanitizer.maskEvidence(prompt);
     }
 
     private replaceScenario(content: string, payload: CIFailurePayload, fixedScenario: string): string | undefined {

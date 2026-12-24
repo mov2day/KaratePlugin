@@ -53,9 +53,10 @@ export class SpecDiffAnalyzer {
         if (current.hash === 'sha256:' + metadata.specHash.replace(/^sha256:/, '')) {
             return { added: [], removed: [], modified: [], breaking: [], summary: 'No contract changes' };
         }
-        return compare(metadata.operations ?? metadata.endpoints.map(e=>({
-            key:e.method.toUpperCase()+' '+e.path, fields:{}, required:[]
-        })),current);
+        if (!metadata.operations) {
+            return { added: [], removed: [], modified: [], breaking: [], summary: 'Unknown changes: legacy generation may have tracked only selected endpoints. Review and accept a complete baseline.' };
+        }
+        return compare(metadata.operations, current);
     }
 
 

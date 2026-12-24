@@ -92,6 +92,13 @@ export function collectZephyrExecutions(
                 }
                 if (seen.has(testCaseKey)) {
                     duplicateKeys.push(testCaseKey);
+                    const prior = executions.find(e => e.testCaseKey === testCaseKey)!;
+                    prior.executionTime += Math.max(0, Math.round(scenario.duration || 0));
+                    if (scenario.status === 'failed') {
+                        prior.statusName = mapZephyrStatus('failed', statusNames);
+                        prior.scenarioName = scenario.name;
+                        prior.comment = `Failed row: ${feature.relativePath || feature.name} / ${scenario.name}`;
+                    }
                     continue;
                 }
 
@@ -225,12 +232,18 @@ export class ZephyrScalePublisher {
     }
 
     private async findCycleKey(client: AxiosInstance, config: ZephyrConfig): Promise<string | undefined> {
-        // ponytail: first page only; add pagination if a project has more than 1000 active cycles.
-        const response = await client.get('/testcycles', {
-            params: { projectKey: config.projectKey, maxResults: 1000 }
-        });
-        const cycles = Array.isArray(response.data?.values) ? response.data.values : [];
-        return cycles.find((cycle: { name?: string; key?: string }) => cycle.name === config.cycleName)?.key;
+        let startAt = 0;
+        for (;;) {
+            const response = await client.get('/testcycles', { params: { projectKey: config.projectKey, maxResults: 1000, startAt } });
+            const page = response.data;
+            const cycles = Array.isArray(page?.values) ? page.values : [];
+            const key = cycles.find((cycle: { name?: string }) => cycle.name === config.cycleName)?.key;
+            if (key) {return key;}
+            if (!cycles.length || page.isLast || (page.startAt !== undefined && page.startAt !== startAt)) {return undefined;}
+            startAt += cycles.length;
+            if (page.total !== undefined ? startAt >= page.total : page.isLast !== false && !page.next) {return undefined;}
+            if (startAt > 1000000) {throw new Error('Cycle pagination did not terminate');}
+        }
     }
 
     private async postExecution(client: AxiosInstance, payload: Record<string, unknown>): Promise<void> {

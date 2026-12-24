@@ -34,6 +34,7 @@ export interface KarateStep {
 }
 
 export interface OpenAPIEndpoint {
+    security?: Record<string, string[]>[];
     path: string;
     method: string;
     operationId?: string;

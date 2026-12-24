@@ -466,6 +466,7 @@ export function registerIntelligence(context: vscode.ExtensionContext, facts: Wo
             ? new SpecDiffAnalyzer().compareTracked(meta, data)
             : compare(previous ?? snapshot(data), data);
         const evidence = context.workspaceState.get<Record<string, Evidence>>('karate.evidence:' + spec, {});
+        const unknown = !!meta && !meta.operations && diff.summary.startsWith('Unknown');
         const changes = [...diff.modified, ...diff.removed, ...diff.added];
         const operations = [
             ...data.operations,
@@ -525,7 +526,7 @@ export function registerIntelligence(context: vscode.ExtensionContext, facts: Wo
         for (const op of operations) {
             const change = changes.find((c) => c.method + ' ' + c.path === op.key);
             const refs = byOperation.get(op.key) ?? new Set<string>();
-            report.push(op.key + ' · ' + (change?.changeType ?? 'unchanged') + ' · ' + freshness(evidence[op.key], op));
+            report.push(op.key + ' · ' + (change?.changeType ?? (unknown ? 'unknown' : 'unchanged')) + ' · ' + freshness(evidence[op.key], op));
             for (const detail of change?.details ?? []) {
                 report.push('  ' + detail.field);
             }
@@ -540,7 +541,7 @@ export function registerIntelligence(context: vscode.ExtensionContext, facts: Wo
             await vscode.workspace.openTextDocument({ content: report.join('\n'), language: 'plaintext' })
         );
         if (
-            changes.length &&
+            (changes.length || unknown) &&
             (await vscode.window.showInformationMessage(
                 'Use the reviewed contract as the new impact baseline?',
                 'Accept baseline'

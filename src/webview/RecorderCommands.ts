@@ -183,7 +183,23 @@ export class RecorderCommands implements vscode.Disposable {
         } catch {
             throw new Error('Use an OpenAPI 3.0 or 3.1 file with inline paths and simple whole-segment parameters.');
         }
-        await this.context.workspaceState.update('karate.evidence:'+selected[0].fsPath, result.evidence);
+        const key = 'karate.evidence:' + selected[0].fsPath;
+        const id = Object.values(result.evidence)[0]?.recordingId;
+        if (id) {
+            const binding = key + ':' + id;
+            const original = this.context.workspaceState.get<typeof result.evidence>(binding);
+            if (!original) {await this.context.workspaceState.update(binding, result.evidence);}
+            else {
+                for (const [operation, evidence] of Object.entries(result.evidence)) {
+                    const prior = original[operation];
+                    if (!prior) {evidence.evidenceStatus = 'unknown';}
+                    else if (prior.operationFingerprint !== evidence.operationFingerprint) {
+                        result.evidence[operation] = { ...prior, evidenceStatus: 'stale' };
+                    }
+                }
+            }
+        }
+        if (Object.keys(result.evidence).length) {await this.context.workspaceState.update(key, result.evidence);}
         result.report += '\n\n## Contract evaluation (this recording only)\n\n' +
             Object.entries(result.evidence).map(([key,e])=>'    '+key+' — '+e.evidenceStatus).join('\n') +
             '\n\nFreshness is relative to the selected spec at evaluation. It does not establish the contract used during execution.';

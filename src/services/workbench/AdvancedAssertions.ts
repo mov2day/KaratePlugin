@@ -1,5 +1,5 @@
 import { jsPath, literal, PathSegment, quoteString, suggestMode, typeMarker } from './AssertionBuilder';
-import { isSecretKey, isSecretValue } from './Redaction';
+import { isSecretKey, isSecretValue, maskDeep } from './Redaction';
 
 /**
  * Advanced assertion options for any field of a response, by data type. Every option produces ordinary Karate
@@ -162,6 +162,7 @@ const RESPONSE = 'Response';
 
 /** The options that fit this value. `parentIsArray` adds "the array contains this value". */
 export function advancedOptions(path: PathSegment[], value: unknown, context: AdvancedContext, parentIsArray = false): AdvancedOption[] {
+    if (value && typeof value === 'object') {value = maskDeep(value);}
     const kind = kindOf(value);
     // Ids, dates and tokens change on every response, so options that copy the value would break on the next run.
     const volatile = (kind === 'string' || kind === 'number') && suggestMode(path[path.length - 1], value) === 'type';
@@ -199,7 +200,7 @@ export function advancedOptions(path: PathSegment[], value: unknown, context: Ad
             add(TEXT, 'length', 'Has length...', 'a fuzzy expression on _.length', { prompt: 'Exact length', value: String(text.length) });
             add(TEXT, 'lengthBetween', 'Has length between...', 'a fuzzy expression on _.length', { prompt: 'Minimum,maximum length', value: `${Math.max(0, text.length - 1)},${text.length + 1}` });
             add(TEXT, 'ignoreCase', 'Equals, ignoring case...', 'compares in lower case', { prompt: 'Text it must equal, any case', value: text });
-            add(TEXT, 'oneOf', 'Is one of...', 'a fuzzy expression with indexOf', { prompt: 'Allowed values, separated by commas', value: text });
+            add(TEXT, 'oneOf', 'Is one of...', 'a fuzzy expression with indexOf', { prompt: 'Allowed values, separated by commas or a JSON array', value: text.includes(',') ? JSON.stringify([text]) : text });
         }
     } else if (kind === 'number' && !context.secret) {
         const n = value as number;
@@ -296,8 +297,8 @@ export function advancedStep(id: string, path: PathSegment[], value: unknown, pa
         case 'ignoreCase': guarded(true); return `match ${target} == ${marker(`#? _.toLowerCase() == ${jsString(param.toLowerCase())}`)}`;
         case 'oneOf': {
             guarded(true);
-            const allowed = param.split(',').map(item => item.trim()).filter(item => item.length > 0);
-            if (!allowed.length) {
+            const allowed = param.trimStart().startsWith('[') ? JSON.parse(param) : param.split(',').map(item => item.trim()).filter(item => item.length > 0);
+            if (!Array.isArray(allowed) || !allowed.length || !allowed.every(item => typeof item === 'string')) {
                 throw new Error('List at least one allowed value.');
             }
             return `match ${target} == ${marker(`#? ${JSON.stringify(allowed)}.indexOf(_) >= 0`)}`;
@@ -335,7 +336,7 @@ export function advancedStep(id: string, path: PathSegment[], value: unknown, pa
             guarded(true);
             return `match ${jsPath('response', path.slice(0, -1))} contains ${literal(value)}`;
         }
-        case 'notEmptyObject': return `match ${target} != {}`;
+        case 'notEmptyObject': return `match ${target} == '#object? karate.keysOf(_).length > 0'`;
         case 'hasKeys': {
             const keys = Object.keys(value as Record<string, unknown>).slice(0, 50);
             return jsonMatch(`match ${target} contains`, Object.fromEntries(keys.map(key => [key, '#present'])));
@@ -371,7 +372,7 @@ export function headerStep(option: HeaderOption, name: string, value: string): s
         throw new Error('That header name cannot be written as a Karate step.');
     }
     if (option === 'headerPresent') {
-        return `match responseHeaders contains { '${name}': '#present' }`;
+        return `match header ${name} == '#present'`;
     }
     if (option === 'headerContains') {
         return `match header ${name} contains ${quoteString(value.split(';')[0].trim())}`;

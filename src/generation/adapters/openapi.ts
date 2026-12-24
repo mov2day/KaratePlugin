@@ -78,6 +78,7 @@ function follow(node: any, ctx: Ctx): any {
 }
 
 function resolveSchema(node: any, ctx: Ctx, refStack: string[], objStack: any[], depth: number): JsonSchema {
+    if (node === false) {return { not: {} };}
     if (!isObject(node)) {
         return {};
     }
@@ -93,7 +94,13 @@ function resolveSchema(node: any, ctx: Ctx, refStack: string[], objStack: any[],
         if (!isObject(target)) {
             return truncated();
         }
-        return resolveSchema(target, ctx, [...refStack, ref], objStack, depth);
+        const resolved = resolveSchema(target, ctx, [...refStack, ref], objStack, depth);
+        if (/^3\.1/.test(ctx.root.openapi) && Object.keys(node).length > 1) {
+            const siblings = { ...node };
+            delete siblings.$ref;
+            return mergeAllOf([resolved, resolveSchema(siblings, ctx, [...refStack, ref], objStack, depth + 1)]);
+        }
+        return resolved;
     }
     if (objStack.includes(node)) {
         return truncated();
@@ -139,6 +146,7 @@ function resolveNode(node: any, ctx: Ctx, refStack: string[], objStack: any[], d
         if (types.includes('null')) {
             result.nullable = true;
         }
+        if (types.filter(t => t !== 'null').length > 1) {result['x-union-types'] = types;}
         if (nonNull) {
             result.type = nonNull;
         } else {
@@ -169,13 +177,19 @@ function mergeAllOf(parts: JsonSchema[]): JsonSchema {
     for (const part of parts) {
         for (const [key, value] of Object.entries(part)) {
             if (key === 'properties' && isObject(value)) {
-                Object.assign(properties, value);
+                for (const [name, child] of Object.entries(value)) {
+                    const prior = Object.prototype.hasOwnProperty.call(properties, name) ? properties[name] : undefined;
+                    Object.defineProperty(properties, name, { value: prior && isObject(child) ? mergeAllOf([prior, child]) : child,
+                        enumerable: true, writable: true, configurable: true });
+                }
             } else if (key === 'required' && Array.isArray(value)) {
                 for (const r of value) {
                     if (!required.includes(r)) {
                         required.push(r);
                     }
                 }
+             } else if (typeof value === 'number' && typeof merged[key] === 'number' && /^(?:min|max|exclusiveM)/.test(key)) {
+                merged[key] = /^(?:min|exclusiveMin)/.test(key) ? Math.max(value, merged[key]) : Math.min(value, merged[key]);
             } else if (!(key in merged)) {
                 merged[key] = value;
             }
@@ -449,6 +463,7 @@ export function buildOpenApiModel(api: any, sourceName: string): GenerationModel
             const pathParams: ParamModel[] = [];
             const queryParams: ParamModel[] = [];
             const headerParams: ParamModel[] = [];
+            const cookieParams: ParamModel[] = [];
             for (const p of merged.values()) {
                 if (p.in === 'body') {
                     oas2Body = p;
@@ -466,7 +481,11 @@ export function buildOpenApiModel(api: any, sourceName: string): GenerationModel
                 if (p.in === 'path') {
                     pathParams.push(pm);
                 } else if (p.in === 'query') {
+                    if (typeof p.style === 'string') {pm.style = p.style;}
+                    if (typeof p.explode === 'boolean') {pm.explode = p.explode;}
                     queryParams.push(pm);
+                } else if (p.in === 'cookie') {
+                    cookieParams.push(pm);
                 } else if (p.in === 'header') {
                     headerParams.push(pm);
                 }
@@ -481,7 +500,7 @@ export function buildOpenApiModel(api: any, sourceName: string): GenerationModel
                 if (ct) {
                     const media = rb.content[ct] ?? {};
                     body = { contentType: ct };
-                    if (isObject(media.schema)) {
+                    if (isObject(media.schema) || media.schema === false) {
                         body.schema = resolveTop(media.schema, ctx);
                     }
                     const example = media.example ?? (isObject(media.examples) ? (Object.values(media.examples)[0] as any)?.value : undefined);
@@ -542,7 +561,10 @@ export function buildOpenApiModel(api: any, sourceName: string): GenerationModel
             }
             usedIds.add(id);
 
+            const server = (operation.servers ?? item.servers)?.[0]?.url;
             const op: OperationModel = {
+                ...(cookieParams.length ? { cookieParams } : {}),
+                ...(typeof server === 'string' && !/[{}]/.test(server) ? {serverUrl: server} : {}),
                 id,
                 method: method.toUpperCase(),
                 path,

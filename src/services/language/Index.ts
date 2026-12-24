@@ -62,17 +62,19 @@ export function indexUnit(file: string, source: string): Unit {
         safe: true
     };
     if (/\.js$/i.test(file)) {
-        let inObject = false;
+        let depth = 0;
         source
             .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
             .split(/\r?\n/)
             .forEach((raw, line) => {
                 const text = raw.replace(quoted, blank).replace(/\/\/.*/, '');
                 if (/\b(?:config\s*=|return)\s*\{/.test(text)) {
-                    inObject = true;
+                    depth = 1;
                 }
                 for (const m of text.matchAll(/\bconfig\.([A-Za-z_]\w*)\s*=(?!=)|\b([A-Za-z_]\w*)\s*:/g)) {
-                    if (m[1] || inObject) {
+                    const prefix = text.slice(0, m.index).replace(/^.*?\b(?:config\s*=|return)\s*\{/, '');
+                    const level = depth + (prefix.match(/\{/g)?.length ?? 0) - (prefix.match(/\}/g)?.length ?? 0);
+                    if (m[1] || (depth && level === 1)) {
                         const name = m[1] || m[2];
                         u.symbols.push({
                             file,
@@ -84,8 +86,9 @@ export function indexUnit(file: string, source: string): Unit {
                         });
                     }
                 }
-                if (text.includes('}')) {
-                    inObject = false;
+                if (depth) {
+                    const rest = text.replace(/^.*?\b(?:config\s*=|return)\s*\{/, '');
+                    depth = Math.max(0, depth + (rest.match(/\{/g)?.length ?? 0) - (rest.match(/\}/g)?.length ?? 0));
                 }
             });
         return u;

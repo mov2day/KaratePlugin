@@ -83,16 +83,20 @@ export function contract(source: string): Contract {
             shape(v, fields, prefix + k + '.', depth + 1);
         }
     }
-    function requiredFields(value: unknown, found = new Set<string>(), seen = new Set<Dict>()) {
+    function requiredFields(value: unknown, found = new Set<string>(), seen = new Set<Dict>(), prefix = '') {
         const schema = resolve(value);
         if (seen.has(schema)) { return found; }
         seen.add(schema);
         if (Array.isArray(schema.required)) {
-            for (const key of schema.required) { if (typeof key === 'string') { found.add(key); } }
+            for (const key of schema.required) { if (typeof key === 'string') { found.add(prefix + key); } }
         }
         if (Array.isArray(schema.allOf)) {
-            for (const part of schema.allOf) { requiredFields(part, found, seen); }
+            for (const part of schema.allOf) { requiredFields(part, found, seen, prefix); }
         }
+        for (const [key, child] of Object.entries(dict(schema.properties))) {
+            requiredFields(child, found, seen, prefix + key + '.');
+        }
+        seen.delete(schema);
         return found;
     }
     function schemaOf(value: unknown) {
@@ -167,7 +171,9 @@ export function contract(source: string): Contract {
                         security,
                         schemes,
                         servers: op.servers ?? item.servers ?? root.servers,
-                        basePath: root.basePath
+                        basePath: root.basePath,
+                        ...(root.swagger ? { host: root.host, schemes: op.schemes ?? root.schemes,
+                            consumes: op.consumes ?? root.consumes, produces: op.produces ?? root.produces } : {})
                     })
                 )
             );

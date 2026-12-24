@@ -1,5 +1,7 @@
 /** Turns a clicked response field into Karate assertion text. Pure functions, no vscode dependency. */
 
+import { maskDeep } from './Redaction';
+
 export type PathSegment = string | number;
 export type MatchMode = 'type' | 'value' | 'present';
 
@@ -20,7 +22,7 @@ export function jsPath(root: string, path: PathSegment[]): string {
         } else if (IDENTIFIER.test(segment)) {
             out += `.${segment}`;
         } else {
-            out += `['${segment.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}']`;
+            out += `[${quoteString(segment)}]`;
         }
     }
     return out;
@@ -53,7 +55,7 @@ export function literal(value: unknown): string {
     if (value === null || typeof value === 'number' || typeof value === 'boolean') {
         return String(value);
     }
-    return JSON.stringify(value);
+    return JSON.stringify(maskDeep(value));
 }
 
 export function suggestMode(key: PathSegment | undefined, value: unknown): MatchMode {
@@ -77,6 +79,9 @@ export function matchStep(path: PathSegment[], value: unknown, mode: MatchMode):
     }
     if (mode === 'type') {
         return `match ${target} == '${typeMarker(value)}'`;
+    }
+    if (typeof value === 'string' && value.startsWith('#')) {
+        return `assert ${target} === ${quoteString(value)}`;
     }
     return `match ${target} == ${literal(value)}`;
 }
@@ -121,7 +126,7 @@ function schemaValue(value: unknown, pad: string, compact: boolean): string {
  */
 export function schemaStep(path: PathSegment[], value: unknown): string {
     const target = jsPath('response', path);
-    const each = Array.isArray(value) && value.length > 0 && value.every(item => typeof item === 'object' && item !== null && !Array.isArray(item));
+    const each = Array.isArray(value) && value.length > 0 && value.every(item => typeof item === 'object' && item !== null && !Array.isArray(item) && schemaValue(item, '', true) === schemaValue(value[0], '', true));
     const subject = each ? (value as unknown[])[0] : value;
     const prefix = each ? `match each ${target} ==` : `match ${target} ==`;
     const compact = schemaValue(subject, '', true);

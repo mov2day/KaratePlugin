@@ -558,7 +558,7 @@ describe('AdvancedAssertions', () => {
   test('headerStep writes match header lines and rejects odd names', () => {
     assert.equal(advanced.headerStep('headerEquals', 'Content-Type', 'application/json'), "match header Content-Type == 'application/json'");
     assert.equal(advanced.headerStep('headerContains', 'Content-Type', 'application/json; charset=utf-8'), "match header Content-Type contains 'application/json'");
-    assert.equal(advanced.headerStep('headerPresent', 'X-Id', ''), "match responseHeaders contains { 'X-Id': '#present' }");
+    assert.equal(advanced.headerStep('headerPresent', 'X-Id', ''), "match header X-Id == '#present'");
     assert.throws(() => advanced.headerStep('headerEquals', 'bad name', 'x'), /cannot be written/);
   });
 });

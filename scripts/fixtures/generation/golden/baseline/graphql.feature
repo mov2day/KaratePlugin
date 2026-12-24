@@ -25,6 +25,7 @@ Feature: GraphQL API
     Then status 200
     And match response.errors == '#notpresent'
     And match response.data.book == '#present'
+    And match response.data.book == '#present'
 
   @negative @op=book
   Scenario: Query book - missing required variable id
@@ -67,6 +68,7 @@ Feature: GraphQL API
     When method post
     Then status 200
     And match response.errors == '#notpresent'
+    And match response.data.books == '#present'
     And match response.data.books == '##[]'
 
   @positive @op=addBook
@@ -89,6 +91,7 @@ Feature: GraphQL API
     When method post
     Then status 200
     And match response.errors == '#notpresent'
+    And match response.data.addBook == '#present'
     And match response.data.addBook == '#present'
 
   @negative @op=addBook
@@ -128,6 +131,7 @@ Feature: GraphQL API
     When method post
     Then status 200
     And match response.errors == '#notpresent'
+    And match response.data.deleteBook == '#present'
     And match response.data.deleteBook == '##boolean'
 
   @negative @op=deleteBook

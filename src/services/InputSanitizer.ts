@@ -40,15 +40,41 @@ export class InputSanitizer {
      * Sanitize OpenAPI specification content
      * Removes scripts, comments, and potential injection vectors
      */
+    static maskEvidence(text: string): string {
+        return text.replace(/((?:^|[\s{,?&])["']?(?:authorization|password|passwd|secret|token|access[_-]?token|api[_-]?key|client[_-]?secret|cookie)["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,}&{\[]+)/gim, '$1"[REDACTED]"')
+            .replace(/\b(Bearer|Basic)\s+[^\s"']+/gi, '$1 [REDACTED]');
+    }
+
     static sanitizeSpec(content: string): string {
         if (!content) return '';
 
         let sanitized = content;
 
-        // Remove block comments which might contain instruction overrides
-        sanitized = sanitized.replace(/\/\*[\s\S]*?\*\//g, '');
-
-        sanitized = promptText(sanitized);
+        // A comment delimiter inside a schema example is ordinary data.
+        try {
+            const object = JSON.parse(content);
+            const sensitive = /^(?:authorization|password|passwd|secret|token|access[_-]?token|api[_-]?key|client[_-]?secret|cookie)$/i;
+            const walk = (node: unknown, schemaMap = false): void => {
+                if (!node || typeof node !== 'object') {return;}
+                const record = node as Record<string, unknown>;
+                for (const [key, value] of Object.entries(record)) {
+                    if (sensitive.test(key) && !schemaMap) {record[key] = '[REDACTED]';}
+                    else {
+                        if (schemaMap && sensitive.test(key) && value && typeof value === 'object') {
+                            for (const name of ['example', 'examples', 'default', 'const', 'enum']) {
+                                if (name in value) {(value as Record<string, unknown>)[name] = '[REDACTED]';}
+                            }
+                        }
+                        walk(value, key === 'properties');
+                    }
+                }
+            };
+            walk(object);
+            sanitized = JSON.stringify(object);
+        } catch {
+            sanitized = sanitized.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?\*\//g, token => token.startsWith('/*') ? '' : token);
+        }
+        sanitized = this.maskEvidence(promptText(sanitized));
 
         // Remove base64 data URIs to save tokens and prevent large payload injections
         sanitized = sanitized.replace(/data:[^;]+;base64,[a-zA-Z0-9+/=]+/g, '[REDACTED_BASE64_DATA]');

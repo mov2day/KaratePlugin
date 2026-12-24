@@ -531,7 +531,7 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                         const walk = (v: any, key: string): any => {
                             if (Array.isArray(v)) {return v.map(x => walk(x, key));}
                             if (v && typeof v === 'object') {return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k)]));}
-                            return typeof v === 'string' ? str(v, key) : v;
+                            return typeof v === 'string' || (v != null && SECRET_HEADER.test(key)) ? str(String(v), key) : v;
                         };
                         return { lines: [`And request ${JSON.stringify(walk(parsed, ''), null, 2)}`] };
                     }
@@ -705,6 +705,12 @@ export function redactedCollectionText(collection: PostmanCollection): string {
             if (Array.isArray(arr)) {for (const a of arr) {if (a && 'value' in a) {a.value = '[REDACTED]';}}}
         }
         if (typeof node.key === 'string' && 'value' in node && SECRET_HEADER.test(node.key)) {node.value = '[REDACTED]';}
+        if (typeof node.raw === 'string' && node.mode === 'raw') {
+            try {
+                const parsed = JSON.parse(node.raw, (key, value) => SECRET_HEADER.test(key) ? '[REDACTED]' : value);
+                node.raw = JSON.stringify(parsed);
+            } catch { node.raw = redactCredentialText(node.raw); }
+        }
         Object.values(node).forEach(red);
     };
     red(clone);

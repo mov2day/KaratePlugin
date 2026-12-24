@@ -74,7 +74,7 @@ export class JiraParser {
 
         switch (node.type) {
             case 'paragraph':
-                return this.processNodes(node.content || []);
+                return (node.content || []).map((child: any) => this.processNode(child)).join('');
 
             case 'text':
                 return node.text || '';
@@ -92,10 +92,10 @@ export class JiraParser {
                 }).join('\n');
 
             case 'listItem':
-                return this.processNodes(node.content || []);
+                return (node.content || []).map((child: any) => this.processNode(child)).join('');
 
             case 'codeBlock':
-                return this.processNodes(node.content || []);
+                return (node.content || []).map((child: any) => this.processNode(child)).join('');
 
             case 'table':
                 return this.processNodes(node.content || []);
@@ -135,9 +135,7 @@ export class JiraParser {
 
         // Check for custom acceptance_criteria field
         const customField = issue.fields.acceptance_criteria ||
-            issue.fields.acceptanceCriteria ||
-            issue.fields.customfield_10001 || // Common custom field IDs
-            issue.fields.customfield_10020;
+            issue.fields.acceptanceCriteria;
 
         if (Array.isArray(customField) && customField.every(c => typeof c === 'string')) {
             criteria.push(...customField.map(c => String(c).trim()).filter(Boolean));
@@ -186,7 +184,8 @@ export class JiraParser {
             for (const name of sectionNames) {
                 if (lower.includes(name)) {
                     // Collect lines until next section header or end
-                    const sectionLines: string[] = [];
+                    const inline = lines[i].trim().slice(lower.indexOf(name) + name.length).replace(/^\s*[:–-]?\s*/, '');
+                    const sectionLines: string[] = inline ? [inline] : [];
                     for (let j = i + 1; j < lines.length; j++) {
                         const nextLine = lines[j].trim();
                         // Stop at next section header (line ending with : or starting with #)

@@ -76,7 +76,7 @@ export function splitEndpointUrl(raw: string): { baseUrl?: string; endpointPath:
         const u = new URL(raw);
         return {
             baseUrl: u.origin === 'null' ? undefined : u.origin,
-            endpointPath: u.pathname.replace(/^\/+|\/+$/g, '') || 'graphql',
+            endpointPath: u.pathname.replace(/^\/+|\/+$/g, '') || '/',
             strippedQuery: u.search !== '' || u.username !== '' || u.password !== '' || u.hash !== ''
         };
     } catch {
@@ -248,7 +248,7 @@ export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions
     const rawName = (opts.name ?? '').replace(/\s+/g, ' ').trim();
     const name = rawName || 'GraphQL API';
     const stem = slug(name) || 'graphql';
-    const endpoint = (opts.endpointPath ?? 'graphql').split(/[?#]/)[0].replace(/^\/+|\/+$/g, '') || 'graphql';
+    const endpoint = opts.endpointPath === '/' ? '' : (opts.endpointPath ?? 'graphql').split(/[?#]/)[0].replace(/^\/+|\/+$/g, '') || 'graphql';
 
     let baseUrl: string | undefined;
     if (opts.baseUrl) {
@@ -263,7 +263,10 @@ export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions
     const isScalarish = (n: string): boolean => BUILTIN_SCALARS.includes(n) || types[n]?.kind === 'enum' || types[n]?.kind === 'scalar';
 
     const marker = (n: string, nonNull: boolean): string => {
-        const m = n === 'Int' || n === 'Float' ? '#number' : n === 'Boolean' ? '#boolean' : n === 'String' || n === 'ID' || types[n]?.kind === 'enum' ? '#string' : '#present';
+        if (n === 'Int') {return (nonNull ? '#' : '##') + 'number? _ % 1 == 0 && _ >= -2147483648 && _ <= 2147483647';}
+        if (types[n]?.kind === 'enum') {return (nonNull ? '#' : '##') + `string? ${JSON.stringify(types[n].enumValues)}.indexOf(_) >= 0`;}
+        if (types[n]?.kind === 'scalar' && !BUILTIN_SCALARS.includes(n) && nonNull) {return '#notnull';}
+        const m = n === 'Float' ? '#number' : n === 'Boolean' ? '#boolean' : n === 'String' || n === 'ID' ? '#string' : '#present';
         return nonNull ? m : m === '#present' ? '##ignore' : `#${m}`;
     };
 
@@ -428,6 +431,7 @@ export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions
                 const steps = requestSteps(posText, pos.variables);
                 steps.push(st('Then', 'status 200'), st('And', "match response.errors == '#notpresent'"));
                 const target = `response.data.${field.name}`;
+                if (!ref.nonNull) {steps.push(st('And', `match ${target} == '#present'`));}
                 if (isScalarish(n) && !ref.list) {
                     steps.push(st('And', `match ${target} == ${q(marker(n, ref.nonNull))}`));
                 } else if (ref.list) {

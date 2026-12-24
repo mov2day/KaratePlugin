@@ -101,7 +101,7 @@ export function bodyBinding(request: ScoutRequest, action: ScoutAction): { targe
     const url = new URL(request.url);
     const fields = [...leaves(request.body).map(item => ({ ...item, target: 'body' as const })), ...[...url.searchParams.entries()].map(([pointer, value]) => ({ pointer, value, target: 'query' as const }))];
     const named = fields.filter(item => (item.pointer.split('/').pop() || '').toLowerCase() === (action.field || '').toLowerCase());
-    const matches = named.length ? named : fields.filter(item => String(item.value) === action.value);
+    const matches = named.length ? named.filter(item => String(item.value) === action.value) : fields.filter(item => String(item.value) === action.value);
     return matches.length === 1 ? { target: matches[0].target, pointer: matches[0].pointer } : undefined;
 }
 
@@ -109,6 +109,12 @@ export function matchesRequest(recorded: ScoutRequest, actual: ScoutRequest, dep
     if (recorded.method !== actual.method) return false;
     const expected = new URL(recorded.url); const observed = new URL(actual.url);
     if (expected.origin !== observed.origin) return false;
+    const queryBindings = new Set(dependencies.filter(dep => dep.toRequestId === recorded.id && dep.target === 'query' && dep.confirmed).map(dep => dep.toPointer));
+    for (const key of new Set([...expected.searchParams.keys(), ...observed.searchParams.keys()])) {
+        const a = expected.searchParams.getAll(key);
+        const b = observed.searchParams.getAll(key);
+        if (a.length !== b.length || (!queryBindings.has(key) && !isDeepStrictEqual(a, b))) return false;
+    }
     const dynamic = new Set(dependencies.filter(dep => dep.toRequestId === recorded.id && dep.target === 'path' && dep.confirmed).map(dep => Number(dep.toPointer.slice(1))));
     const left = expected.pathname.split('/'); const right = observed.pathname.split('/');
     return left.length === right.length && left.every((part, index) => dynamic.has(index) || part === right[index]);
@@ -133,7 +139,7 @@ export function journeyDocument(journey: ScoutJourney): ScoutJourney {
         assertions: item.assertions.map(check => ({ pointer: check.pointer, operator: check.operator, value: sanitize(check.value) })) });
     return { ...journey, name: String(sanitize(journey.name)), connection: { ...journey.connection, executablePath: undefined, url: safeUrl(journey.connection.url) },
         requests: journey.requests.map(safeRequest), expectations: journey.expectations.map(expectation),
-        actions: journey.actions.map(action => ({ id: action.id, timestamp: action.timestamp, kind: action.kind, url: safeUrl(action.url), selector: action.selector,
+        actions: journey.actions.map(action => ({ id: action.id, timestamp: action.timestamp, kind: action.kind, url: safeUrl(action.url), selector: String(sanitize(action.selector)),
             label: String(sanitize(action.label)), value: action.value === undefined ? undefined : String(sanitize(action.value)), field: action.field, inputType: action.inputType, constraints: action.constraints })),
         variants: journey.variants.map(variant => ({ ...variant, name: String(sanitize(variant.name)), value: variant.value === undefined ? undefined : String(sanitize(variant.value)),
             message: variant.message === undefined ? undefined : String(sanitize(variant.message)), expectation: expectation(variant.expectation), evidence: variant.evidence.map(safeRequest) })) };
@@ -146,6 +152,7 @@ export function loadJourney(text: string): ScoutJourney {
     const connection = normalizeConnection(value.connection);
     delete connection.executablePath;
     connection.url = safeUrl(connection.url);
+    if (new Set(value.requests.map(request => request?.id)).size !== value.requests.length) throw new Error('Duplicate Scout request ID.');
     if (value.requests.length > 300 || value.actions.length > 500 || !value.actions.every(validAction) || !value.expectations.every(validExpectation)) throw new Error('Journey contains invalid actions or expectations.');
     for (const request of value.requests) {
         if (!request || typeof request.id !== 'string' || typeof request.url !== 'string' || !Number.isFinite(request.timestamp) || !/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/.test(request.method) || !allowedUrl(request.url, connection)
@@ -153,7 +160,7 @@ export function loadJourney(text: string): ScoutJourney {
     }
     const requests = value.requests.map(safeRequest);
     return { schemaVersion: 1, id: randomUUID(), name: value.name.slice(0, 150), createdAt: Date.now(), updatedAt: Date.now(), connection, origin: value.origin === 'har' ? 'har' : 'browser',
-        actions: value.actions.filter(action => allowedUrl(action.url, connection)).map(action => ({ id: action.id, timestamp: action.timestamp, kind: action.kind, url: safeUrl(action.url), selector: action.selector, label: String(sanitize(action.label)), value: action.value === undefined ? undefined : String(sanitize(action.value)), field: action.field, inputType: action.inputType, constraints: action.constraints })), requests, dependencies: inferDependencies(requests),
+        actions: value.actions.filter(action => allowedUrl(action.url, connection)).map(action => ({ id: action.id, timestamp: action.timestamp, kind: action.kind, url: safeUrl(action.url), selector: String(sanitize(action.selector)), label: String(sanitize(action.label)), value: action.value === undefined ? undefined : String(sanitize(action.value)), field: action.field, inputType: action.inputType, constraints: action.constraints })), requests, dependencies: inferDependencies(requests),
         expectations: value.expectations.filter(item => requests.some(request => request.id === item.requestId)).map(item => ({ ...item, confirmed: false })),
         variants: value.variants.slice(0, 20).filter(item => item && typeof item.id === 'string' && typeof item.name === 'string' && ['baseline','required','boundary','repeat'].includes(item.kind)
             && validExpectation(item.expectation) && requests.some(request => request.id === item.expectation.requestId)

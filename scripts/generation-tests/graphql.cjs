@@ -204,11 +204,11 @@ type Item { id: ID! n: Int }`);
         run() {
             const p = plan();
             const t = text(p);
-            assert.match(t, /match response\.data\.total == '#number'/);
+            assert.match(t, /match response\.data\.total == '#number\? _ % 1 == 0 && _ >= -2147483648 && _ <= 2147483647'/);
             assert.match(t, /match response\.data\.book == '#present'/);
             assert.match(t, /match response\.data\.deleteBook == '##boolean'/);
             assert.match(t, /match response\.data\.books == '#\[\] #object'/);
-            assert.match(t, /match each response\.data\.books ==\s*(?:"""\s*)?\{[^}]*id: '#string'[^}]*title: '#string'[^}]*genre: '##string'[^}]*tags: '#\[\] #string'[^}]*author: '#object'[^}]*\}/s);
+            assert.match(t, /match each response\.data\.books ==\s*(?:"""\s*)?\{[^}]*id: '#string'[^}]*title: '#string'[^}]*genre: '##string\? \["FICTION","NONFICTION"\]\.indexOf\(_\) >= 0'[^}]*tags: '#\[\] #string'[^}]*author: '#object'[^}]*\}/s);
             assert.match(t, /match response\.data\.search == '##\[\]'/);
             assert.match(t, /match response\.data\.addBook ==\s*(?:"""\s*)?\{/);
             const books = byName(p, 'Query books - success').steps.find(x => x.text === 'text query =').docString;

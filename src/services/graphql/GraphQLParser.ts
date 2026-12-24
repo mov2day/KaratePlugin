@@ -171,6 +171,7 @@ export class GraphQLParser {
                     break;
                 }
                 case 'schema': {
+                    roots.Query = roots.Mutation = roots.Subscription = '';
                     sc.skipDirectives();
                     if (sc.peekAfterIgnored() === '{') {
                         for (const f of sc.readFieldBlock(false, true)) {

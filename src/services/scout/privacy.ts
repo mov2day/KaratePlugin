@@ -37,7 +37,9 @@ export function allowedUrl(value: string, connection: Pick<ScoutConnection, 'all
 }
 
 export function redactText(value: string): string {
-    return value.replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, REDACTED)
+    return value.replace(/<(password|passwd|token|secret|api[-_]?key)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, REDACTED)
+        .replace(/((?:^|[?&;])(?:password|passwd|token|secret|api[-_]?key|access_token)=)[^&;]*/gi, '$1' + REDACTED)
+        .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, REDACTED)
         .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, REDACTED)
         .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, REDACTED);
 }
@@ -59,7 +61,12 @@ export function safeUrl(value: string): string {
     url.hash = '';
     const parameters = [...url.searchParams]; url.search = '';
     for (const [key, item] of parameters) url.searchParams.append(key, SENSITIVE_KEY.test(key) || /^(?:code|state)$/i.test(key) ? REDACTED : redactText(item));
-    url.pathname = redactText(url.pathname);
+    url.pathname = url.pathname.split('/').map(segment => {
+        try {
+            const decoded = decodeURIComponent(segment);
+            return redactText(decoded) === decoded ? segment : REDACTED;
+        } catch {return REDACTED;}
+    }).join('/');
     return url.href;
 }
 

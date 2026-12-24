@@ -153,7 +153,7 @@ export async function runWorkspace(folder: string, options: Options) {
                         let contract;
                         if (spec) {
                             issue = 'No unambiguous schema for this capture. Check operations in karate-mutation.json';
-                            const choices = responseSchemas(spec, methodVerb(scenario.steps[frame.index].text)!, frame.response.status);
+                            const choices = responseSchemas(spec, methodVerb(scenario.steps[frame.index].text)!, frame.response.status, frame.response.headers);
                             const name = config.operations?.[file + ':' + line];
                             contract = name ? choices.find(c => c.name === name) : choices.length === 1 ? choices[0] : undefined;
                             if (!contract) { throw new Error(issue); }
