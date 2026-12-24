@@ -1,3 +1,4 @@
+import { contract, digest, Evidence, recordedShape, Shape } from '../language/Contracts';
 import { createHash } from 'crypto';
 import { load, JSON_SCHEMA } from 'js-yaml';
 import { RunBundle } from './RunBundle';
@@ -10,6 +11,7 @@ type Operation = {
     unexpected: Set<number>;
     /** A call could belong to this operation or to another with a colliding path template. */
     ambiguous: boolean;
+    fields?: Shape;
 };
 type Route = { parts: string[]; operations: Operation[] };
 const object = (v: unknown): v is Record<string, unknown> =>
@@ -89,6 +91,10 @@ export function runtimeCoverage(source: string, bundle: RunBundle, base: URL) {
                 }
                 const op = candidates[0];
                 const status = exchange.response?.status;
+                if (status && status >= 200 && status < 300 && exchange.response?.body &&
+                    (!exchange.response.bodyState || exchange.response.bodyState === 'ok')) {
+                    op.fields = recordedShape(exchange.response.body);
+                }
                 if (status && status >= 100 && status <= 599 &&
                     !op.statuses.includes(String(status)) && !op.statuses.includes(String(status)[0] + 'XX') &&
                     !op.statuses.includes('default')) {
@@ -124,7 +130,18 @@ export function runtimeCoverage(source: string, bundle: RunBundle, base: URL) {
             ([...o.hits, ...(o.ambiguous ? ['Unknown: ambiguous call'] : [])].join('<br>') ||
                 (partial ? 'Unknown' : 'Not observed')) + ' |')
     ].join('\n');
-    return { report, gaps: partial ? [] : missing.filter(o => o.method !== 'TRACE' && !o.ambiguous) };
+    const spec = contract(source);
+    const recordingId = digest(JSON.stringify(bundle));
+    const evidence: Record<string,Evidence> = {};
+    for (const op of operations) {
+        const key = op.method+' '+op.route;
+        const info = spec.operations.find(o=>o.key === key);
+        evidence[key] = {schemaVersion:1, recordingId, contractFingerprint:spec.hash, operationId:info?.id || key,
+            operationFingerprint:info?.fingerprint, observedAt:bundle.startedAt, evaluatedAt:Date.now(),
+            evidenceStatus:partial || !bundle.startedAt || op.ambiguous || !info?.fingerprint ? 'unknown' :
+                op.hits.size ? 'current' : 'uncovered', fields:op.fields ?? {}};
+    }
+    return { evidence, report, gaps: partial ? [] : missing.filter(o => o.method !== 'TRACE' && !o.ambiguous) };
 }
 
 export function gapDraft(operations: Operation[]): string {

@@ -1,3 +1,5 @@
+import { Contract, compare } from './language/Contracts';
+import type { SpecMetadata } from './specHashManager';
 import { OpenAPIParser } from './openApiParser';
 import { logger } from '../utils/logger';
 import * as path from 'path';
@@ -47,6 +49,12 @@ export interface SpecDiff {
  * Analyzes differences between two versions of an OpenAPI spec
  */
 export class SpecDiffAnalyzer {
+    compareTracked(metadata: SpecMetadata, current: Contract): SpecDiff {
+        return compare(metadata.operations ?? metadata.endpoints.map(e=>({
+            key:e.method.toUpperCase()+' '+e.path, fields:{}, required:[]
+        })),current);
+    }
+
 
     /**
      * Analyze differences between old and new spec

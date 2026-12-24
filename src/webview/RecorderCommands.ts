@@ -183,6 +183,10 @@ export class RecorderCommands implements vscode.Disposable {
         } catch {
             throw new Error('Use an OpenAPI 3.0 or 3.1 file with inline paths and simple whole-segment parameters.');
         }
+        await this.context.workspaceState.update('karate.evidence:'+selected[0].fsPath, result.evidence);
+        result.report += '\n\n## Contract evaluation (this recording only)\n\n' +
+            Object.entries(result.evidence).map(([key,e])=>'    '+key+' — '+e.evidenceStatus).join('\n') +
+            '\n\nFreshness is relative to the selected spec at evaluation. It does not establish the contract used during execution.';
         const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: result.report });
         await vscode.window.showTextDocument(doc, { preview: false });
         if (!result.gaps.length) { return; }

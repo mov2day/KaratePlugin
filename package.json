@@ -2,7 +2,7 @@
   "name": "karate-test-generator",
   "displayName": "Karate Runner & Workbench: Free Karate for Cursor & VS Code",
   "description": "Free, MIT Karate support for VS Code, Cursor, Windsurf and VSCodium: test assertions with response mutations, debug steps, import cURL and check OpenAPI coverage.",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "publisher": "MuthuKumarKoodalingam",
   "license": "MIT",
   "icon": "resources/icon.png",
@@ -73,6 +73,22 @@
   ],
   "contributes": {
     "commands": [
+      {
+        "command": "karate-dsl.previewAssertions",
+        "title": "Karate: Preview Response Assertions from OpenAPI"
+      },
+      {
+        "command": "karate-dsl.selectContract",
+        "title": "Karate: Select OpenAPI Contract for Editor"
+      },
+      {
+        "command": "karate-dsl.dependencies",
+        "title": "Karate: Explore Test Dependencies"
+      },
+      {
+        "command": "karate-dsl.contractImpact",
+        "title": "Karate: Review Contract Impact"
+      },
       {
         "command": "karate-dsl.generateFromOpenAPI",
         "title": "Karate: Generate Tests from OpenAPI"
@@ -1101,6 +1117,11 @@
           "default": "single",
           "description": "Use a single blank line before sections or preserve existing blank lines."
         },
+        "karateDsl.language.diagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "Review static references, declarations, HTTP checks and selected contract mismatches as you type."
+        },
         "karateDsl.language.smartSuggestions": {
           "type": "boolean",
           "default": true,
@@ -1209,7 +1230,7 @@
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src --ext ts",
-    "verify": "npm run build:webview && node ./scripts/check-webview-assets.cjs && node ./scripts/check-webview-protocol.cjs && node ./scripts/check-management-webview-contract.cjs && node ./scripts/check-contributions.cjs && node ./scripts/test-telemetry-collector.cjs && node ./scripts/test-management-search.cjs && npm run test:execution && node ./scripts/test-curl.cjs && node ./scripts/test-runtime-coverage.cjs && npm run test:language && node scripts/test-formatter.cjs && npm run test:grammar && npm run test:debug && npm run test:recorder && npm run test:ai-routing && npm run test:scout && npm run test:workbench && npm run test:mutations && npm run test:generation && npm run typecheck && npm run lint && npm run package:check",
+    "verify": "npm run build:webview && node ./scripts/check-webview-assets.cjs && node ./scripts/check-webview-protocol.cjs && node ./scripts/check-management-webview-contract.cjs && node ./scripts/check-contributions.cjs && node ./scripts/test-telemetry-collector.cjs && node ./scripts/test-management-search.cjs && npm run test:execution && node ./scripts/test-curl.cjs && node ./scripts/test-runtime-coverage.cjs && npm run test:language && node scripts/test-formatter.cjs && node scripts/test-intelligence.cjs && npm run test:grammar && npm run test:debug && npm run test:recorder && npm run test:ai-routing && npm run test:scout && npm run test:workbench && npm run test:mutations && npm run test:generation && npm run typecheck && npm run lint && npm run package:check",
     "test:execution": "npm run compile && node ./scripts/test-execution-engine.cjs",
     "test:evidence": "npm run compile && node ./scripts/test-runtime-coverage.cjs",
     "test:curl": "npm run compile && node ./scripts/test-curl.cjs",
@@ -1224,6 +1245,7 @@
     "test:scout:companion": "npm run build:webview && npm run compile && node scripts/test-scout-companion.cjs",
     "test:scout:ui": "npm run build:webview && node scripts/test-scout-ui.cjs",
     "test:workbench:vscode": "npm run compile && npm run build:host && npm run build:extension && node ./scripts/test-workbench-vscode.cjs",
+    "test:intelligence": "npm run compile && node scripts/test-intelligence.cjs",
     "test:formatter": "npm run compile && node scripts/test-formatter.cjs",
     "test:language": "npm run compile && node ./scripts/test-language.cjs",
     "test:grammar": "node scripts/test-grammar.cjs",

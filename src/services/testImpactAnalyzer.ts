@@ -33,7 +33,7 @@ export class TestImpactAnalyzer {
         // Handle removed endpoints
         for (const removed of diff.removed) {
             const endpoint = metadata.endpoints.find(
-                e => e.path === removed.path && e.method === removed.method
+                e => e.path === removed.path && e.method.toUpperCase() === removed.method.toUpperCase()
             );
 
             if (endpoint) {
@@ -66,7 +66,7 @@ export class TestImpactAnalyzer {
         // Handle modified endpoints
         for (const modified of diff.modified) {
             const endpoint = metadata.endpoints.find(
-                e => e.path === modified.path && e.method === modified.method
+                e => e.path === modified.path && e.method.toUpperCase() === modified.method.toUpperCase()
             );
 
             if (endpoint) {

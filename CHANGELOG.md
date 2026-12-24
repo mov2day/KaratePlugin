@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0] - Release candidate
+
+- Format Karate documents and complete selected lines, align tables and preserve fenced content.
+- Follow static calls, tags, variables and resources with the incremental workspace index. Inspect callers and cycles, search symbols and preview supported tag renames.
+- Select an OpenAPI contract to get endpoint and response completions, inline review and operation navigation. Review affected scenarios after schema changes.
+- Persist the latest recording evaluation per contract, including operation fingerprints and sanitized response structure. Distinguish stale evidence from unknown or uncovered operations.
+- Keep tracked baselines when a spec is temporarily invalid.
+
 ## [2.4.0] - 2026-12-16
 
 ### Added

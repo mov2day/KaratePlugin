@@ -2,11 +2,22 @@
 
 Write, run and debug Karate tests in your editor. Change a captured API response to see which bugs your assertions would catch.
 
-[![Version](https://img.shields.io/badge/version-2.4.0-1688c9.svg)](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator)
+[![Version](https://img.shields.io/badge/version-2.5.0-1688c9.svg)](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator)
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.108.0+-2c9b69.svg)](https://code.visualstudio.com/)
 [![License](https://img.shields.io/badge/license-MIT-5c6370.svg)](LICENSE)
 
 [Install for VS Code](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator) · [Install from Open VSX](https://open-vsx.org/extension/MuthuKumarKoodalingam/karate-test-generator) · [Explore the demos](https://mov2day.github.io/KaratePlugin/)
+
+## Version 2.5.0 · Developer intelligence
+
+In Karate mode, use **Format Document**, **Format Selection**, **Go to Definition** (F12), **Find All References** (Shift+F12), hover and the document or workspace symbol picker. **Karate: Explore Test Dependencies** lists callers, resource links, cycles, configuration and operations. F2 supports unambiguous scenario-local variables and unique scenario tags. Review cross-file edits before applying them. External scripts and tag filters outside the index still need manual review.
+
+1. Choose **Karate: Select OpenAPI Contract for Editor** and select a local JSON or YAML document. Each workspace folder has its own selection. The first selection establishes an impact baseline for untracked contracts.
+2. Write a literal path and HTTP method. Type `response.` after a request to see fields shared by successful responses. F12 on the method opens the operation. Dynamic paths and ambiguous matches can limit results.
+3. Check a Flight Recorder run against the same contract to add locally derived response field names and types. The latest evaluation per contract is stored in VS Code workspace state, along with fingerprints and timestamps. No response values are saved by this feature. Avoid using recordings with sensitive data in field names.
+4. Save the edited spec and run **Karate: Review Contract Impact**. Review matches and transitive callers before updating tests. For generated specs the tracked baseline is used. Older or incomplete evidence is unknown. A changed operation makes its earlier evidence stale. Current means agreement with the evaluated contract, not proof of execution against that version or proof of assertion correctness.
+
+Set `karateDsl.language.diagnostics` to false to turn off semantic review. Existing lint rules remain configurable separately. Configuration discovery reads simple assignments without executing JavaScript. External schema references are not fetched. The index covers local files in the workspace, excluding build outputs, dependencies and closed feature files over 5 MB.
 
 ## Version 2.4.0 highlights
 
@@ -29,7 +40,7 @@ Use saved fixtures for offline replay. Live baselines send requests. Review exec
 
 ## Roadmap
 
-- **Next** — feature formatting, aligned Examples tables, JSON conversion and deeper inline diagnostics for `match` and embedded JavaScript.
+- **Next** — JSON conversion, advanced refactoring and deeper inline diagnostics for `match` and embedded JavaScript.
 - **Later** — breakpoints inside embedded JavaScript and debugging across Karate and Java in both directions.
 
 [Explore the roadmap](https://mov2day.github.io/KaratePlugin/#roadmap) · [Suggest a feature](https://github.com/mov2day/KaratePlugin/issues/new)
@@ -70,7 +81,7 @@ Works in VS Code, Cursor, Windsurf and VSCodium.
 
 *Click **Send**, click response fields to add `status`, `def` and advanced assertions, then send the next request.*
 
-**Formatting (development branch).** In Karate mode (`karate-dsl`), use **Format Document** or **Format Selection**. To enable formatting when saving, add `"[karate-dsl]": { "editor.formatOnSave": true }` to VS Code settings. Indentation follows the editor’s tab and space settings. Set `karateDsl.format.blankLines` to `preserve` to keep blank lines, or `karateDsl.format.alignTables` to `false` to keep cell spacing.
+**Formatting.** In Karate mode (`karate-dsl`), use **Format Document** or **Format Selection**. To enable formatting when saving, add `"[karate-dsl]": { "editor.formatOnSave": true }` to VS Code settings. Indentation follows the editor’s tab and space settings. Set `karateDsl.format.blankLines` to `preserve` to keep blank lines, or `karateDsl.format.alignTables` to `false` to keep cell spacing.
 
 Selections affect complete lines only. Select an entire table to align it. The formatter leaves fenced content and inline expressions intact. It skips documents with mixed line endings, unclosed fences or ambiguous continuations. It does not validate Karate syntax.
 

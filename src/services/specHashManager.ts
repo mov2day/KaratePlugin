@@ -1,9 +1,12 @@
+import { contract, snapshot, Snapshot } from './language/Contracts';
+import { readFile } from 'fs/promises';
 import * as vscode from 'vscode';
 
 /**
  * Metadata about an OpenAPI specification and its generated tests
  */
 export interface SpecMetadata {
+    operations?: Snapshot;
     specPath: string;              // Absolute path to OpenAPI spec
     specHash: string;              // SHA-256 hash of spec content
     generatedTests: string[];      // Paths to generated test files
@@ -37,6 +40,11 @@ export class SpecHashManager {
      */
     public async saveMetadata(metadata: SpecMetadata): Promise<void> {
         const allMetadata = await this.getAllMetadata();
+        try {
+            const spec = contract(await readFile(metadata.specPath,'utf8'));
+            if (spec.hash === 'sha256:'+metadata.specHash) { metadata.operations = snapshot(spec); }
+            else { delete metadata.operations; }
+        } catch { delete metadata.operations; }
         allMetadata[metadata.specPath] = metadata;
         await this.context.workspaceState.update(this.STORAGE_KEY, allMetadata);
     }
