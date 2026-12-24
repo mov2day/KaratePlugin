@@ -50,6 +50,10 @@ export class WorkspaceFactsService implements vscode.Disposable {
             }
         }
         const uris = await vscode.workspace.findFiles(pattern, exclude);
+        for (const folder of vscode.workspace.workspaceFolders ?? []) {
+            const file = this.selected(folder.uri.fsPath);
+            if (file && !uris.some(u=>u.fsPath===file)) { uris.push(vscode.Uri.file(file)); }
+        }
         let cursor = 0;
         await Promise.all(
             Array.from({ length: 12 }, async () => {
@@ -71,6 +75,10 @@ export class WorkspaceFactsService implements vscode.Disposable {
         this.changes.fire();
     }
     private root(uri: vscode.Uri) {
+        const folder = vscode.workspace.getWorkspaceFolder(uri);
+        if (folder && uri.scheme === 'file' && this.selected(folder.uri.fsPath) === uri.fsPath) {
+            return folder.uri.fsPath;
+        }
         if (
             uri.scheme !== 'file' ||
             /[\\/](node_modules|target|build|out|\.git|\.gradle|dist|coverage)[\\/]/.test(uri.fsPath)
@@ -157,7 +165,7 @@ export class WorkspaceFactsService implements vscode.Disposable {
             if (this.closed || this.revisions.get(file) !== revision) {
                 return;
             }
-            if (bytes.length > 5000000) {
+            if (bytes.length > 5000000 && file !== this.selected(root)) {
                 this.incomplete = true;
                 this.remove(file);
                 return;

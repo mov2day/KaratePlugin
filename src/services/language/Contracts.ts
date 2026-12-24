@@ -17,7 +17,7 @@ export interface Contract {
     hash: string;
     operations: Operation[];
 }
-export type Snapshot = Pick<Operation, 'key' | 'fingerprint' | 'fields' | 'required'>[];
+export type Snapshot = (Pick<Operation, 'key' | 'fingerprint' | 'fields' | 'required'> & {request?: Shape})[];
 export const digest = (s: string) => 'sha256:' + createHash('sha256').update(s).digest('hex');
 const dict = (v: unknown): Dict => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Dict) : {});
 const empty = (): Shape => Object.create(null);
@@ -40,7 +40,8 @@ export function contract(source: string): Contract {
             locations.set(name.toUpperCase() + ' ' + path, i);
         }
     });
-    let budget = 300000;
+    let budget = 0;
+    let total = 5_000_000;
     function pointer(ref: string): unknown {
         if (!ref.startsWith('#/')) {
             return undefined;
@@ -77,6 +78,18 @@ export function contract(source: string): Contract {
             shape(v, fields, prefix + k + '.', depth + 1);
         }
     }
+    function requiredFields(value: unknown, found = new Set<string>(), seen = new Set<Dict>()) {
+        const schema = resolve(value);
+        if (seen.has(schema)) { return found; }
+        seen.add(schema);
+        if (Array.isArray(schema.required)) {
+            for (const key of schema.required) { if (typeof key === 'string') { found.add(key); } }
+        }
+        if (Array.isArray(schema.allOf)) {
+            for (const part of schema.allOf) { requiredFields(part, found, seen); }
+        }
+        return found;
+    }
     function schemaOf(value: unknown) {
         const d = resolve(value);
         const content = dict(d.content);
@@ -94,6 +107,7 @@ export function contract(source: string): Contract {
             if (!/^(get|put|post|patch|head|delete|options|trace)$/.test(verb)) {
                 continue;
             }
+            budget = 300000;
             const op = dict(value),
                 key = verb.toUpperCase() + ' ' + route;
             const security = op.security ?? root.security;
@@ -105,7 +119,7 @@ export function contract(source: string): Contract {
             const refs = new Set<string>();
             // Include each referenced definition once. Names within property dictionaries are significant.
             const canonical = (v: unknown, depth = 0, names = false): unknown => {
-                if (--budget < 0 || depth > 64) {
+                if (--budget < 0 || --total < 0 || depth > 64) {
                     throw new Error('Contract exceeds analysis limits');
                 }
                 if (Array.isArray(v)) {
@@ -168,9 +182,7 @@ export function contract(source: string): Contract {
             }
             const body = schemaOf(op.requestBody);
             shape(body, request);
-            const required = Array.isArray(body.required)
-                ? body.required.filter((x): x is string => typeof x === 'string')
-                : [];
+            const required = [...requiredFields(body)];
             operations.push({
                 key,
                 id: typeof op.operationId === 'string' ? op.operationId : undefined,
@@ -185,7 +197,7 @@ export function contract(source: string): Contract {
     return { hash: digest(source), operations };
 }
 export function snapshot(c: Contract): Snapshot {
-    return c.operations.map(({ key, fingerprint, fields, required }) => ({ key, fingerprint, fields, required }));
+    return c.operations.map(({ key, fingerprint, fields, required, request }) => ({ key, fingerprint, fields, required, request }));
 }
 export function compare(before: Snapshot, after: Contract): SpecDiff {
     const diff: SpecDiff = { added: [], removed: [], modified: [], breaking: [], summary: '' };
@@ -217,6 +229,12 @@ export function compare(before: Snapshot, after: Contract): SpecDiff {
                         newValue: true,
                         isBreaking: true
                     });
+                }
+                for (const [name, type] of Object.entries(a.request ?? {})) {
+                    const now = b.request[name];
+                    if (now && type !== now) {
+                        details.push({field:'Request '+name+' '+type+' → '+now,oldValue:type,newValue:now,isBreaking:true});
+                    }
                 }
                 for (const [name, type] of Object.entries(a.fields)) {
                     const now = b.fields[name];

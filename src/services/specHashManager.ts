@@ -1,4 +1,4 @@
-import { contract, snapshot, Snapshot } from './language/Contracts';
+import { Contract, digest, contract, snapshot, Snapshot } from './language/Contracts';
 import { readFile } from 'fs/promises';
 import * as vscode from 'vscode';
 
@@ -31,6 +31,22 @@ export interface EndpointInfo {
  * Tracks spec hashes to detect changes
  */
 export class SpecHashManager {
+    /** Keep generated test associations and timestamps separate from impact review. */
+    async acceptBaseline(metadata: SpecMetadata, reviewed: Contract): Promise<void> {
+        const file = metadata.specPath;
+        if (digest(await readFile(file, 'utf8')) !== reviewed.hash) {
+            throw new Error('Specification changed during review.');
+        }
+        const all = await this.getAllMetadata();
+        const latest = all[file];
+        if (!latest || latest.specHash !== metadata.specHash) {
+            throw new Error('Baseline changed during review.');
+        }
+        await this.context.workspaceState.update(this.STORAGE_KEY, {
+            ...all, [file]: { ...latest, specHash: reviewed.hash.slice(7), operations: snapshot(reviewed) }
+        });
+    }
+
     private readonly STORAGE_KEY = 'karate.specMetadata';
 
     constructor(private context: vscode.ExtensionContext) { }
@@ -54,7 +70,18 @@ export class SpecHashManager {
      */
     public async getMetadata(specPath: string): Promise<SpecMetadata | undefined> {
         const allMetadata = await this.getAllMetadata();
-        return allMetadata[specPath];
+        const metadata = allMetadata[specPath];
+        if (metadata && !metadata.operations) {
+            // Only hydrate a legacy snapshot from the exact bytes that produced its stored hash.
+            try {
+                const source = await readFile(specPath, 'utf8');
+                if (digest(source) === 'sha256:' + metadata.specHash.replace(/^sha256:/, '')) {
+                    await this.acceptBaseline(metadata, contract(source));
+                    return (await this.getAllMetadata())[specPath];
+                }
+            } catch { /* Missing or incomplete files must not replace the old baseline. */ }
+        }
+        return metadata;
     }
 
     /**

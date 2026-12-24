@@ -352,6 +352,7 @@ export function registerIntelligence(context: vscode.ExtensionContext, facts: Wo
             await context.workspaceState.update(key, snapshot(current));
         }
         await facts.load(uri);
+        if (!facts.active(uri.fsPath)) { throw new Error('Contract could not be loaded'); }
         return uri.fsPath;
     }
     function command(id: string, run: (file?: string, line?: number) => Promise<unknown>) {
@@ -459,7 +460,8 @@ export function registerIntelligence(context: vscode.ExtensionContext, facts: Wo
         const data = contract(Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.file(spec))).toString('utf8'));
         const key = 'karate.baseline:' + spec;
         const previous = context.workspaceState.get<Snapshot>(key);
-        const meta = await new SpecHashManager(context).getMetadata(spec);
+        const manager = new SpecHashManager(context);
+        const meta = await manager.getMetadata(spec);
         const diff = meta
             ? new SpecDiffAnalyzer().compareTracked(meta, data)
             : compare(previous ?? snapshot(data), data);
@@ -533,14 +535,14 @@ export function registerIntelligence(context: vscode.ExtensionContext, facts: Wo
             await vscode.workspace.openTextDocument({ content: report.join('\n'), language: 'plaintext' })
         );
         if (
-            !meta &&
             changes.length &&
             (await vscode.window.showInformationMessage(
                 'Use the reviewed contract as the new impact baseline?',
                 'Accept baseline'
             ))
         ) {
-            await context.workspaceState.update(key, snapshot(data));
+            if (meta) { await manager.acceptBaseline(meta, data); }
+            else { await context.workspaceState.update(key, snapshot(data)); }
         }
     });
 }

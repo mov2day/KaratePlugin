@@ -84,10 +84,12 @@ Scenario: literal
 test('protect fenced JavaScript, text and structured data', () => {
     const result = format(multiline);
     assert.ok(result.includes('      | name  | age |'));
-    assert.deepEqual(result.split('"""').filter((_, i) => i % 2), multiline.split('"""').filter((_, i) => i % 2));
+    const bodies = s => [...s.matchAll(/^ *"{3}\n([\s\S]*?)\n *"{3}$/gm)].map(m=>m[1]);
+    assert.deepEqual(bodies(result), bodies(multiline));
+    assert.equal(result.split('\n').filter(l=>/^ {6}"{3}$/.test(l)).length,8);
     for (const body of ['  <a>  space </a>', '{ "a": "#(id)" }', '   # hi\n\n   @tag\n  Examples:']) {
         const block = '"""\n' + body + '\n"""';
-        assert.ok(format(prefix + '* def data =\n' + block).includes(block));
+        assert.deepEqual(bodies(format(prefix + '* def data =\n' + block)),[body]);
     }
 });
 test('tabs, CRLF, no final newline, preserved spacing', () => {

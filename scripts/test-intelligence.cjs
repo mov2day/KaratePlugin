@@ -126,7 +126,7 @@ test('route collisions remain ambiguous and literals take precedence', () => {
     });
     const r = indexUnit(file, basic).requests[0];
     assert.equal(matchOperation(r, c).length, 2);
-    assert.equal(matchOperation({ ...r, parts: ['shipments', 'me'] }, c).length, 0);
+    assert.equal(matchOperation({ ...r, parts: ['shipments', 'me'] }, c).length, 2);
 });
 test('schema references, description properties, inherited security and operation isolation', () => {
     const original = spec(),
@@ -235,16 +235,18 @@ test('1000-file model rebuild, warm lookup and incremental replacement', () => {
 test('workspace service indexes 1000 features, suggests evidence types and invalidates dirty files', async () => {
     const { install, uninstall, stub } = require('./generation-tests/support/vscode-stub.cjs');
     const noop = () => ({ dispose() {} });
-    const specFile = path.join(root, 'api.json');
+    const specFile = path.join(root, 'target', 'api.json');
     const files = new Map(Array.from({ length: 999 }, (_, n) => [path.join(root, n + '.feature'), basic]));
     files.set(file, basic + '\nAnd match response.');
     files.set(specFile, JSON.stringify(api));
     const uri = (fsPath) => ({ fsPath, scheme: 'file' });
+    stub.Uri.file = uri;
     const watch = { onDidCreate: noop, onDidChange: noop, onDidDelete: noop, dispose() {} };
     let reads = 0;
     Object.assign(stub.workspace, {
         createFileSystemWatcher: () => watch,
-        findFiles: async () => [...files.keys()].map(uri),
+        workspaceFolders: [{uri:uri(root)}],
+        findFiles: async () => [...files.keys()].filter(f=>f!==specFile).map(uri),
         getWorkspaceFolder: () => ({ uri: uri(root) }),
         fs: {
             readFile: async (u) => {
@@ -334,4 +336,77 @@ test('workspace service indexes 1000 features, suggests evidence types and inval
     } finally {
         uninstall();
     }
+});
+
+test('2.4 tracked hash upgrades only identical bytes, supports review and rejects stale acceptance', async () => {
+    const fs = require('node:fs');
+    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'kw-upgrade-'));
+    const specPath = path.join(dir,'api.json');
+    const stub = require('./generation-tests/support/vscode-stub.cjs');
+    stub.install();
+    try {
+        const {SpecHashManager} = require('../out/services/specHashManager');
+        const {SpecDiffAnalyzer} = require('../out/services/specDiffAnalyzer');
+        const original = JSON.stringify(api);
+        const first = contract(original);
+        const legacy = {specPath,specHash:first.hash.slice(7),generatedTests:['orders.feature'],lastGenerated:123,
+            endpoints:first.operations.map(o=>({method:o.key.split(' ')[0],path:o.key.split(' ')[1]}))};
+        let state = {[specPath]:legacy};
+        const manager = new SpecHashManager({workspaceState:{get:()=>state,update:async(_,next)=>{state=next;}}});
+        const analyzer = new SpecDiffAnalyzer();
+        assert.equal(analyzer.compareTracked(legacy,first).modified.length,0);
+        fs.writeFileSync(specPath,original);
+        const upgraded = await manager.getMetadata(specPath);
+        assert.equal(upgraded.operations.length,2);
+        const edited = original.replace('"number"','"string"');
+        fs.writeFileSync(specPath,edited);
+        const next = contract(edited);
+        assert.equal(analyzer.compareTracked(upgraded,next).breaking.length,1);
+        state = {[specPath]:legacy};
+        assert.equal((await manager.getMetadata(specPath)).operations,undefined);
+        await assert.rejects(manager.acceptBaseline(legacy,first));
+        await manager.acceptBaseline(legacy,next);
+        const accepted = await manager.getMetadata(specPath);
+        assert.equal(analyzer.compareTracked(accepted,next).modified.length,0);
+        assert.deepEqual(accepted.generatedTests,legacy.generatedTests);
+        assert.equal(accepted.lastGenerated,123);
+    } finally { stub.uninstall(); fs.rmSync(dir,{recursive:true,force:true}); }
+});
+
+test('composed request fields report both newly required fields and type drift',()=>{
+    const body = type=>spec(a=>{
+        a.components.schemas.Input={properties:{weight:{type}},required:type==='number'?['weight']:[]};
+        a.paths['/users'].post.requestBody={content:{'application/json':{schema:{allOf:[{$ref:'#/components/schemas/Input'}]}}}};
+    });
+    const diff=compare(snapshot(body('string')),body('number'));
+    assert.equal(diff.breaking.length,1);
+    assert.equal(diff.modified[0].details.filter(d=>d.isBreaking).length,2);
+});
+
+test('method-aware static operation matching and valid match subjects',()=>{
+    const data=spec(a=>{
+        a.paths['/users/me']={get:{}};
+        a.paths['/users/{id}']={delete:{},get:{}};
+    });
+    const request={parts:['users','me'],method:'DELETE'};
+    assert.equal(matchOperation(request,data)[0].key,'DELETE /users/{id}');
+    assert.equal(matchOperation({...request,method:'GET'},data)[0].key,'GET /users/me');
+    const i=workspace(prefix+"* match header Content-Type contains 'json'\n* match xml /item == 'x'\n* match missing == 1");
+    const findings=issues(i,i.units.get(file)).filter(f=>f.message.includes('visible declaration'));
+    assert.deepEqual(findings.map(f=>f.line),[4]);
+});
+
+test('800-operation contracts retain reporting and bounded analysis can degrade independently',()=>{
+    const properties=Object.fromEntries(Array.from({length:200},(_,i)=>['field'+i,{type:'string'}]));
+    const shared={get:{responses:{200:{content:{'application/json':{schema:{$ref:'#/components/schemas/Large'}}}}}}};
+    const paths=Object.fromEntries(Array.from({length:800},(_,i)=>['/item'+i,shared]));
+    const large={openapi:'3.0.3',paths,components:{schemas:{Large:{properties}}}};
+    const evaluate=()=>runtimeCoverage(JSON.stringify(large),{startedAt:1,complete:true,runtimes:[],summary:{}},serviceBase('https://test.example'));
+    assert.equal(Object.keys(evaluate().evidence).length,800);
+    let nested={};
+    for(let i=0;i<80;i++){nested={child:nested};}
+    shared.get['x-depth']=nested;
+    const fallback=evaluate();
+    assert.match(fallback.report,/0 of 800/);
+    assert.match(fallback.report,/Freshness is unknown/);
 });

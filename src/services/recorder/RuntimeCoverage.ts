@@ -130,12 +130,20 @@ export function runtimeCoverage(source: string, bundle: RunBundle, base: URL) {
             ([...o.hits, ...(o.ambiguous ? ['Unknown: ambiguous call'] : [])].join('<br>') ||
                 (partial ? 'Unknown' : 'Not observed')) + ' |')
     ].join('\n');
-    const spec = contract(source);
+    // A structural analysis limit must never suppress the independently matched HTTP report.
+    let spec;
+    try { spec = contract(source); }
+    catch {
+        return { evidence: {} as Record<string,Evidence>,
+            report: report + '\n\nContract analysis unavailable. Freshness is unknown.',
+            gaps: partial ? [] : missing.filter(o => o.method !== 'TRACE' && !o.ambiguous) };
+    }
+    const byKey = new Map(spec.operations.map(o=>[o.key,o]));
     const recordingId = digest(JSON.stringify(bundle));
     const evidence: Record<string,Evidence> = {};
     for (const op of operations) {
         const key = op.method+' '+op.route;
-        const info = spec.operations.find(o=>o.key === key);
+        const info = byKey.get(key);
         evidence[key] = {schemaVersion:1, recordingId, contractFingerprint:spec.hash, operationId:info?.id || key,
             operationFingerprint:info?.fingerprint, observedAt:bundle.startedAt, evaluatedAt:Date.now(),
             evidenceStatus:partial || !bundle.startedAt || op.ambiguous || !info?.fingerprint ? 'unknown' :

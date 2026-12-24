@@ -101,6 +101,7 @@ export function issues(index: Index, u: Unit, spec?: Contract): Issue[] {
         }
         if (
             !openScope &&
+            !/^match\s+(?:header|xml)\b/.test(t) &&
             /^(?:def\s+\w+\s*=\s*|(?:url|request|match|assert|print)\s+)[A-Za-z_]\w*(?:\.|\s|$)/.test(t)
         ) {
             const candidate = /^(?:def\s+\w+\s*=\s*|\w+\s+)(\w+)/.exec(t)?.[1];

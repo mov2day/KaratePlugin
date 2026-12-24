@@ -215,6 +215,7 @@ export function indexUnit(file: string, source: string): Unit {
 }
 export function matchOperation(request: Request, contract: Contract): Operation[] {
     const matches = contract.operations.filter((o) => {
+        if (!o.key.startsWith(request.method + ' ')) { return false; }
         const parts = o.key
             .slice(o.key.indexOf(' ') + 1)
             .split('/')
@@ -225,7 +226,7 @@ export function matchOperation(request: Request, contract: Contract): Operation[
         );
     });
     const exact = matches.filter((o) => !o.key.includes('{'));
-    return (exact.length ? exact : matches).filter((o) => o.key.startsWith(request.method + ' '));
+    return exact.length ? exact : matches;
 }
 export function requestAt(u: Unit, line: number): Request | undefined {
     return (

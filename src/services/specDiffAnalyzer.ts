@@ -50,6 +50,9 @@ export interface SpecDiff {
  */
 export class SpecDiffAnalyzer {
     compareTracked(metadata: SpecMetadata, current: Contract): SpecDiff {
+        if (current.hash === 'sha256:' + metadata.specHash.replace(/^sha256:/, '')) {
+            return { added: [], removed: [], modified: [], breaking: [], summary: 'No contract changes' };
+        }
         return compare(metadata.operations ?? metadata.endpoints.map(e=>({
             key:e.method.toUpperCase()+' '+e.path, fields:{}, required:[]
         })),current);
