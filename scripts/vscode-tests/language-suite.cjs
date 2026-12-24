@@ -45,9 +45,12 @@ async function karate(root) {
   const options = { tabSize: 2, insertSpaces: true };
   const selection = new vscode.Range(2, 0, 3, 0);
   const selected = await vscode.commands.executeCommand('vscode.executeFormatRangeProvider', scratch, selection, options);
-  assert.equal(selected.length, 1);
-  assert.equal(selected[0].newText, '    * def x = 1');
-  assert.ok(selection.contains(selected[0].range));
+  let preview = original;
+  for (const edit of [...selected].sort((a,b)=>b.range.start.compareTo(a.range.start))) {
+    assert.ok(selection.contains(edit.range));
+    preview = preview.slice(0,target.offsetAt(edit.range.start)) + edit.newText + preview.slice(target.offsetAt(edit.range.end));
+  }
+  assert.equal(preview,original.replace('* def x', '    * def x'));
   const edits = await vscode.commands.executeCommand('vscode.executeFormatDocumentProvider', scratch, options);
   const change = new vscode.WorkspaceEdit();
   change.set(scratch, edits);
