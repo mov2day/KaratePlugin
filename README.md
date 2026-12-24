@@ -70,6 +70,10 @@ Works in VS Code, Cursor, Windsurf and VSCodium.
 
 *Click **Send**, click response fields to add `status`, `def` and advanced assertions, then send the next request.*
 
+**Formatting (development branch).** In Karate mode (`karate-dsl`), use **Format Document** or **Format Selection**. To enable formatting when saving, add `"[karate-dsl]": { "editor.formatOnSave": true }` to VS Code settings. Indentation follows the editor’s tab and space settings. Set `karateDsl.format.blankLines` to `preserve` to keep blank lines, or `karateDsl.format.alignTables` to `false` to keep cell spacing.
+
+Selections affect complete lines only. Select an entire table to align it. The formatter leaves fenced content and inline expressions intact. It skips documents with mixed line endings, unclosed fences or ambiguous continuations. It does not validate Karate syntax.
+
 **Works alongside the official Karate extension.** If it is installed, this extension leaves the language mode to it and keeps providing running, Workbench and generation. The **Karate: Use Karate Language Mode** command switches a file to this extension's mode on request, and `karateDsl.language.autoDetect` turns automatic detection off.
 
 ## Version 2.2.0 highlights

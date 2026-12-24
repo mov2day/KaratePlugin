@@ -54,6 +54,7 @@ import { QualityWorkflowService } from './services/workspace/QualityWorkflowServ
 import { readExecutionSettings } from './services/execution/ExecutionSettings';
 import { scenarioLineFromEditorLine } from './services/execution/ExecutionArguments';
 import { ScoutController } from './services/scout/ScoutController';
+import { KarateFormattingProvider } from './services/language/formatter/KarateFormattingProvider';
 import { KarateLanguageService } from './services/language/KarateLanguageService';
 import { KarateCompletionProvider, KarateFoldingProvider, KarateSmartInlineProvider } from './services/language/KarateCompletionProvider';
 import { WorkspaceFactsService } from './services/language/smart/WorkspaceFacts';
@@ -304,10 +305,13 @@ async function activateExtension(context: vscode.ExtensionContext) {
         }
     };
 
+    const formatter = new KarateFormattingProvider();
     const workspaceFacts = new WorkspaceFactsService();
     // Free Karate language mode (highlighting, folding, completion) when the official extension is absent
     context.subscriptions.push(
         new KarateLanguageService(),
+        vscode.languages.registerDocumentFormattingEditProvider('karate-dsl', formatter),
+        vscode.languages.registerDocumentRangeFormattingEditProvider('karate-dsl', formatter),
         registerSetupPrompt(context),
         workspaceFacts,
         vscode.languages.registerCompletionItemProvider(

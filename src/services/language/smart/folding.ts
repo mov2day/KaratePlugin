@@ -2,8 +2,8 @@
 
 export interface FoldRange { start: number; end: number; kind: 'section' | 'docstring' }
 
-const HEADER = /^\s*(Feature|Rule|Background|Scenario Outline|Scenario Template|Scenario|Examples)\s*:/;
-const LEVEL: Record<string, number> = { Feature: 0, Rule: 1, Background: 2, Scenario: 2, 'Scenario Outline': 2, 'Scenario Template': 2, Examples: 3 };
+import { sectionHeader as HEADER } from '../parser/KarateDocument';
+const LEVEL: Record<string, number> = { Feature: 0, Rule: 1, Background: 2, Scenario: 2, Example: 2, 'Scenario Outline': 2, 'Scenario Template': 2, Examples: 3 };
 
 export function foldingRanges(lines: string[]): FoldRange[] {
     const ranges: FoldRange[] = [];
