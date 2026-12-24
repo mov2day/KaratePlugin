@@ -1,8 +1,10 @@
+import { embedded } from './Embedded';
 import { KarateDocument, SourceLine } from '../parser/KarateDocument';
 
 export interface Layout {
     indent: string;
     alignTables: boolean;
+    embedded?: boolean;
     blankLines: 'preserve' | 'single';
 }
 
@@ -29,6 +31,21 @@ export function formatLines(doc: KarateDocument, layout: Layout, first = 0, last
     const output: string[] = [];
     for (let i = first; i <= last; i++) {
         const line = lines[i];
+        if (layout.embedded && line.raw.trim() === '"""' && i > first && lines[i-1].kind === 'step') {
+            let close = i+1;
+            while (close <= last && lines[close].raw.trim() !== '"""') { close++; }
+            if (close <= last) {
+                const body = lines.slice(i+1,close).map(l=>l.raw).join('\n');
+                const formatted = embedded(lines[i-1].raw,body,layout.indent,lines[i-1].depth);
+                if (formatted) {
+                    output.push(line.raw);
+                    for (const row of formatted) { output.push(row); }
+                    output.push(lines[close].raw);
+                    i = close;
+                    continue;
+                }
+            }
+        }
         if (line.kind === 'opaque' || line.kind === 'blank') {
             output.push(line.raw);
             continue;

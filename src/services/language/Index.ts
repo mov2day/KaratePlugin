@@ -241,16 +241,28 @@ export function requestAt(u: Unit, line: number): Request | undefined {
     );
 }
 export class Index {
+    private reverse?: Map<string, Link[]>;
+    private configs = new Map<string, SymbolInfo[]>();
     readonly units = new Map<string, Unit>();
     readonly roots = new Map<string, string>();
     readonly classpaths = new Map<string, string[]>();
     update(file: string, root: string, source?: string) {
+        this.reverse = undefined;
+        if (file.endsWith('.js')) {
+            this.configs.delete(root);
+        }
         this.roots.set(file, root);
         if (source !== undefined) {
             this.units.set(file, indexUnit(file, source));
         }
     }
     remove(file: string) {
+        this.reverse = undefined;
+        this.configs.clear();
+        const root = this.roots.get(file);
+        if (root && file === path.join(root, '.karate-generator.json')) {
+            this.classpaths.delete(root);
+        }
         this.units.delete(file);
         this.roots.delete(file);
     }
@@ -274,9 +286,19 @@ export class Index {
         return [...new Set(paths.filter((p) => this.roots.has(p) && this.roots.get(p) === this.roots.get(link.file)))];
     }
     config(file: string) {
-        return [...this.units.values()]
-            .filter((u) => u.file.endsWith('.js') && this.roots.get(u.file) === this.roots.get(file))
-            .flatMap((u) => u.symbols);
+        const root = this.roots.get(file);
+        if (!root) {
+            return [];
+        }
+        if (!this.configs.has(root)) {
+            this.configs.set(
+                root,
+                [...this.units.values()]
+                    .filter((u) => u.file.endsWith('.js') && this.roots.get(u.file) === root)
+                    .flatMap((u) => u.symbols)
+            );
+        }
+        return this.configs.get(root)!;
     }
     definition(use: Use): SymbolInfo[] {
         const u = this.units.get(use.file);
@@ -316,7 +338,21 @@ export class Index {
             );
     }
     incoming(file: string) {
-        return [...this.units.values()].flatMap((u) => u.links.filter((l) => this.resolve(l).includes(file)));
+        if (!this.reverse) {
+            this.reverse = new Map();
+            for (const u of this.units.values()) {
+                for (const l of u.links) {
+                    const paths = this.resolve(l);
+                    if (paths.length !== 1) {
+                        continue;
+                    }
+                    const rows = this.reverse.get(paths[0]) ?? [];
+                    rows.push(l);
+                    this.reverse.set(paths[0], rows);
+                }
+            }
+        }
+        return this.reverse.get(file) ?? [];
     }
     references(symbol: SymbolInfo): Point[] {
         if (['feature', 'tag', 'scenario', 'outline'].includes(symbol.kind)) {

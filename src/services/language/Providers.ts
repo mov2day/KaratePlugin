@@ -405,10 +405,10 @@ export function registerIntelligence(context: vscode.ExtensionContext, facts: Wo
             return;
         }
         const rows: Array<{ label: string; description: string; loc?: vscode.Location }> = [];
+        const affected = index.affected(u.file);
         for (const l of u.links) {
             const paths = index.resolve(l);
-            const cycle =
-                paths.length === 1 && (paths[0] === file || index.affected(file!).some((x) => x.file === paths[0]));
+            const cycle = paths.length === 1 && (paths[0] === file || affected.some((x) => x.file === paths[0]));
             rows.push({
                 label:
                     (cycle ? 'Cycle · ' : '') +
@@ -419,7 +419,7 @@ export function registerIntelligence(context: vscode.ExtensionContext, facts: Wo
                 loc: paths.length === 1 ? target(paths[0]) : location(l)
             });
         }
-        for (const l of index.affected(u.file)) {
+        for (const l of affected) {
             const caller = index.units.get(l.file)!;
             rows.push({
                 label: 'Affected · ' + scenario(caller, l.line),
@@ -482,34 +482,42 @@ export function registerIntelligence(context: vscode.ExtensionContext, facts: Wo
             'Freshness applies to the most recent coverage evaluation, independent of assertion quality.',
             ''
         ];
-        for (const op of operations) {
-            const change = changes.find((c) => c.method + ' ' + c.path === op.key);
-            const refs = new Set<string>();
-            const routes: Contract = data.operations.includes(op) ? data : { hash: data.hash, operations: [op] };
-            for (const u of index.units.values()) {
-                if (
-                    index.roots.get(u.file) !== vscode.workspace.getWorkspaceFolder(vscode.Uri.file(spec))?.uri.fsPath
-                ) {
-                    continue;
-                }
-                for (const r of u.requests) {
+        const byOperation = new Map<string, Set<string>>();
+        const removed: Contract = { hash: data.hash, operations: operations.slice(data.operations.length) };
+        const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(spec))?.uri.fsPath;
+        for (const u of index.units.values()) {
+            if (index.roots.get(u.file) !== folder) {
+                continue;
+            }
+            let callers: string[] | undefined;
+            for (const r of u.requests) {
+                for (const routes of [data, removed]) {
                     const matches = matchOperation(r, routes);
-                    if (matches.length !== 1 || matches[0] !== op) {
+                    if (matches.length !== 1) {
                         continue;
                     }
-                    refs.add(relative(u.file) + ':' + (r.line + 1) + ' · ' + scenario(u, r.line));
-                    for (const l of index.affected(u.file)) {
-                        refs.add(
-                            'Caller ' +
+                    const key = matches[0].key;
+                    const rows = byOperation.get(key) ?? new Set<string>();
+                    rows.add(relative(u.file) + ':' + (r.line + 1) + ' · ' + scenario(u, r.line));
+                    callers ??= index
+                        .affected(u.file)
+                        .map(
+                            (l) =>
+                                'Caller ' +
                                 relative(l.file) +
                                 ':' +
                                 (l.line + 1) +
                                 ' · ' +
                                 scenario(index.units.get(l.file)!, l.line)
                         );
-                    }
+                    callers.forEach((c) => rows.add(c));
+                    byOperation.set(key, rows);
                 }
             }
+        }
+        for (const op of operations) {
+            const change = changes.find((c) => c.method + ' ' + c.path === op.key);
+            const refs = byOperation.get(op.key) ?? new Set<string>();
             report.push(op.key + ' · ' + (change?.changeType ?? 'unchanged') + ' · ' + freshness(evidence[op.key], op));
             for (const detail of change?.details ?? []) {
                 report.push('  ' + detail.field);

@@ -68,9 +68,11 @@ Scenario: literal
 * match body == { price: 42, note: 'a  b' }
 * def xmlBody =
 """
-<order><name>A  B</name></order>
+<order   id = "1" ><name>A  B</name></order>
 """
-* match xmlBody.order.name == 'A  B'
+* def name = karate.xmlPath(xmlBody, '/order/name')
+* match name == 'A  B'
+* match karate.xmlPath(xmlBody, '/order/@id') == '1'
 * match twice(3) == 6
 * match message contains 'Scenario: literal'
 * table users
@@ -138,11 +140,20 @@ test('editor range boundaries, partial lines and no-op edits', () => {
     } finally { uninstall(); }
 });
 
+test('opt-in strict JSON and XML retain data tokens and text nodes', () => {
+    const result = format(multiline, { embedded: true });
+    assert.ok(result.includes('        "price": 42,'));
+    assert.ok(result.includes('<order id="1"><name>A  B</name></order>'));
+    assert.ok(result.includes('Scenario: literal'));
+    const large = multiline.replace('42, "note"', '12345678901234567890123, "note"');
+    assert.ok(format(large,{embedded:true}).includes('12345678901234567890123'));
+});
+
 test('execute both versions with Karate 2', { skip: !process.env.KARATE_TEST_JAR && 'set KARATE_TEST_JAR' }, () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'karate-format-'));
     try {
         for (const [i, source] of [fixture, multiline].entries()) {
-            for (const [j, content] of [source, format(source)].entries()) {
+            for (const [j, content] of [source, format(source), format(source,{embedded:true})].entries()) {
                 fs.writeFileSync(path.join(cwd, 'demo.feature'), content);
                 const run = spawnSync('java', ['-jar', path.resolve(process.env.KARATE_TEST_JAR), 'run',
                     '-o', 'reports-' + i + '-' + j, 'demo.feature'], { cwd, encoding: 'utf8', timeout: 30000 });

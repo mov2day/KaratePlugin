@@ -1106,6 +1106,11 @@
           "default": true,
           "description": "Occasionally ask (at most twice) for a short review after a few successful runs. Never sends data anywhere."
         },
+        "karateDsl.format.embedded": {
+          "type": "boolean",
+          "default": false,
+          "description": "Indent strict JSON and normalize simple XML attribute spacing inside complete Karate data blocks. Preserve text blocks and JavaScript."
+        },
         "karateDsl.format.alignTables": {
           "type": "boolean",
           "default": true,

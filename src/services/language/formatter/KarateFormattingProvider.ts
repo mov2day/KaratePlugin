@@ -19,6 +19,7 @@ export class KarateFormattingProvider implements vscode.DocumentFormattingEditPr
         const range = new vscode.Range(document.lineAt(first).range.start, document.lineAt(last).range.end);
         const result = formatLines(readKarateDocument(document.getText()), {
             indent: options.insertSpaces ? ' '.repeat(options.tabSize) : '\t',
+            embedded: config.get('embedded', false),
             alignTables: config.get('alignTables', true),
             blankLines: config.get<'preserve' | 'single'>('blankLines', 'single')
         }, first, last);

@@ -231,3 +231,107 @@ test('1000-file model rebuild, warm lookup and incremental replacement', () => {
     }
     console.log({ build, incremental, definitionP95: samples.sort((a, b) => a - b)[94] });
 });
+
+test('workspace service indexes 1000 features, suggests evidence types and invalidates dirty files', async () => {
+    const { install, uninstall, stub } = require('./generation-tests/support/vscode-stub.cjs');
+    const noop = () => ({ dispose() {} });
+    const specFile = path.join(root, 'api.json');
+    const files = new Map(Array.from({ length: 999 }, (_, n) => [path.join(root, n + '.feature'), basic]));
+    files.set(file, basic + '\nAnd match response.');
+    files.set(specFile, JSON.stringify(api));
+    const uri = (fsPath) => ({ fsPath, scheme: 'file' });
+    const watch = { onDidCreate: noop, onDidChange: noop, onDidDelete: noop, dispose() {} };
+    let reads = 0;
+    Object.assign(stub.workspace, {
+        createFileSystemWatcher: () => watch,
+        findFiles: async () => [...files.keys()].map(uri),
+        getWorkspaceFolder: () => ({ uri: uri(root) }),
+        fs: {
+            readFile: async (u) => {
+                reads++;
+                return Buffer.from(files.get(u.fsPath));
+            }
+        },
+        textDocuments: [],
+        onDidOpenTextDocument: noop,
+        onDidChangeTextDocument: noop,
+        onDidCloseTextDocument: noop,
+        onDidChangeWorkspaceFolders: noop
+    });
+    Object.assign(stub, {
+        EventEmitter: class {
+            fire() {}
+            dispose() {}
+        },
+        CompletionItem: class {
+            constructor(label) {
+                this.label = label;
+            }
+        },
+        CompletionItemKind: { Property: 1 },
+        Range: class {}
+    });
+    const specData = spec(),
+        op = specData.operations[0];
+    const state = new Map([
+        ['karate.selectedContract:' + root, specFile],
+        [
+            'karate.evidence:' + specFile,
+            {
+                [op.key]: {
+                    schemaVersion: 1,
+                    recordingId: 'run',
+                    contractFingerprint: specData.hash,
+                    operationFingerprint: op.fingerprint,
+                    observedAt: 1,
+                    evidenceStatus: 'current',
+                    fields: { trackingNumber: 'string' }
+                }
+            }
+        ]
+    ]);
+    install();
+    try {
+        const { WorkspaceFactsService } = require('../out/services/language/smart/WorkspaceFacts');
+        const { KarateCompletionProvider } = require('../out/services/language/KarateCompletionProvider');
+        const start = performance.now();
+        const facts = new WorkspaceFactsService({ workspaceState: { get: (k) => state.get(k) } });
+        await facts.ready;
+        const build = performance.now() - start;
+        assert.equal(facts.index.units.size, 1000);
+        const provider = new KarateCompletionProvider(facts);
+        const doc = {
+            fileName: file,
+            uri: uri(file),
+            getText: () => files.get(file),
+            lineAt: (i) => ({ text: files.get(file).split('\n')[i] })
+        };
+        const pos = { line: 6, character: doc.lineAt(6).text.length };
+        const items = await provider.provideCompletionItems(doc, pos);
+        assert.ok(items.some((i) => i.label === 'weight' && i.detail.includes('OpenAPI')));
+        assert.ok(items.some((i) => i.label === 'trackingNumber' && i.detail.includes('Recorded response')));
+        const times = [];
+        for (let i = 0; i < 100; i++) {
+            const start = performance.now();
+            await provider.provideCompletionItems(doc, pos);
+            times.push(performance.now() - start);
+        }
+        const count = reads;
+        files.set(file, files.get(file).replace('shipments', 'orders'));
+        facts.sync(doc);
+        assert.equal(reads, count);
+        assert.equal(facts.complete(file, 6, 'And match response.').length, 0);
+        files.set(file, basic + '\nAnd match response.');
+        facts.sync(doc);
+        const changed = structuredClone(api);
+        changed.components.schemas.Weight.type = 'integer';
+        facts.sync({ fileName: specFile, uri: uri(specFile), getText: () => JSON.stringify(changed) });
+        const updated = await provider.provideCompletionItems(doc, pos);
+        assert.ok(updated.some((i) => i.label === 'weight' && i.detail.includes('integer')));
+        assert.ok(!updated.some((i) => i.label === 'trackingNumber'));
+        console.log({ inMemoryWorkspaceMs: build, warmCompletionP95: times.sort((a, b) => a - b)[94] });
+        facts.dispose();
+    } finally {
+        uninstall();
+    }
+});

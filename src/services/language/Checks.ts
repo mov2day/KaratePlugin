@@ -178,7 +178,9 @@ export function renamePlan(index: Index, s: SymbolInfo, name: string): Point[] {
     }
     const units = [...index.units.values()].filter((v) => index.roots.get(v.file) === index.roots.get(s.file));
     if (
-        units.some((v) => v.links.some((l) => l.dynamic)) ||
+        units.some((v) =>
+            v.links.some((l) => l.dynamic || (index.resolve(l).includes(s.file) && index.resolve(l).length > 1))
+        ) ||
         (!tag && (index.incoming(s.file).length || /\b(?:eval|call|callonce)\b/.test(u.source)))
     ) {
         throw new Error('Dynamic or external usage prevents reliable rename.');
