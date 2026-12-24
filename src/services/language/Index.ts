@@ -1,3 +1,4 @@
+import { matchingRoutes } from '../routeMatch';
 import * as path from 'path';
 import { readKarateDocument } from './parser/KarateDocument';
 import { inferVariable } from './smart/scenarioModel';
@@ -214,19 +215,10 @@ export function indexUnit(file: string, source: string): Unit {
     return u;
 }
 export function matchOperation(request: Request, contract: Contract): Operation[] {
-    const matches = contract.operations.filter((o) => {
-        if (!o.key.startsWith(request.method + ' ')) { return false; }
-        const parts = o.key
-            .slice(o.key.indexOf(' ') + 1)
-            .split('/')
-            .filter(Boolean);
-        return (
-            parts.length === request.parts.length &&
-            parts.every((p, i) => p === request.parts[i] || /^\{[^}]+\}$/.test(p))
-        );
-    });
-    const exact = matches.filter((o) => !o.key.includes('{'));
-    return exact.length ? exact : matches;
+    const matches = matchingRoutes(contract.operations, request.parts, op =>
+        op.key.slice(op.key.indexOf(' /') + 2).split('/')
+    );
+    return matches.filter(op => op.key.startsWith(request.method.toUpperCase() + ' '));
 }
 export function requestAt(u: Unit, line: number): Request | undefined {
     return (

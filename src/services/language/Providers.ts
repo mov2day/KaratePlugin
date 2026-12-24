@@ -485,7 +485,11 @@ export function registerIntelligence(context: vscode.ExtensionContext, facts: Wo
             ''
         ];
         const byOperation = new Map<string, Set<string>>();
-        const removed: Contract = { hash: data.hash, operations: operations.slice(data.operations.length) };
+        // Match removals against the full previous routing table, including unchanged literal paths.
+        const removedKeys = new Set(operations.slice(data.operations.length).map(op => op.key));
+        const addedKeys = new Set(diff.added.map(d => d.method + ' ' + d.path));
+        const prior: Contract = { hash: data.hash, operations: operations.filter(op => !addedKeys.has(op.key)) };
+        const tables = removedKeys.size ? [data, prior] : [data];
         const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(spec))?.uri.fsPath;
         for (const u of index.units.values()) {
             if (index.roots.get(u.file) !== folder) {
@@ -493,12 +497,13 @@ export function registerIntelligence(context: vscode.ExtensionContext, facts: Wo
             }
             let callers: string[] | undefined;
             for (const r of u.requests) {
-                for (const routes of [data, removed]) {
+                for (const routes of tables) {
                     const matches = matchOperation(r, routes);
                     if (matches.length !== 1) {
                         continue;
                     }
                     const key = matches[0].key;
+                    if (routes === prior && !removedKeys.has(key)) { continue; }
                     const rows = byOperation.get(key) ?? new Set<string>();
                     rows.add(relative(u.file) + ':' + (r.line + 1) + ' · ' + scenario(u, r.line));
                     callers ??= index

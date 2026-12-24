@@ -1,3 +1,4 @@
+import { matchingRoutes, routeParameter as variable } from '../routeMatch';
 import { contract, digest, Evidence, recordedShape, Shape } from '../language/Contracts';
 import { createHash } from 'crypto';
 import { load, JSON_SCHEMA } from 'js-yaml';
@@ -16,7 +17,6 @@ type Operation = {
 type Route = { parts: string[]; operations: Operation[] };
 const object = (v: unknown): v is Record<string, unknown> =>
     !!v && typeof v === 'object' && !Array.isArray(v);
-const variable = /^\{[a-zA-Z0-9_.-]+\}$/;
 const literal = /^[a-zA-Z0-9._~-]+$/;
 const methods = /^(get|post|put|delete|patch|head|options|trace)$/;
 
@@ -76,12 +76,9 @@ export function runtimeCoverage(source: string, bundle: RunBundle, base: URL) {
                     continue;
                 }
                 const segments = url.pathname.slice(prefix.length + 1).split('/');
-                const matching = routes.filter(r => r.parts.length === segments.length &&
-                    r.parts.every((p, i) => variable.test(p) ? !!segments[i] : p === segments[i]));
-                // Choose a literal path before looking up its method, so /me cannot fall through to /{id}.
-                const exact = matching.find(r => !r.parts.some(p => variable.test(p)));
+                const matching = matchingRoutes(routes, segments, r => r.parts);
                 const method = exchange.request.method.toUpperCase();
-                const candidates = (exact ? [exact] : matching).flatMap(r => r.operations.filter(o => o.method === method));
+                const candidates = matching.flatMap(r => r.operations.filter(o => o.method === method));
                 if (!candidates.length) { unmatched++; continue; }
                 // Only the colliding operations become unknown; other operations can still be classified.
                 if (candidates.length > 1) {

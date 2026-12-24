@@ -126,7 +126,7 @@ test('route collisions remain ambiguous and literals take precedence', () => {
     });
     const r = indexUnit(file, basic).requests[0];
     assert.equal(matchOperation(r, c).length, 2);
-    assert.equal(matchOperation({ ...r, parts: ['shipments', 'me'] }, c).length, 2);
+    assert.equal(matchOperation({ ...r, parts: ['shipments', 'me'] }, c).length, 0);
 });
 test('schema references, description properties, inherited security and operation isolation', () => {
     const original = spec(),
@@ -389,7 +389,8 @@ test('method-aware static operation matching and valid match subjects',()=>{
         a.paths['/users/{id}']={delete:{},get:{}};
     });
     const request={parts:['users','me'],method:'DELETE'};
-    assert.equal(matchOperation(request,data)[0].key,'DELETE /users/{id}');
+    assert.deepEqual(matchOperation(request,data),[]);
+    assert.equal(matchOperation({...request,parts:['users','123']},data)[0].key,'DELETE /users/{id}');
     assert.equal(matchOperation({...request,method:'GET'},data)[0].key,'GET /users/me');
     const i=workspace(prefix+"* match header Content-Type contains 'json'\n* match xml /item == 'x'\n* match missing == 1");
     const findings=issues(i,i.units.get(file)).filter(f=>f.message.includes('visible declaration'));

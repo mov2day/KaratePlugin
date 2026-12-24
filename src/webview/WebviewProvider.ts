@@ -33,9 +33,9 @@ export class KarateWebviewProvider implements vscode.WebviewViewProvider {
     private _expandedWebview?: vscode.Webview;
     private readonly _managementWebviews = new Set<vscode.Webview>();
     private readonly _readyManagementWebviews = new Set<vscode.Webview>();
-    private _historyManager: HistoryManager | undefined;
-    private _templateManager: TemplateManager | undefined;
-    private _generationService: GenerationService | undefined;
+    private readonly _historyManager: HistoryManager;
+    private readonly _templateManager: TemplateManager;
+    private readonly _generationService: GenerationService;
     private _learnedStyle: KarateStyle | null = null;
     private readonly _workspaceIndexes = new Map<string, WorkspaceIndex>();
     private _activeManagementFolderPath: string | undefined;
@@ -52,8 +52,11 @@ export class KarateWebviewProvider implements vscode.WebviewViewProvider {
     private _specHashManager: SpecHashManager;
 
     constructor(private readonly _extensionUri: vscode.Uri, private readonly _context: vscode.ExtensionContext) {
-        // Initialize SpecHashManager for AI-Powered Test Maintenance
+        // Both views can open first. Keep one set of services for the provider lifetime.
         this._specHashManager = new SpecHashManager(_context);
+        this._historyManager = new HistoryManager(this._context);
+        this._templateManager = new TemplateManager(this._context);
+        this._generationService = new GenerationService(this._context, this._historyManager, this._specHashManager);
     }
 
     public postMessageToWebview(message: any) {
@@ -100,12 +103,6 @@ export class KarateWebviewProvider implements vscode.WebviewViewProvider {
         webview.html = this._getHtmlForWebview(webview, 'sidebar');
         this._managementWebviews.add(webview);
         webviewView.onDidDispose(() => this.removeManagementWebview(webview));
-
-        // Initialize managers
-        // Initialize managers
-        this._historyManager = new HistoryManager(this._context);
-        this._templateManager = new TemplateManager(this._context);
-        this._generationService = new GenerationService(this._context, this._historyManager, this._specHashManager);
 
         this.bindMessageHandler(webview);
     }
@@ -326,14 +323,11 @@ export class KarateWebviewProvider implements vscode.WebviewViewProvider {
     private async handleGenerateFromOpenAPI(filePath: string, useCopilot: boolean, templateId?: string, scenarioTypes?: string[], httpMethods?: string[], customInstruction?: string) {
         try {
             const service = this._generationService;
-            if (!service) {
-                throw new Error('GenerationService not initialized');
-            }
 
             service.setLearnedStyle(this._learnedStyle); // used as the lowest-precedence style layer
             // NOTE: templates no longer shape OpenAPI output; GenerationService reports them as ignored in the summary.
             if (templateId) {
-                const template = await this._templateManager?.getTemplate(templateId);
+                const template = await this._templateManager.getTemplate(templateId);
                 service.setTemplate(template?.content || null);
             } else {
                 service.setTemplate(null);
@@ -368,13 +362,10 @@ export class KarateWebviewProvider implements vscode.WebviewViewProvider {
     private async handleGenerateFromConfluence(pageUrl: string, useCopilot: boolean, templateId?: string) {
         try {
             const service = this._generationService;
-            if (!service) {
-                throw new Error('GenerationService not initialized');
-            }
 
             service.setLearnedStyle(this._learnedStyle);
             if (templateId) {
-                const template = await this._templateManager?.getTemplate(templateId);
+                const template = await this._templateManager.getTemplate(templateId);
                 service.setTemplate(template?.content || null);
             } else {
                 service.setTemplate(null);
@@ -404,13 +395,10 @@ export class KarateWebviewProvider implements vscode.WebviewViewProvider {
     private async handleGenerateCombined(openApiPath: string, confluenceUrl: string, useCopilot: boolean, templateId?: string, scenarioTypes?: string[], httpMethods?: string[], customInstruction?: string) {
         try {
             const service = this._generationService;
-            if (!service) {
-                throw new Error('GenerationService not initialized');
-            }
 
             service.setLearnedStyle(this._learnedStyle);
             if (templateId) {
-                const template = await this._templateManager?.getTemplate(templateId);
+                const template = await this._templateManager.getTemplate(templateId);
                 service.setTemplate(template?.content || null);
             } else {
                 service.setTemplate(null);
@@ -504,21 +492,18 @@ export class KarateWebviewProvider implements vscode.WebviewViewProvider {
 
     private async sendHistory() {
         const historyManager = this._historyManager;
-        if (!historyManager) { return; }
         const history = historyManager.getHistory();
         this.sendMessage({ type: 'history', data: history });
     }
 
     private async sendTemplates() {
         const templateManager = this._templateManager;
-        if (!templateManager) { return; }
         const templates = templateManager.getAllTemplates();
         this.sendMessage({ type: 'templates', data: templates });
     }
 
     private async handleSaveTemplate(template: any) {
         const templateManager = this._templateManager;
-        if (!templateManager) { return; }
         await templateManager.saveCustomTemplate(template);
         await this.sendTemplates();
         vscode.window.showInformationMessage(`Template "${template.name}" saved.`);
