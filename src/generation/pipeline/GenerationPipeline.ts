@@ -143,7 +143,7 @@ export async function runPipeline(i: PipelineInput): Promise<PipelineResult> {
     const warnings: string[] = [];
     const full = (p: string): string => (i.root && !isAbsolute(p) ? joinPath(i.root, p) : joinPath(p));
     const cpRoot = joinPath(project.classpathRoot);
-    const classpathRel = (p: string): string | undefined => (p.startsWith(`${cpRoot}/`) ? p.slice(cpRoot.length + 1) : undefined);
+    const classpathRel = (p: string): string | undefined => !cpRoot ? p : (p.startsWith(`${cpRoot}/`) ? p.slice(cpRoot.length + 1) : undefined);
 
     // (1) scaffold
     progress('Planning project scaffold', 5);
@@ -159,7 +159,7 @@ export async function runPipeline(i: PipelineInput): Promise<PipelineResult> {
         const plan = planOpenApi(model, config, i.planOptions);
         planned = [...plan.features, ...(i.extraFeatures ?? [])];
         warnings.push(...plan.warnings);
-        for (const f of plan.files) {dataFiles.push({ path: joinPath(cpRoot, f.path), content: f.content, owner: f.owner });}
+        for (const f of plan.files) {dataFiles.push({ path: joinPath(cpRoot, f.path), content: f.content, owner: 'generated' });}
     } else {
         throw new Error(`runPipeline: mode "${i.mode}" requires "scenarios"`);
     }
@@ -354,7 +354,7 @@ export async function runPipeline(i: PipelineInput): Promise<PipelineResult> {
     // (7) write
     progress('Writing files', 80);
     const files: WriteFile[] = [
-        ...uniqueSupport.map(f => ({ path: full(f.path), content: f.content, owner: f.owner })),
+        ...(dryRunFailed ? [] : uniqueSupport.map(f => ({ path: full(f.path), content: f.content, owner: f.owner }))),
         ...featureFiles.map(f => dryRunFailed
             ? { ...f, content: `# Draft: Karate v2 dry run failed; review before use\n${f.content}`, forceSideBySide: true }
             : f)

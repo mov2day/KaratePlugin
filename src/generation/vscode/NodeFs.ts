@@ -73,10 +73,15 @@ export function workspaceNodeFs(workspaceRoot: string): WritableFs {
             if (!insideRealRoot(realCursor)) {rejectEscapedWrite(target, realCursor);}
         }
     };
+    const readable = (p: string): string => {
+        const target = confined(p);
+        if (!insideRealRoot(fs.realpathSync(target))) {throw new Error('Read outside workspace root');}
+        return target;
+    };
     return {
-        exists: p => fs.existsSync(confined(p)),
-        read: p => fs.readFileSync(confined(p), 'utf8'),
-        list: p => fs.readdirSync(confined(p)),
+        exists: p => fs.existsSync(confined(p)) && !!readable(p),
+        read: p => fs.readFileSync(readable(p), 'utf8'),
+        list: p => fs.readdirSync(readable(p)),
         write: (p, content) => {
             const safe = confined(p);
             ensureSafeWritePath(safe);

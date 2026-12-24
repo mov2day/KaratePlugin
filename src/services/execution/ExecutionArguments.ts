@@ -16,7 +16,7 @@ function scenarioTarget(options: TestExecutionOptions, target: string): string {
 /** Build the common Karate option grammar used by CLI and karate.options. */
 export function buildKarateArguments(options: TestExecutionOptions, configDir?: string): string[] {
     const args: string[] = [];
-    if (options.tags?.length) args.push('--tags', options.tags.map(tag => `@${tag.replace(/^@/, '')}`).join(','));
+    if (options.tags?.length) args.push('--tags', options.tags.map(tag => tag.startsWith('~@') ? tag : `@${tag.replace(/^@/, '')}`).join(','));
     if (options.parallel && options.parallel > 1) args.push('--threads', String(options.parallel));
     if (configDir) args.push('--configdir', configDir);
 

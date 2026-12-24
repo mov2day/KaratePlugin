@@ -16,6 +16,7 @@ export interface Operation {
 export interface Contract {
     hash: string;
     operations: Operation[];
+    paths?: string[];
 }
 export type Snapshot = (Pick<Operation, 'key' | 'fingerprint' | 'fields' | 'required'> & {request?: Shape})[];
 export const digest = (s: string) => 'sha256:' + createHash('sha256').update(s).digest('hex');
@@ -31,12 +32,16 @@ export function contract(source: string): Contract {
     const lines = source.split(/\r?\n/);
     const locations = new Map<string, number>();
     let path = '';
+    let pathIndent = -1;
     lines.forEach((s, i) => {
+        const indent = s.search(/\S/);
+        if (indent >= 0 && indent <= pathIndent) {path = '';}
         const name = /^\s*["']?([^"']+?)["']?\s*:/.exec(s)?.[1];
         if (name?.startsWith('/')) {
             path = name;
+            pathIndent = indent;
             locations.set(path, i);
-        } else if (name && /^(get|put|post|patch|head|delete|options|trace)$/.test(name)) {
+        } else if (path && name && /^(get|put|post|patch|head|delete|options|trace)$/.test(name)) {
             locations.set(name.toUpperCase() + ' ' + path, i);
         }
     });
@@ -148,7 +153,7 @@ export function contract(source: string): Contract {
                             canonical(
                                 x,
                                 depth + 1,
-                                ['properties', 'headers', 'mapping', 'content', 'securitySchemes'].includes(k)
+                                ['properties', 'dependentRequired', 'dependentSchemas', 'patternProperties', 'headers', 'mapping', 'content', 'securitySchemes'].includes(k)
                             )
                         ];
                     });
@@ -194,7 +199,7 @@ export function contract(source: string): Contract {
             });
         }
     }
-    return { hash: digest(source), operations };
+    return { hash: digest(source), operations, paths: Object.keys(dict(root.paths)) };
 }
 export function snapshot(c: Contract): Snapshot {
     return c.operations.map(({ key, fingerprint, fields, required, request }) => ({ key, fingerprint, fields, required, request }));
@@ -233,7 +238,7 @@ export function compare(before: Snapshot, after: Contract): SpecDiff {
                 for (const [name, type] of Object.entries(a.request ?? {})) {
                     const now = b.request[name];
                     if (now && type !== now) {
-                        details.push({field:'Request '+name+' '+type+' → '+now,oldValue:type,newValue:now,isBreaking:true});
+                        details.push({field:'Request '+name+' '+type+' → '+now,oldValue:type,newValue:now,isBreaking:!(type === 'integer' && now === 'number')});
                     }
                 }
                 for (const [name, type] of Object.entries(a.fields)) {

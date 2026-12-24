@@ -46,6 +46,8 @@ export function readMutationConfig(root: string): Config {
         || (config.include !== undefined && (!Array.isArray(config.include) || config.include.some(f => typeof f !== 'string')))
         || (config.rules !== undefined && !Array.isArray(config.rules))
         || (config.dependencies !== undefined && typeof config.dependencies !== 'boolean')
+        || config.gates === null || typeof gates !== 'object' || Array.isArray(gates)
+        || (gates.categories !== undefined && (!gates.categories || typeof gates.categories !== 'object' || Array.isArray(gates.categories)))
         || Object.keys(gates).some(k => !['minimum', 'categories', 'maxInconclusive', 'maxDrop', 'failOnPartial'].includes(k))
         || (gates.minimum !== undefined && !percent(gates.minimum)) || (gates.maxDrop !== undefined && !percent(gates.maxDrop))
         || (gates.failOnPartial !== undefined && typeof gates.failOnPartial !== 'boolean')
@@ -104,6 +106,7 @@ export async function runWorkspace(folder: string, options: Options) {
         }
         if (!parsed.scenarios.length) { entries.push({ file, line: 1, error: 'No scenarios' }); }
         for (const scenario of parsed.scenarios) {
+            if (scenario.ignored) {continue;}
             let line = scenario.line + 1;
             let session: WorkbenchSession | undefined;
             let issue = 'Cannot initialize mutation runtime';
@@ -160,7 +163,7 @@ export async function runWorkspace(folder: string, options: Options) {
                         targets.push(fingerprint({
                             file, scenario: scenario.name, method: i, verb: methodVerb(scenario.steps[frame.index].text),
                             request: [...parsed.background, ...scenario.steps.slice(i ? frames[i - 1].index + 1 : 0, frame.index)]
-                                .filter(isRequestSetup).map(step => step.text),
+                                .filter(step => isRequestSetup(step) || /^(?:def|copy|text|json|set)\s/.test(step.text)).map(step => step.text),
                             environment: options.live ? launch.env ?? '' : undefined,
                             contract,
                             // Preserve duplicate mutations but ignore traversal order, values and replay outcomes.

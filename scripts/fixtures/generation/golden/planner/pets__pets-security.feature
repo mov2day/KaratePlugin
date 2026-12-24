@@ -15,7 +15,7 @@ Feature: Pets API - Security
   @security @op=createPet @domain=pets
   Scenario: Create a pet - rejects an unauthenticated request with 401
     # source: POST /pets
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets'
     And request payload
@@ -42,7 +42,7 @@ Feature: Pets API - Security
   Scenario: Update a pet - rejects an unauthenticated request with 401
     # source: PUT /pets/{petId}
     * def petId = 1
-    * def payload = karate.copy(read('classpath:data/pets.json')['updatePet'])
+    * copy payload = read('classpath:data/pets.json')['updatePet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets', petId
     And request payload

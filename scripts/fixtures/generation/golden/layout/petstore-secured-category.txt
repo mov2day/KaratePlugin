@@ -19,7 +19,7 @@ Feature: Pets API
   @positive @op=createPet @domain=pets
   Scenario: Create a pet - returns 201
     # source: POST /pets
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets'
     And request payload
@@ -42,7 +42,7 @@ Feature: Pets API
     # source: PUT /pets/{petId}
     # Assumes a resource with this id exists in the target environment
     * def petId = 1
-    * def payload = karate.copy(read('classpath:data/pets.json')['updatePet'])
+    * copy payload = read('classpath:data/pets.json')['updatePet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets', petId
     And request payload
@@ -71,7 +71,7 @@ Feature: Pets API - Edge
   @edge @op=createPet @domain=pets
   Scenario Outline: Create a pet - accepts every allowed value of 'status'
     # source: POST /pets
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Buddy-' + karate.uuid()
     * set payload.status = statusValue
     Given path 'pets'
@@ -91,7 +91,7 @@ Feature: Pets API - Edge
     # source: PUT /pets/{petId}
     # Assumes a resource with this id exists in the target environment
     * def petId = 1
-    * def payload = karate.copy(read('classpath:data/pets.json')['updatePet'])
+    * copy payload = read('classpath:data/pets.json')['updatePet']
     * set payload.name = 'Buddy-' + karate.uuid()
     * set payload.status = statusValue
     Given path 'pets', petId
@@ -136,7 +136,7 @@ Feature: Pets API - CRUD lifecycle
   Scenario: Pets lifecycle - create, read, update, delete
     # source: POST /pets
     # Covers: GET /pets/{petId}, PUT /pets/{petId}, DELETE /pets/{petId}
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets'
     And request payload
@@ -149,7 +149,7 @@ Feature: Pets API - CRUD lifecycle
     Then status 200
     And match response == read('classpath:schemas/pets.json')
     And match response.name == payload.name
-    * def updatePayload = karate.copy(read('classpath:data/pets.json')['updatePet'])
+    * copy updatePayload = read('classpath:data/pets.json')['updatePet']
     * set updatePayload.name = 'Buddy-' + karate.uuid()
     Given path 'pets', petId
     And request updatePayload
@@ -183,7 +183,7 @@ Feature: Pets API - Security
   @security @op=createPet @domain=pets
   Scenario: Create a pet - rejects an unauthenticated request with 401
     # source: POST /pets
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets'
     And request payload
@@ -210,7 +210,7 @@ Feature: Pets API - Security
   Scenario: Update a pet - rejects an unauthenticated request with 401
     # source: PUT /pets/{petId}
     * def petId = 1
-    * def payload = karate.copy(read('classpath:data/pets.json')['updatePet'])
+    * copy payload = read('classpath:data/pets.json')['updatePet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets', petId
     And request payload

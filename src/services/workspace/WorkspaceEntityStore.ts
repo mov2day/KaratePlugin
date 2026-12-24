@@ -215,6 +215,7 @@ export class WorkspaceEntityStore {
         for (let attempt = 0; attempt < 20; attempt++) {
             try {
                 descriptor = fs.openSync(lockPath, 'wx');
+                fs.writeFileSync(descriptor, String(process.pid));
                 break;
             } catch (error: unknown) {
                 if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
@@ -222,6 +223,11 @@ export class WorkspaceEntityStore {
                 // abandoned so an interrupted migration can recover on the next activation.
                 try {
                     if (Date.now() - fs.statSync(lockPath).mtimeMs > 30_000) {
+                        const owner = Number(fs.readFileSync(lockPath, 'utf8'));
+                        if (Number.isSafeInteger(owner) && owner > 0) {
+                            try { process.kill(owner, 0); break; }
+                            catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {break;} }
+                        }
                         fs.unlinkSync(lockPath);
                         continue;
                     }

@@ -276,7 +276,7 @@ module.exports = [
             assert.deepEqual(data.createPet, { name: 'Buddy', tag: 'dog', status: 'available' });
             const create = bySource(planned, 'POST /pets').find(s => s.category === 'positive');
             const texts = create.steps.map(x => x.text);
-            assert.ok(texts.includes("def payload = karate.copy(read('classpath:data/pets.json')['createPet'])"));
+            assert.ok(texts.includes("copy payload = read('classpath:data/pets.json')['createPet']"));
             assert.ok(texts.includes("set payload.name = 'Buddy-' + karate.uuid()"));
             assert.ok(texts.includes('request payload'));
             assert.ok(!texts.some(x => /set payload\.(tag|status)/.test(x)));

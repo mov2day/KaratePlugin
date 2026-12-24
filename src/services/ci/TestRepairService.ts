@@ -24,7 +24,11 @@ export class TestRepairService {
             return false;
         }
 
-        const featurePath = path.join(workspaceRoot, payload.featurePath);
+        const featurePath = path.resolve(workspaceRoot, payload.featurePath);
+        const inside = () => {
+            const rel = path.relative(fs.realpathSync(workspaceRoot), fs.realpathSync(featurePath));
+            return !path.isAbsolute(rel) && !rel.split(path.sep).includes('..') && rel.endsWith('.feature');
+        };
 
         if (!fs.existsSync(featurePath)) {
             logger.error(`TestRepairService: feature file not found: ${featurePath}`);
@@ -33,11 +37,13 @@ export class TestRepairService {
         }
 
         try {
+            if (!inside()) {return false;}
             const originalContent = fs.readFileSync(featurePath, 'utf-8');
 
             // Backup if configured
             if (this.shouldBackup()) {
                 const backupPath = featurePath + '.bak';
+                if (fs.lstatSync(backupPath, { throwIfNoEntry: false })?.isSymbolicLink()) {return false;}
                 fs.writeFileSync(backupPath, originalContent);
                 logger.info(`TestRepairService: backup created at ${backupPath}`);
             }
@@ -69,7 +75,10 @@ export class TestRepairService {
             }
 
             if (this.shouldAutoApply()) {
-                // Auto-apply: replace scenario in file
+                if (!inside() || fs.readFileSync(featurePath, 'utf8') !== originalContent ||
+                    vscode.workspace.textDocuments?.some(d => d.uri.fsPath === featurePath && d.isDirty)) {
+                    throw new Error('Feature changed during repair. Review and retry.');
+                }
                 fs.writeFileSync(featurePath, updatedContent);
                 logger.info(`TestRepairService: auto-applied fix to ${featurePath}`);
                 vscode.window.showInformationMessage(

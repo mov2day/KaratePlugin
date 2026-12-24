@@ -209,7 +209,11 @@ export function renamePlan(index: Index, s: SymbolInfo, name: string): Point[] {
     }
     const refs = index.references(s);
     if (
-        refs.some((r) => r.file !== s.file) ||
+        refs.some((r) => {
+            if (r.file !== s.file) {return true;}
+            const line = u.source.split(/\r?\n/)[r.line];
+            return /[{,]\s*$/.test(line.slice(0, r.col)) && /^\s*[,}]/.test(line.slice(r.col + s.name.length));
+        }) ||
         u.source.split(new RegExp('\\b' + s.name + '\\b')).length !== refs.length + 2
     ) {
         throw new Error('Unresolved occurrences prevent a safe rename.');

@@ -39,7 +39,6 @@ function baseConfigJs(urlVar: string, baseUrl: string, envJson: boolean): string
         ...head,
         "  karate.configure('connectTimeout', 5000);",
         "  karate.configure('readTimeout', 30000);",
-        "  karate.configure('logging', { console: { level: 'info' }, report: { level: 'info' } });",
         '  return config;',
         '}',
         ''

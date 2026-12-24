@@ -9,7 +9,7 @@ Feature: Pets API - CRUD lifecycle
   Scenario: Pets lifecycle - create, read, update, delete
     # source: POST /pets
     # Covers: GET /pets/{petId}, PUT /pets/{petId}, DELETE /pets/{petId}
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets'
     And request payload
@@ -22,7 +22,7 @@ Feature: Pets API - CRUD lifecycle
     Then status 200
     And match response == read('classpath:schemas/pets.json')
     And match response.name == payload.name
-    * def updatePayload = karate.copy(read('classpath:data/pets.json')['updatePet'])
+    * copy updatePayload = read('classpath:data/pets.json')['updatePet']
     * set updatePayload.name = 'Buddy-' + karate.uuid()
     Given path 'pets', petId
     And request updatePayload

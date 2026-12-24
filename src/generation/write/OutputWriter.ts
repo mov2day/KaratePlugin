@@ -93,20 +93,23 @@ export const OutputWriter = {
                     throw new Error(`Refusing to write path outside the workspace: ${file.path}`);
                 }
                 const out = render(file, options.generatorVersion);
+                // Review siblings remain visible in editors but must never execute in a folder run.
+                const review = file.path.endsWith('.feature')
+                    ? render({ ...file, content: '@ignore\n' + file.content }, options.generatorVersion) : out;
                 if (file.forceSideBySide) {
                     const generatedPath = siblingPath(file.path, fsApi, history);
-                    fsApi.write(generatedPath, out.text);
-                    history.set(generatedPath, out.hash);
+                    fsApi.write(generatedPath, review.text);
+                    history.set(generatedPath, review.hash);
                     report.sideBySide.push({ path: file.path, generatedPath });
                     continue;
                 }
                 if (!fsApi.exists(file.path)) {
                     fsApi.write(file.path, out.text);
-                    history.set(file.path, out.hash);
+                    history.set(file.path, file.owner === 'user' ? 'user' : out.hash);
                     report.created.push(file.path);
                     continue;
                 }
-                if (file.owner === 'user') {
+                if (file.owner === 'user' || history.get(file.path) === 'user') {
                     report.skippedExisting.push(file.path);
                     continue;
                 }
@@ -118,8 +121,8 @@ export const OutputWriter = {
                     report.updated.push(file.path);
                 } else {
                     const generatedPath = siblingPath(file.path, fsApi, history);
-                    fsApi.write(generatedPath, out.text);
-                    history.set(generatedPath, out.hash);
+                    fsApi.write(generatedPath, review.text);
+                    history.set(generatedPath, review.hash);
                     report.sideBySide.push({ path: file.path, generatedPath });
                 }
             } catch (e) {

@@ -47,7 +47,7 @@ export class ProjectExecutionResolver {
         }
 
         const requested = options.buildTool || preferences.defaultBuildTool || 'auto';
-        const candidates = targetPaths.map(target => this.findNearestProject(target, normalizedWorkspace));
+        const candidates = targetPaths.map(target => this.findNearestProject(target, normalizedWorkspace, requested === 'auto'));
         const discoveredRoots = new Set(candidates.filter(Boolean).map(candidate => candidate!.projectRoot));
         if (discoveredRoots.size > 1) {
             throw new Error('The selected targets belong to different build modules. Run each module separately.');
@@ -104,12 +104,12 @@ export class ProjectExecutionResolver {
         });
     }
 
-    private static findNearestProject(targetPath: string, workspaceRoot: string): { strategy: ExecutionStrategy; projectRoot: string; buildFile: string } | undefined {
+    private static findNearestProject(targetPath: string, workspaceRoot: string, auto: boolean): { strategy: ExecutionStrategy; projectRoot: string; buildFile: string } | undefined {
         let current = this.startDirectory(targetPath);
         while (this.isWithin(workspaceRoot, current)) {
             const pom = path.join(current, 'pom.xml');
             const gradle = ['build.gradle', 'build.gradle.kts'].map(file => path.join(current, file)).find(fs.existsSync);
-            if (fs.existsSync(pom) && gradle) {
+            if (auto && fs.existsSync(pom) && gradle) {
                 throw new Error(`Both Maven and Gradle builds were found in ${current}. Select an explicit build tool.`);
             }
             if (fs.existsSync(pom)) return { strategy: 'maven', projectRoot: current, buildFile: pom };

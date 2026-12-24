@@ -120,7 +120,8 @@ export class CIFailureIngestor {
                 const payload = JSON.parse(body) as CIFailurePayload;
 
                 // Validate required fields
-                if (!payload.featurePath || !payload.scenarioName || !payload.failedStep || !payload.errorMessage) {
+                if (!payload || [payload.featurePath, payload.scenarioName, payload.failedStep, payload.errorMessage]
+                    .some(value => typeof value !== 'string' || !value.trim())) {
                     res.writeHead(400, { 'Content-Type': 'application/json' });
                     res.end(JSON.stringify({
                         error: 'Missing required fields: featurePath, scenarioName, failedStep, errorMessage'

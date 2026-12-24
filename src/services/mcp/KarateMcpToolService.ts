@@ -398,6 +398,12 @@ export class KarateMcpToolService {
             return null;
         }
 
+        let ancestor = resolved;
+        while (!fs.existsSync(ancestor)) {
+            if (fs.lstatSync(ancestor, { throwIfNoEntry: false })?.isSymbolicLink() || ancestor === path.dirname(ancestor)) {return null;}
+            ancestor = path.dirname(ancestor);
+        }
+        if (!this.isInsideWorkspace(fs.realpathSync(ancestor), fs.realpathSync(workspaceRoot))) {return null;}
         if (expected !== 'either') {
             if (fs.existsSync(resolved)) {
                 const stat = fs.statSync(resolved);

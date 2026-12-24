@@ -153,7 +153,7 @@ export function indexUnit(file: string, source: string): Unit {
                 type: inferVariable(def[2], def[1], def[3] ?? '').shape
             });
         }
-        const masked = text.replace(quoted, blank);
+        const masked = text.replace(quoted, blank).replace(/\/\/.*/, '');
         for (const m of masked.matchAll(/\b(?:karate\.)?read\s*\(/g)) {
             const start = m.index! + m[0].length;
             const value = /^\s*(['"])([^'"\r\n]+)\1\s*\)/.exec(text.slice(start))?.[2];
@@ -215,21 +215,25 @@ export function indexUnit(file: string, source: string): Unit {
     return u;
 }
 export function matchOperation(request: Request, contract: Contract): Operation[] {
+    if (contract.paths?.includes('/' + request.parts.join('/')) && !request.parts.includes('*')) {
+        return contract.operations.filter(op => op.key === request.method.toUpperCase() + ' /' + request.parts.join('/'));
+    }
     const matches = matchingRoutes(contract.operations, request.parts, op =>
-        op.key.slice(op.key.indexOf(' /') + 2).split('/')
+        op.key.slice(op.key.indexOf(' /') + 2).split('/').filter(Boolean)
     );
     return matches.filter(op => op.key.startsWith(request.method.toUpperCase() + ' '));
 }
 export function requestAt(u: Unit, line: number): Request | undefined {
     return (
-        u.requests.find((r) => r.pathLine <= line && r.line >= line) ??
+        (!/\bresponse(?:Status|Headers|Bytes|Time)?\b/.test(u.steps.get(line) ?? '') ?
+            u.requests.find((r) => r.pathLine <= line && r.line >= line) : undefined) ??
         [...u.requests]
             .reverse()
             .find(
                 (r) =>
                     r.scope === u.scopes[line] &&
                     r.line <= line &&
-                    ![...u.steps].some(([n, t]) => n > r.line && n <= line && /^(path|method|url)\b/.test(t))
+                    ![...u.steps].some(([n, t]) => n > r.line && n <= line && /^method\b/.test(t))
             )
     );
 }

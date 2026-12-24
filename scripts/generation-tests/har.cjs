@@ -172,12 +172,12 @@ module.exports = [
         }
     },
     {
-        name: 'har: request JSON bodies are data files read with karate.copy; inline when externalize is false',
+        name: 'har: request JSON bodies are data files read with native copy; inline when externalize is false',
         run() {
             const b = build();
             assert.ok(b.files.every(f => f.owner === 'user' && f.path.startsWith('data/order-journey-')));
             assert.ok(b.files.length >= 2);
-            assert.match(featureText(b), /karate\.copy\(read\('classpath:data\/order-journey-\d+\.json'\)\)/);
+            assert.match(featureText(b), /copy body\d+ = read\('classpath:data\/order-journey-\d+\.json'\)/);
             const inline = build(journey(), opts({ config: config({ data: { smart: true, externalize: false } }) }));
             assert.equal(inline.files.length, 0);
             const t = featureText(inline, config({ data: { smart: true, externalize: false } }));

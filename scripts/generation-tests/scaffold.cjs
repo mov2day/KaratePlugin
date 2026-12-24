@@ -41,6 +41,7 @@ module.exports = [
         run() {
             const m = byPath(plan());
             assert.ok(m['src/test/java/karate-config.js']);
+            assert.doesNotMatch(m['src/test/java/karate-config.js'].content, /configure\('logging',\s*\{/);
             assert.ok(m['src/test/java/karate-config-dev.js']);
             assert.ok(m['src/test/java/karate-config-staging.js']);
             assert.ok(m['src/test/java/common/utils.feature']);

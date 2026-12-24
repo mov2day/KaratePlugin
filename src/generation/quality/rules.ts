@@ -126,6 +126,7 @@ const sec001: Rule = {
 };
 
 function hasSecretKey(text: string): boolean {
+    if (/(?:^|[^\w])['"]?(?:password|passwd|secret|client[_-]?secret|api[_-]?key|access[_-]?token|token)['"]?\s*[:=]\s*-?\d+(?:\.\d+)?(?:e[+-]?\d+)?\s*(?:[,}]|$)/i.test(text)) {return true;}
     SECRET_KEY.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = SECRET_KEY.exec(text)) !== null) {

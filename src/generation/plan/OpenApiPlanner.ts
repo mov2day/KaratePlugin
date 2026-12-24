@@ -481,7 +481,7 @@ class Planner {
         this.data.set(domain, entries);
         const steps: KarateStep[] = [];
         if (this.config.data.externalize) {
-            steps.push(st('*', `def ${pv} = karate.copy(read('classpath:data/${this.dir}${domain}.json')[${jsLiteral(op.id)}])`));
+            steps.push(st('*', `copy ${pv} = read('classpath:data/${this.dir}${domain}.json')[${jsLiteral(op.id)}]`));
         } else {
             steps.push(st('*', `def ${pv} =`, { docString: JSON.stringify(value, null, 2) }));
         }

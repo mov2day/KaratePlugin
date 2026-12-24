@@ -477,7 +477,7 @@ export function buildHarModel(entries: CapturedRequest[], opts: HarModelOptions)
                     } else {
                         const file = `data/${nameSlug}-${n}.json`;
                         files.push({ path: file, content: `${JSON.stringify(converted, null, 2)}\n`, owner: 'user' });
-                        pre.push(st('*', `def ${bodyVar} = karate.copy(read('classpath:${file}'))`));
+                        pre.push(st('*', `copy ${bodyVar} = read('classpath:${file}')`));
                         for (const s of subs) {sets.push(st('*', `set ${bodyVar}${s.acc} = ${s.expr}`));}
                         bodySteps.push(st('And', `request ${bodyVar}`));
                     }

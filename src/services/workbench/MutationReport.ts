@@ -70,7 +70,7 @@ export function writeReports(dir: string, entries: RunEntry[], scopeId: string, 
     fs.mkdirSync(dir, { recursive: true });
     const write = (file: string, data: string) => {
         const dest = path.join(dir, file);
-        if (fs.existsSync(dest) && fs.lstatSync(dest).isSymbolicLink()) { throw new Error('Refusing report symlink'); }
+        if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isSymbolicLink()) { throw new Error('Refusing report symlink'); }
         fs.writeFileSync(dest, data, { mode: 0o600 });
     };
     write('mutations.json', JSON.stringify(payload, null, 2));

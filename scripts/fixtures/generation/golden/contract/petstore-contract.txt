@@ -24,7 +24,7 @@ Feature: Pets API
   @positive @op=createPet @domain=pets
   Scenario: Create a pet - returns 201
     # source: POST /pets
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Sample name-' + karate.uuid()
     Given path 'pets'
     And request payload
@@ -38,7 +38,7 @@ Feature: Pets API
   @negative @op=createPet @domain=pets
   Scenario: Create a pet - rejects missing required field 'name' with 400
     # source: POST /pets
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Sample name-' + karate.uuid()
     * remove payload.name
     Given path 'pets'
@@ -88,7 +88,7 @@ Feature: Pets API - Security
   @security @op=createPet @domain=pets
   Scenario: Create a pet - rejects an unauthenticated request with 401
     # source: POST /pets
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Sample name-' + karate.uuid()
     Given path 'pets'
     And request payload
