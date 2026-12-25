@@ -290,7 +290,7 @@ export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions
     const selection = (typeName: string, depth: number): Selection => {
         const def = types[typeName];
         const typename: Selection = { lines: ['__typename'], match: { __typename: '#string' } };
-        if (def?.kind === 'union' && def.possibleTypes.length) {
+        if ((def?.kind === 'union' || def?.kind === 'interface') && def.possibleTypes.length) {
             typename.match.__typename = `#string? ${JSON.stringify(def.possibleTypes)}.includes(_)`;
         }
         if (!def || def.kind !== 'object' && def.kind !== 'interface') {return typename;}
@@ -395,7 +395,7 @@ export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions
     };
 
     const requestSteps = (text: string, variables: Obj | undefined): KarateStep[] => {
-        const steps: KarateStep[] = [st('Given', endpoint.endsWith('/') ? `url ${config.config.urlVariable} + ${q('/' + endpoint)}` : `path ${q(endpoint)}`), st('And', 'text query =', { docString: text })];
+        const steps: KarateStep[] = [st('Given', endpoint.endsWith('/') || /%[0-9a-f]{2}/i.test(endpoint) ? `url ${config.config.urlVariable} + ${q('/' + endpoint)}` : `path ${q(endpoint)}`), st('And', 'text query =', { docString: text })];
         if (variables && Object.keys(variables).length > 0) {
             const one = lit(variables);
             steps.push(one.length <= MAX_INLINE ? st('And', `def variables = ${one}`) : st('And', 'def variables =', { docString: JSON.stringify(variables, null, 2) }));

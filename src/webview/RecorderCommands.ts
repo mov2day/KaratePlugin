@@ -1,3 +1,4 @@
+import { digest } from '../services/language/Contracts';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -186,9 +187,12 @@ export class RecorderCommands implements vscode.Disposable {
         const key = 'karate.evidence:' + selected[0].fsPath;
         const id = Object.values(result.evidence)[0]?.recordingId;
         if (id) {
+            const legacy = digest(JSON.stringify(bundle));
             const binding = 'karate.recordingEvidence:v2:' + id;
             const original = this.context.workspaceState.get<typeof result.evidence>(binding)
-                ?? this.context.workspaceState.get<typeof result.evidence>(key + ':' + id);
+                ?? this.context.workspaceState.get<typeof result.evidence>(key + ':' + id)
+                ?? this.context.workspaceState.get<typeof result.evidence>('karate.recordingEvidence:' + legacy)
+                ?? this.context.workspaceState.get<typeof result.evidence>(key + ':' + legacy);
             if (!original) {await this.context.workspaceState.update(binding, result.evidence);}
             else {
                 for (const [operation, evidence] of Object.entries(result.evidence)) {

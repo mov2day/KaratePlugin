@@ -163,9 +163,17 @@ export async function runWorkspace(folder: string, options: Options) {
                         const setup = [...parsed.background, ...scenario.steps.slice(0, frame.index)];
                         const routes = setup.filter(step => /^(?:\*|Given|When|Then|And|But)\s+(?:url|path|params?)\s/i.test(step.text));
                         const names = new Set(routes.flatMap(step => step.text.replace(/(['"]).*?\1/g, '').match(/[a-z_$][\w$]*/gi) ?? []));
+                        const inputs: string[] = [];
+                        for (const route of routes) {
+                            for (const [, fn, arg] of route.text.matchAll(/\b(read|karate\.get)\(\s*['"]([^'"]+)['"]/g)) {
+                                if (fn === 'karate.get') {names.add(arg.split('.')[0]); continue;}
+                                const source = path.resolve(path.dirname(feature), arg);
+                                inputs.push(fingerprint(fs.readFileSync(local(root, source), 'utf8')));
+                            }
+                        }
                         const resolved = Object.fromEntries(Object.entries(frame.variables).filter(([key]) => names.has(key)));
                         targets.push(fingerprint({
-                            resolved,
+                            resolved, inputs,
                             file, scenario: scenario.name, method: i, verb: methodVerb(scenario.steps[frame.index].text),
                             request: [...parsed.background, ...scenario.steps.slice(i ? frames[i - 1].index + 1 : 0, frame.index)]
                                 .filter(step => isRequestSetup(step) || /^(?:def|copy|text|json|set)\s/i.test(step.text.replace(/^\s*(?:\*|Given|When|Then|And|But)\s+/i, ''))).map(step => step.text),

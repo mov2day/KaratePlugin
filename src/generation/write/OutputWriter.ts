@@ -96,7 +96,8 @@ export const OutputWriter = {
                 if (file.path.endsWith('.feature')) {
                     for (const support of report.sideBySide) {
                         if (support.path.endsWith('.feature')) {continue;}
-                        content = content.replace(/(\bread\(\s*['"]classpath:)([^'"]+)(['"]\s*\))/g, (original, prefix, ref, suffix) => {
+                        content = content.replace(/"""[\s\S]*?"""|#[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|(\bread\(\s*['"]classpath:)([^'"]+)(['"]\s*\))/g, (original, prefix, ref, suffix) => {
+                            if (!prefix) {return original;}
                             if (support.path !== ref && !support.path.endsWith('/' + ref)) {return original;}
                             return prefix + support.generatedPath.slice(support.path.length - ref.length) + suffix;
                         });

@@ -37,6 +37,17 @@ export function allowedUrl(value: string, connection: Pick<ScoutConnection, 'all
 }
 
 export function redactText(value: string): string {
+    const boundary = /^--([^\r\n]+)\r?\n/.exec(value)?.[1];
+    if (boundary && /content-disposition:\s*form-data/i.test(value)) {
+        const delimiter = '--' + boundary;
+        value = value.split(delimiter).map(part => {
+            const header = /^([\s\S]*?\r?\n\r?\n)/.exec(part)?.[1];
+            if (!header) {return part;}
+            const field = /;\s*name\s*=\s*"?([^";\r\n]+)/i.exec(header)?.[1];
+            return !field || SENSITIVE_KEY.test(field) ? header + REDACTED + '\r\n' : part;
+        }).join(delimiter);
+    }
+    value = value.replace(/<([\w.:-]*(?:credential|password|passwd|secret|token|api[-_]?key)[\w.:-]*)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, REDACTED);
     return value.replace(/((?:^|[?&;])([^?&;=\s]+)=)[^&;]*/g, (pair, prefix, key) => {
         let name = key;
         try { name = decodeURIComponent(key); } catch {return prefix + REDACTED;}

@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const cases = [];
-const test = (name,run) => cases.push({name:'Round 3 '+name,run});
+const test = (name,run) => cases.push({name:'Retest '+name,run});
 const service = p => require('../../out/services/'+p);
 
 test('D01–08 compare both generated modes to expanded schema oracle', async () => {
@@ -16,7 +16,7 @@ test('D01–08 compare both generated modes to expanded schema oracle', async ()
     const lines=['Feature: generated validators'];
     let evaluated=0, markers=0;
     try {
-        for (const {id,schema,body,oracle} of require('../fixtures/generation/deep-response-pairs.json')) {
+        for (const {id,schema,body,oracle} of [...require('../fixtures/generation/deep-response-pairs.json'), ...require('../fixtures/generation/round4-pairs.json')]) {
             for (const inlineSchemas of [false,true]) {
                 const model=buildOpenApiModel({openapi:'3.1.0', paths:{'/probe':{get:{responses:{200:{content:{'application/json':{schema}}}}}}}},'probe');
                 const plan=planOpenApi(model,config,{inlineSchemas});
@@ -24,7 +24,7 @@ test('D01–08 compare both generated modes to expanded schema oracle', async ()
                 assert.ok(!scenario.draftReason,id);
                 const fn=plan.files.find(f=>f.path.endsWith('.js'))?.content ?? scenario.steps.find(t=>t.text==='def validateResponse =')?.docString;
                 if (!fn) {
-                    assert.ok(['control','format-email-invalid'].includes(id),id);
+                    assert.ok(['control','format-email-invalid','hostname'].includes(id),id);
                     markers++;
                     continue;
                 }
@@ -42,8 +42,8 @@ test('D01–08 compare both generated modes to expanded schema oracle', async ()
                 lines.push("* def sample = read('"+i+".json')","* assert validateResponse(sample) == "+expected);
             }
         }
-        assert.equal(evaluated,148);
-        assert.equal(markers,8);
+        assert.equal(evaluated,272);
+        assert.equal(markers,16);
         if (process.env.KARATE_TEST_JAR) {
             fs.writeFileSync(path.join(cwd,'expanded.feature'),lines.join('\n'));
             const r=require('node:child_process').spawnSync('java',['-jar',path.resolve(process.env.KARATE_TEST_JAR),'run','-o','reports','expanded.feature'],
@@ -86,9 +86,10 @@ test('E149 point regenerated readers at unedited sidecars',()=>{
     const data=new Map([['src/data/input.json','edited']]);
     const api={exists:p=>data.has(p),write:(p,t)=>data.set(p,t),read:p=>data.get(p)};
     OutputWriter.write([{owner:'generated',path:'src/data/input.json',content:'{}'},
-        {owner:'generated',path:'src/main.feature',content:"Feature: f\nScenario: send\n* def x = read('classpath:data/input.json')"}],api,new Map(),{generatorVersion:'2.5.0'});
+        {owner:'generated',path:'src/main.feature',content:"Feature: f\nScenario: send\n* def x = read('classpath:data/input.json')\n* def payload = \"read('classpath:data/input.json')\""}],api,new Map(),{generatorVersion:'2.5.0'});
     assert.equal(data.get('src/data/input.json'),'edited');
     assert.match(data.get('src/main.feature'),/classpath:data\/input.generated.json/);
+    assert.ok(data.get('src/main.feature').includes(`payload = "read('classpath:data/input.json')"`));
 });
 
 test('D23 distinct services in a single recording retain separate evidence',()=>{
@@ -112,13 +113,17 @@ test('N07 N09 D09 extension order, trailing slash and actual union members',()=>
     assert.ok(steps.some(x=>x.includes('Parcel') && x.includes('Box') && x.includes('includes')));
 });
 test('D14 D15 repeated form keys and unconverted assignments',()=>{
-    const build = pre => require('../../out/generation/adapters/postman').buildPostmanModel({
-        info:{name:'forms'},variable:[{key:'field',value:'tag'}],item:[{name:'send',
+    const build = (pre,field="tag") => require('../../out/generation/adapters/postman').buildPostmanModel({
+        info:{name:'forms'},variable:[{key:'field',value:field}],item:[{name:'send',
             event:[{listen:'test',script:{exec:['pm.response.to.have.status(200);']}},
                 {listen:'prerequest',script:{exec:[pre]}}],
             request:{method:'POST',url:{raw:'https://example.test/items',host:['example','test'],path:['items']},
                 body:{mode:'urlencoded',urlencoded:['a','b'].map(value=>({key:'{{field}}',value}))}}}]
     },null,{config:require('../../out/generation/config/GeneratorConfig').DEFAULT_GENERATOR_CONFIG,collectionName:'forms'}).features[0].feature.scenarios[0];
+    assert.ok(build("pm.environment.set('field','NEW');").steps.some(s=>s.text.includes('[["NEW","a"],["NEW","b"]]')));
+    for (const name of ['api_key','password']) {
+        assert.doesNotMatch(JSON.stringify(build('',name).steps.map(s=>s.text)),/\"[ab]\"/);
+    }
     assert.ok(build('').steps.some(s=>s.text.includes('[["tag","a"],["tag","b"]]')));
     assert.match(build("pm.environment.set('first','42'); pm.environment.set('second','43');").draftReason,/assignment/);
 });
@@ -136,6 +141,21 @@ test('D20–22 parameter styles are serialized before Karate sees the request',(
         const steps=require('../../out/generation/plan/OpenApiPlanner').planOpenApi(m,config).features[0].feature.scenarios[0].steps.map(s=>s.text);
         for(const step of ["def items = '"+want+"'", "header X-Items = 'a,b'", "header X-Filter = 'role=admin,name=Alex'",
             'params '+JSON.stringify(explode?obj:{filter:'role,admin,name,Alex'})]) assert.ok(steps.includes(step),JSON.stringify(steps));
+    }
+});
+test('Round 4 multipart and XML privacy',()=>{
+    for (const body of ['--xyz\r\nContent-Disposition: form-data; name="password"\r\n\r\ncanary\r\n--xyz--',
+        '<ns:credential><![CDATA[canary]]></ns:credential>', '<ns:credential><id>canary</id></ns:credential>']) {
+        assert.doesNotMatch(service('scout/privacy').sanitizeBody(body),/canary/);
+    }
+});
+test('Round 4 literal membership and duplicates',()=>{
+    for (const mode of ['containsOnly','containsAny']) {
+        const step=service('workbench/AdvancedAssertions').advancedStep(mode,[],['#number'],'["#number","#number"]');
+        const check=new Function('response','return '+step.slice(7));
+        assert.equal(check(['#number','#number']),true);
+        assert.equal(check(['#number']),mode==='containsAny');
+        assert.equal(check([42,42]),false);
     }
 });
 module.exports = cases;

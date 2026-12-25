@@ -462,8 +462,9 @@ public class KarateRecorder {
                         String key = part.substring(0, equals).trim();
                         if (key.matches("(?i)path|domain|max-age|expires|samesite")) {continue;}
                         String secret = part.substring(equals + 1).trim().replaceAll("^\"|\"$", "");
-                        remember(secret, 0);
-                        remember(decode(secret), 0);
+                        for (String form : List.of(secret, decode(secret))) {
+                            if (!form.isEmpty() && SEEN_SECRETS.size() < MAX_REMEMBERED_SECRETS) { SEEN_SECRETS.add(form); }
+                        }
                     }
                 }
                 out.put(name, sensitive ? MASK : joined);
@@ -594,6 +595,7 @@ public class KarateRecorder {
 
     /** Step source can hold literal secrets (def password = '...', header Authorization = 'Bearer ...'). */
     private static String maskStep(String text) {
+        if (SECRET_KEY.matcher(text).find() && text.matches("(?s).*[0-9`].*")) { return MASK; }
         String masked = SECRET_ASSIGNMENT.matcher(maskText(text)).replaceAll("$1$2" + MASK + "$2");
         return NUMERIC_SECRET.matcher(masked).replaceAll("$1" + MASK);
     }

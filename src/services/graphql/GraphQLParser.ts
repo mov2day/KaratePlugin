@@ -128,7 +128,9 @@ export class GraphQLParser {
                 case 'type':
                 case 'interface': {
                     const name = sc.readNameSkipping();
-                    sc.skipImplements();
+                    sc.skipImplements(parent => {
+                        if (keyword === 'type') {ensure(parent, 'interface').possibleTypes.push(name);}
+                    });
                     sc.skipDirectives();
                     const def = ensure(name, keyword === 'type' ? 'object' : 'interface');
                     if (sc.peekAfterIgnored() === '{') {def.fields.push(...sc.readFieldBlock());}
@@ -386,14 +388,16 @@ class Scanner {
         return this.s.slice(start + 1, end < 0 ? this.pos : end);
     }
 
-    skipImplements(): void {
+    skipImplements(add: (name: string) => void): void {
         this.skipIgnored();
         const save = this.pos;
         if (this.readName() !== 'implements') {this.pos = save; return;}
         for (;;) {
             this.skipIgnored();
             if (this.peek() === '&') {this.pos++; this.skipIgnored();}
-            if (this.readName() === '') {return;}
+            const parent = this.readName();
+            if (!parent) {return;}
+            add(parent);
             const s2 = this.pos;
             this.skipIgnored();
             if (this.peek() !== '&') {this.pos = s2; return;}

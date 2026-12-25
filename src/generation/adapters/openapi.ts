@@ -154,7 +154,8 @@ function resolveNode(node: any, ctx: Ctx, refStack: string[], objStack: any[], d
         if (nonNull) {
             result.type = nonNull;
         } else {
-            delete result.type;
+            result.type = 'null';
+            delete result.nullable;
         }
     }
     if (Array.isArray(allOf) && allOf.length > 0) {
@@ -412,7 +413,7 @@ function buildResponses(operation: any, api: any, ctx: Ctx): ResponseModel[] {
                     if (rex !== undefined) {
                         model.example = rex;
                     }
-                    if (isObject(resp.content[ct]?.schema)) {
+                    if (isObject(resp.content[ct]?.schema) || resp.content[ct]?.schema === false) {
                         model.schema = resolveTop(resp.content[ct].schema, {...ctx, response: true, memo: new Map()});
                     }
                 }

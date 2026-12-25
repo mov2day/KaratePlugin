@@ -398,7 +398,7 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
             const valueExpr = (text: string): string => (isNumberLiteral(text) ? text : tpl(text));
             /** Literal secret values never reach a feature: they become a sysenv-backed placeholder variable. */
             const guardSecret = (key: string, value: string): string => {
-                if (!SECRET_HEADER.test(key) || value === '' || value.includes('{{')) {return value;}
+                if ((!SECRET_HEADER.test(key) && key !== 'unresolvedCredential') || value === '' || value.includes('{{')) {return value;}
                 const v = camel(key);
                 secretDefs.set(v, secretDefs.get(v) ?? upperSnake(key));
                 secretsUsed.add(v);
@@ -566,16 +566,19 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                         bodyDoc = converted.doc;
                     }
                 } else if (body) {
-                    const guarded = guardBody(body, guardSecret);
+                    const guarded = { ...body };
                     const subst = (text: string): string => text.replace(VAR_RE, (_x, n: string) => `#(${ref(n)})`);
                     if (guarded.urlencoded) {
-                        guarded.urlencoded = guarded.urlencoded.map(pair => ({ ...pair, key: pair.key.replace(VAR_RE, (literal, n: string) => {
-                            const value = secret.has(n.trim()) ? undefined : vars.get(n.trim());
+                        guarded.urlencoded = guarded.urlencoded.filter(pair => !pair.disabled).map(pair => ({ ...pair, key: pair.key.replace(VAR_RE, (literal, n: string) => {
+                            const key = n.trim();
+                            const assignment = m.pre?.lines.filter(line => line.startsWith('* def ' + key + ' = ')).pop();
+                            const literalKey = assignment?.match(/^\* def \S+ = (['"])([\w.-]+)\1$/)?.[2];
+                            const value = secret.has(key) ? undefined : local.has(idn(key)) ? literalKey : vars.get(key);
                             if (value === undefined) {reasons.push('Resolve the dynamic form key before running');}
-                            return value ?? literal;
+                            return value ?? 'unresolvedCredential';
                         }) }));
                     }
-                    bodyLines = convertBody(guarded, subst);
+                    bodyLines = convertBody(guardBody(guarded, guardSecret), subst);
                 }
 
                 req.forEach((text, i) => emit(i === 0 ? 'Given' : 'And', text));
@@ -717,7 +720,7 @@ export function redactedCollectionText(collection: PostmanCollection): string {
     const red = (node: any): void => {
         if (Array.isArray(node)) {node.forEach(red); return;}
         if (!node || typeof node !== 'object') {return;}
-        if (typeof node.key === 'string' && 'value' in node && SECRET_NAME.test(node.key)) {node.value = '[REDACTED]';}
+        if (typeof node.key === 'string' && 'value' in node && (SECRET_NAME.test(node.key) || node.key.includes("{{"))) {node.value = '[REDACTED]';}
         if (typeof node.type === 'string' && ['bearer', 'basic', 'apikey', 'oauth2'].includes(node.type)) {
             const arr = node[node.type];
             if (Array.isArray(arr)) {for (const a of arr) {if (a && 'value' in a) {a.value = '[REDACTED]';}}}

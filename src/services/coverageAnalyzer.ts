@@ -300,10 +300,13 @@ Focus on:
                 const start = block.findIndex(line => /^\s*Examples:/i.test(line));
                 if (start < 0) {continue;}
                 let keys: string[] | undefined;
-                let ignoredRows = false;
+                let ignoredRows = true;
+                let fenced = false;
                 let tags: string[] = [];
                 for (const raw of block) {
                     const line = raw.trim();
+                    if (line.startsWith('"""')) {fenced = !fenced; continue;}
+                    if (fenced) {continue;}
                     if (line.startsWith('@')) {tags.push(...line.split(/\s+/));continue;}
                     if (/^Examples:/i.test(line)) {
                         ignoredRows = tags.includes('@ignore');
@@ -312,7 +315,7 @@ Focus on:
                         continue;
                     }
                     if (ignoredRows || !/^\|.*\|$/.test(line)) {continue;}
-                    const row = line.slice(1,-1).split('|').map(v => v.trim());
+                    const row = line.slice(1,-1).split(/(?<!\\)\|/).map(v => v.trim());
                     if (!keys) {keys = row; continue;}
                     if (row.length !== keys.length) {continue;}
                     const columns = keys;

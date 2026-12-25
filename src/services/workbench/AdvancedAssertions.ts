@@ -330,8 +330,18 @@ export function advancedStep(id: string, path: PathSegment[], value: unknown, pa
             const marker = typeof first === 'string' && (value as unknown[]).some(item => typeMarker(item) !== typeMarker(first)) ? '#string' : typeMarker(first);
             return `match each ${target} == '${marker}'`;
         }
-        case 'containsOnly': return `match ${target} contains only ${JSON.stringify(parseJsonArray(param, 'The items'))}`;
-        case 'containsAny': return `match ${target} contains any ${JSON.stringify(parseJsonArray(param, 'The items'))}`;
+        case 'containsOnly':
+        case 'containsAny': {
+            const items = parseJsonArray(param, 'The items');
+            const only = id === 'containsOnly';
+            if (!JSON.stringify(items).includes('"#')) {
+                return `match ${target} contains ${only ? 'only' : 'any'} ${JSON.stringify(items)}`;
+            }
+            const tests = items.map(item => `values.findIndex(v => ${literalComparison('v', item)})`);
+            const check = only ? 'values.length === ' + items.length + tests.map(expr => ` && take(${expr})`).join('')
+                : tests.map(expr => expr + ' >= 0').join(' || ');
+            return `assert (function(a){if(!Array.isArray(a))return false;var values=a.slice();function take(i){if(i<0)return false;values.splice(i,1);return true;}return ${check || 'false'};})(${target})`;
+        }
         case 'notContains': return `match ${target} !contains ${literal(parseJson(param))}`;
         case 'parentContains': {
             guarded(true);

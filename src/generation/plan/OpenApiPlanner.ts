@@ -119,7 +119,9 @@ function varName(name: string, style: KarateStyle): string {
 }
 
 function serializeParam(value: unknown, name: string, style = 'simple', explode = false): unknown {
-    if (!Array.isArray(value) && !isObj(value)) {return value;}
+    if (!Array.isArray(value) && !isObj(value)) {
+        return style === 'matrix' ? ';' + name + '=' + value : style === 'label' ? '.' + value : value;
+    }
     const matrix = style === 'matrix';
     const prefix = matrix ? ';' + name + '=' : style === 'label' ? '.' : '';
     const separator = !explode ? ',' : matrix ? ';' : style === 'label' ? '.' : ',';
@@ -600,7 +602,14 @@ class Planner {
             request.push([`url ${server}`]);
         }
         const segments = op.path.split('/').filter(Boolean);
-        if (segments.length > 0) {request.push([`path ${segments.map(s => this.segmentExpr(s, vars)).join(', ')}`]);}
+        if (op.pathParams.some(p => String(p.example ?? p.schema.default ?? '').includes('/'))) {
+            const base = op.serverUrl ? request.pop()![0].slice(4) : this.config.config.urlVariable;
+            const parts = segments.map(segment => {
+                const expr = this.segmentExpr(segment, vars);
+                return segment.includes('{') ? `encodeURIComponent(${expr})` : expr;
+            });
+            request.push([`url ${base} + '/' + ${parts.join(" + '/' + ")}`]);
+        } else if (segments.length > 0) {request.push([`path ${segments.map(s => this.segmentExpr(s, vars)).join(', ')}`]);}
         const quote = quoteName;
         for (const q of op.queryParams) {
             if (o.query && q.name in o.query) {
@@ -620,7 +629,13 @@ class Planner {
             }
         }
         for (const cookie of op.cookieParams ?? []) {
-            if (cookie.required) {request.push([`cookie ${quote(cookie.name)} = ${jsLiteral(cookie.example ?? valueFor(cookie.schema, cookie.name))}`]);}
+            if (!cookie.required) {continue;}
+            const value = cookie.example ?? valueFor(cookie.schema, cookie.name);
+            if (isObj(value) && !Array.isArray(value) && cookie.explode !== false) {
+                for (const [key, child] of Object.entries(value)) {request.push([`cookie ${quote(key)} = ${jsLiteral(child)}`]);}
+            } else {
+                request.push([`cookie ${quote(cookie.name)} = ${jsLiteral(serializeParam(value, cookie.name))}`]);
+            }
         }
         if (hasBody && op.body?.contentType && op.body.contentType.toLowerCase() !== 'application/json') {
             request.push([`header Content-Type = ${jsLiteral(op.body.contentType)}`]);
