@@ -71,3 +71,33 @@ module.exports.push({name:'Round 7 pre-request credentials do not enter source o
         if(field==='password') assert.match(text,/karate.sysenv/);
     }
 }});
+
+module.exports.push({name:'T01 manual draft and sanitized evidence omit later same-line credential assignments',run(){
+    const api=require('../../out/generation/adapters/postman');
+    const {InputSanitizer}=require('../../out/services/InputSanitizer');
+    const {renderFeature}=require('../../out/generation/render/FeatureRenderer');
+    const config=require('../../out/generation/config/GeneratorConfig').DEFAULT_GENERATOR_CONFIG;
+    const script="pm.environment.set('field','password'); pm.environment.set('ordinary','SYNTHETIC_07_DYNAMIC_RAW');";
+    for (const exec of [[script],script]) {
+        const collection={
+            info:{name:'dynamic-raw-key-pre'},variable:[{key:'field',value:'old'}],
+            item:[{name:'dynamic-raw-key-pre',request:{
+                method:'POST',url:'http://127.0.0.1:44795/dynamic-raw-key-pre',
+                body:{mode:'raw',raw:'{"{{field}}":"{{ordinary}}"}',options:{raw:{language:'json'}}}
+            },event:[
+                {listen:'test',script:{exec:['pm.response.to.have.status(200);']}},
+                {listen:'prerequest',script:{exec}}
+            ]}]
+        };
+        const plan=api.buildPostmanModel(collection,null,{config,collectionName:collection.info.name});
+        const feature=renderFeature(plan.features[0].feature,{style:config.style});
+        const evidence=api.redactedCollectionText(collection);
+        assert.match(feature,/@ignore/);
+        assert.match(feature,/A pre-request assignment requires manual conversion/);
+        assert.match(feature,/karate\.sysenv\('ORDINARY', ''\)/);
+        assert.match(feature,/unresolvedCredential/);
+        for (const output of [feature,JSON.stringify(plan),evidence,InputSanitizer.sanitizeSpec(evidence)]) {
+            assert.doesNotMatch(output,/SYNTHETIC_07_DYNAMIC_RAW/);
+        }
+    }
+}});

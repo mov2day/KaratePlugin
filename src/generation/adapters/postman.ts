@@ -146,6 +146,16 @@ function savedResponses(item: PostmanItem): ResponseModel[] {
     return out;
 }
 
+// Scan assignment targets without consuming the RHS. A single script line can
+// contain several statements, and unsupported expressions may contain semicolons.
+function redactPreRequestLine(line: string, sensitive: ReadonlySet<string>): string {
+    const targets = /(?:pm\.\w+\.set|postman\.set\w+Variable)\s*\(\s*(['"])([^'"]+)\1\s*,/g;
+    for (const [, , name] of line.matchAll(targets)) {
+        if (sensitive.has(name) || SECRET_NAME.test(name)) {return '[REDACTED]';}
+    }
+    return line;
+}
+
 // Follow sensitive value references before emitting variables or collection evidence.
 function credentialVariables(collection: PostmanCollection, vars: Map<string,string>): Set<string> {
     const sensitive = new Set([...vars.keys()].filter(k => SECRET_NAME.test(k)));
@@ -470,7 +480,7 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                     if (defName) {local.add(idn(defName));}
                 }
                 if (m.pre) {
-                    bits.push(...m.pre.unsupported);
+                    bits.push(...m.pre.unsupported.map(line => redactPreRequestLine(line, secret)));
                     if (m.pre.unsupported.some(line => /(?:\.set\s*\(|\.unset\s*\(|setEnvironmentVariable|setGlobalVariable)/i.test(line))) {
                         reasons.push('A pre-request assignment requires manual conversion');
                     }
@@ -797,8 +807,7 @@ export function redactedCollectionText(collection: PostmanCollection): string {
             } catch { node.raw = redactCredentialText(node.raw); }
         }
         if (node.listen === 'prerequest' && node.script?.exec) {
-            const clean = (line: string) => line.replace(/(?:pm\.\w+\.set|postman\.set\w+Variable)\s*\(\s*(['"])([^'"]+)\1\s*,[^\n]*/g,
-                (full, _quote, name) => sensitive.has(name) ? '[REDACTED]' : full);
+            const clean = (line: string) => redactPreRequestLine(line, sensitive);
             const script = node.script.exec;
             node.script.exec = Array.isArray(script) ? script.map(clean) : clean(String(script));
         }
