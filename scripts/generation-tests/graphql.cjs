@@ -82,6 +82,24 @@ const memFs = () => {
 
 module.exports = [
     {
+        name: 'graphql: explicit root, oneOf inputs and block string indentation (E59–61)',
+        run() {
+            const api = parser().parseSDL(`schema { query: Root }
+                type Mutation { unused: String }
+                input Choice @oneOf { id: ID, label: String }
+                type Root { find(choice: Choice!, note: String = """
+                    first
+                    second
+                """): String }`);
+            assert.equal(api.mutations.length, 0);
+            const p = adapter().buildGraphQLPlan(api, {config: config(), name: 'Choices'});
+            const step = byName(p, 'Query find - success').steps.find(x => x.text.startsWith('def variables ='));
+            const vars = new Function('return (' + (step.text.replace(/^def variables = /, '') || step.docString) + ')')();
+            assert.deepEqual(Object.keys(vars.choice), ['id']);
+            assert.equal(vars.note, 'first\nsecond');
+        }
+    },
+    {
         name: 'graphql parser: SDL types, enums, unions, descriptions, multi-line args and subscriptions are read',
         run() {
             const s = parser().parseSDL(`

@@ -97,7 +97,13 @@ function parseLiteral(text: string): unknown {
                 if (end < 0) {throw new Error('unterminated');}
                 const raw = text.slice(i + 3, end);
                 i = end + 3;
-                return raw.trim();
+                const lines = raw.split(/\r\n?|\n/);
+                const indents = lines.slice(1).filter(line => line.trim()).map(line => line.search(/[^ \t]/));
+                const indent = indents.reduce((min, n) => Math.min(min, n), raw.length);
+                const normalized = lines.map((line, index) => index ? line.slice(indent) : line);
+                while (normalized.length && !normalized[normalized.length - 1].trim()) {normalized.pop();}
+                const first = normalized.findIndex(line => line.trim());
+                return first < 0 ? '' : normalized.slice(first).join('\n');
             }
             let out = '';
             i++;
@@ -189,9 +195,13 @@ function inputSchema(ref: TypeRef, types: Record<string, GraphQLTypeDef>, gen: G
         for (const f of def.fields) {
             const r = parseTypeRef(f.type);
             const nm = namedType(f.type);
-            if (r.nonNull && types[nm]?.kind === 'input' && [...seen, name].includes(nm)) {
+            if ((r.nonNull || def.oneOf) && types[nm]?.kind === 'input' && [...seen, name].includes(nm)) {
                 gen.recursive.push(`${name}.${f.name}`);
                 continue;
+            }
+            if (def.oneOf && !f.deprecated) {
+                props[f.name] = inputSchema(r, types, gen, [...seen, name]);
+                break;
             }
             if (r.nonNull) {props[f.name] = inputSchema(r, types, gen, [...seen, name]);}
         }

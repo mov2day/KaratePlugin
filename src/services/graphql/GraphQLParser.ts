@@ -36,6 +36,7 @@ export interface GraphQLTypeField {
 }
 
 export interface GraphQLTypeDef {
+    oneOf?: boolean;
     kind: 'object' | 'interface' | 'union' | 'enum' | 'input' | 'scalar';
     /** Object and interface fields, or the fields of an input object. */
     fields: GraphQLTypeField[];
@@ -133,8 +134,9 @@ export class GraphQLParser {
                 }
                 case 'input': {
                     const name = sc.readNameSkipping();
-                    sc.skipDirectives();
+                    const directives = sc.skipDirectives();
                     const def = ensure(name, 'input');
+                    if (directives.includes('oneOf')) {def.oneOf = true;}
                     if (sc.peekAfterIgnored() === '{') {def.fields.push(...sc.readFieldBlock(true));}
                     break;
                 }
@@ -209,8 +211,8 @@ export class GraphQLParser {
         const schemaData = json?.__schema || json?.data?.__schema || json || {};
         const roots: Record<RootKind, string> = {
             Query: schemaData.queryType?.name || 'Query',
-            Mutation: schemaData.mutationType?.name || 'Mutation',
-            Subscription: schemaData.subscriptionType?.name || 'Subscription'
+            Mutation: schemaData.mutationType?.name || (schemaData.queryType ? '' : 'Mutation'),
+            Subscription: schemaData.subscriptionType?.name || (schemaData.queryType ? '' : 'Subscription')
         };
         const types: Record<string, GraphQLTypeDef> = {};
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -221,6 +223,7 @@ export class GraphQLParser {
             const rawFields = kind === 'input' ? t.inputFields : t.fields;
             types[t.name] = {
                 kind,
+                ...(t.isOneOf === true ? { oneOf: true } : {}),
                 ...withDesc(typeof t.description === 'string' ? stringText(`"${t.description}"`) : undefined),
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 fields: (Array.isArray(rawFields) ? rawFields : []).map((f: any): GraphQLTypeField => ({
