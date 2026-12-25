@@ -33,8 +33,18 @@ public class KarateWorkbenchHost {
                         Object event = args[0];
                         if ("HTTP_EXIT".equals(String.valueOf(call(event, "getType")))) {
                             Object req = call(event, "request");
+                            // Include business payload and routing headers, omitting volatile tracing and auth headers.
+                            Map<String, Object> routing = new java.util.TreeMap<>();
+                            for (var entry : asMap(call(req, "getHeaders")).entrySet()) {
+                                String key = entry.getKey().toLowerCase(java.util.Locale.ROOT);
+                                if (key.matches("cookie|.*tenant.*|.*workload.*|.*organization.*|.*region.*|.*account.*")) {
+                                    routing.put(key, entry.getValue());
+                                }
+                            }
+                            Object body = call(req, "getBody");
                             String identity = Json.write(List.of(call(req, "getMethod"), call(req, "getUrlAndPath"),
-                                String.valueOf(call(req, "getParams"))));
+                                String.valueOf(call(req, "getParams")), routing,
+                                body instanceof byte[] bytes ? java.util.Base64.getEncoder().encodeToString(bytes) : String.valueOf(body)));
                             requestId = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
                                 .digest(identity.getBytes(StandardCharsets.UTF_8)));
                         }

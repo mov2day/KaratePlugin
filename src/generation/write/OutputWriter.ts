@@ -96,9 +96,11 @@ export const OutputWriter = {
                 if (file.path.endsWith('.feature')) {
                     for (const support of report.sideBySide) {
                         if (support.path.endsWith('.feature')) {continue;}
-                        content = content.replace(/"""[\s\S]*?"""|#[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|(\bread\(\s*['"]classpath:)([^'"]+)(['"]\s*\))/g, (original, prefix, ref, suffix) => {
+                        content = content.replace(/"""[\s\S]*?"""|#[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|(\bread\(\s*['"]classpath:)([^'"]+)(['"]\s*\))/g, (original, prefix, ref, suffix, offset: number) => {
                             if (!prefix) {
                                 if (original.startsWith('"""') && /^"""\s*[{[]/.test(original)) {
+                                    const previous = content.slice(0, offset).trimEnd().split(/\r?\n/).pop() ?? '';
+                                    if (!/^\s*(?:\*|Given|And|When|Then|But)\s+(?:request|(?:def|json)\s+\w+\s*=)\s*$/i.test(previous)) {return original;}
                                     // JSON strings with an embedded expression are executable. Plain text stays literal.
                                     return original.replace(/"##?\(\s*read\(\s*'classpath:([^']+)'\s*\)[^"\n]*\)"/g,
                                         (expression: string, target: string) => support.path === target || support.path.endsWith('/' + target)

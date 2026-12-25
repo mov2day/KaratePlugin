@@ -583,6 +583,10 @@ class Planner {
         const names = [...new Set([...op.pathParams.map(p => p.name), ...[...op.path.matchAll(/\{([^}]+)\}/g)].map(m => m[1])])];
         const vars = new Map<string, string>();
         const reserved = new Set([pv, 'url', 'path', 'method', 'response', 'request', 'karate', 'baseUrl', 'status', 'header', 'param', 'var', 'class', 'function', 'return']);
+        // RFC 6570 separators belong to the style, not the data.
+        const requiresEncoding = (value: unknown): boolean => Array.isArray(value) ? value.some(requiresEncoding) :
+            isObj(value) ? Object.entries(value).some(([k,v]) => requiresEncoding(k) || requiresEncoding(v)) :
+                typeof value === 'string' && /[^A-Za-z0-9._~-]/.test(value);
         const encoded = new Set<string>();
         for (const name of names) {
             const param = op.pathParams.find(p => p.name === name);
@@ -592,9 +596,9 @@ class Planner {
             vars.set(name, v);
             reserved.add(v);
             let value = param?.example ?? valueFor(param?.schema ?? { type: 'integer' }, name);
-            if (!o.pathExprs?.[name] && (JSON.stringify(value)?.includes('/') || op.pathParams.some(p => JSON.stringify(p.example ?? p.schema.default)?.includes('/')))) {
+            if (!o.pathExprs?.[name] && (requiresEncoding(value) || op.pathParams.some(p => requiresEncoding(p.example ?? p.schema.default)))) {
                 // Escape data before adding label, matrix and collection separators.
-                const escape = (v: unknown) => encodeURIComponent(String(v));
+                const escape = (v: unknown) => encodeURIComponent(String(v)).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
                 encoded.add(v);
                 value = Array.isArray(value) ? value.map(escape) : isObj(value)
                     ? Object.fromEntries(Object.entries(value).map(([k, x]) => [escape(k), escape(x)]))
@@ -652,7 +656,7 @@ class Planner {
                 cookies.push(encodeURIComponent(cookie.name) + '=' + parts.map(v => encodeURIComponent(String(v))).join(','));
             } else {pair(cookie.name, value);}
         }
-        if (cookies.length) {request.push([`header Cookie = ${jsLiteral(cookies.join('; '))}`]);}
+        const authCookies: string[] = [];
         if (hasBody && op.body?.contentType && op.body.contentType.toLowerCase() !== 'application/json') {
             request.push([`header Content-Type = ${jsLiteral(op.body.contentType)}`]);
         }
@@ -672,8 +676,16 @@ class Planner {
             }
             for (const k of this.stepSchemes(op)) {
                 const variable = this.auth.apiKeyVars.get(k.name)!.variable;
+                if (k.in === 'cookie' && cookies.length) {
+                    authCookies.push(jsLiteral(encodeURIComponent(k.paramName ?? 'api_key') + '=') + ' + ' + variable);
+                    continue;
+                }
                 request.push([k.in === 'cookie' ? `cookie ${quote(k.paramName ?? 'api_key')} = ${variable}` : `param ${quote(k.paramName ?? 'api_key')} = ${variable}`]);
             }
+        }
+        if (cookies.length) {
+            const parts = [jsLiteral(cookies.join('; ')), ...authCookies];
+            request.push([`header Cookie = ${parts.join(" + '; ' + ")}`]);
         }
         if (hasBody) {request.push([`request ${pv}`]);}
 
@@ -724,13 +736,15 @@ class Planner {
         if (!res || !isObj(res.schema)) {return { steps: [], comments: ['no response body schema declared'] };}
         if (truncated(res.schema)) {return { steps: [], comments: [], draft: 'Response schema was truncated (too large to expand); add body assertions' };}
         const rs = withoutFlagged(res.schema, 'writeOnly') as JsonSchema;
-        if (needsValidator(rs)) {
+        const rawJson = /(?:\/|\+)json(?:;|$)/i.test(res.contentType ?? '') &&
+            (rs.nullable || ['string','number','integer','boolean','null'].includes(String(rs.type)) || Array.isArray(rs.type));
+        if (rawJson || needsValidator(rs)) {
             const fn = responseValidator(rs);
             if (!fn) {return { steps: [], comments: [], draft: 'Response contract requires an unsupported validator. Review the schema before running.' };}
-            // Karate can expose a JSON null response as text. Check the actual bytes
-            // to distinguish null from a quoted string containing the word "null".
-            const assertion = st('Then', rs.nullable && rs.type === 'array'
-                ? 'assert validateResponse(responseBytes.length == 4 && responseBytes[0] == 110 && responseBytes[1] == 117 && responseBytes[2] == 108 && responseBytes[3] == 108 ? null : response)'
+            // Karate may coerce JSON primitives to strings. Parse UTF-8 directly to retain
+            // the distinction between null, "null", numbers, and quoted numbers.
+            const assertion = st('Then', rawJson
+                ? "assert validateResponse(JSON.parse(new java.lang.String(responseBytes, 'UTF-8') + ''))"
                 : 'assert validateResponse(response)');
             if (this.opts.inlineSchemas) {return {steps: [st('*', 'def validateResponse =', {docString: fn}), assertion], comments: []};}
             const file = `schemas/${this.dir}validate-${createHash('sha256').update(fn).digest('hex').slice(0,16)}.js`;

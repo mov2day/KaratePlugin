@@ -6,7 +6,7 @@ import type { JsonSchema } from '../model/TestModel';
 
 // Keep simple markers readable. These constraints need evaluation of the entire JSON value.
 export function needsValidator(schema: JsonSchema): boolean {
-    if (schema.type === 'array' && (!schema.items || typeof schema.items !== 'object')) {return true;}
+    if (schema.type === 'array' && (!schema.items || typeof schema.items !== 'object' || !(schema.items as JsonSchema).properties)) {return true;}
     const json = JSON.stringify(schema);
     return /"(?:allOf|x-union-types|patternProperties|propertyNames|unevaluatedProperties|unevaluatedItems|anyOf|oneOf|dependentSchemas|dependentRequired|if|not|prefixItems|contains|minProperties|maxProperties|multipleOf)"\s*:/.test(json)
         || /"additionalProperties":\{|"enum":\s*\[\s*[[{]|"format":"(?:date|date-time|time|duration|ipv4|ipv6|uri|uri-reference|uri-template|json-pointer|relative-json-pointer|regex|byte|hostname)"|"uniqueItems":true|"pattern":|"const":"#/.test(json)

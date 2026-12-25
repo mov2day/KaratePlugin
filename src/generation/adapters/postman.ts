@@ -459,6 +459,11 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
 
                 // pre-request script
                 for (const l of m.pre?.lines ?? []) {
+                    const assigned = /^\* def ([^ ]+) =/.exec(l)?.[1];
+                    if (assigned && secret.has(assigned)) {
+                        secretsUsed.add(secretVar(assigned));
+                        continue;
+                    }
                     const fixed = l.replace(/^\* def ([^ ]+) =/, (_x, n: string) => `* def ${idn(n)} =`);
                     emit('*', fixed.slice(2));
                     const defName = /^\* def ([^ ]+) =/.exec(l)?.[1];
@@ -790,6 +795,12 @@ export function redactedCollectionText(collection: PostmanCollection): string {
                 const parsed = JSON.parse(node.raw, (key, value) => SECRET_HEADER.test(key) || key.includes('{{') ? '[REDACTED]' : value);
                 node.raw = JSON.stringify(parsed);
             } catch { node.raw = redactCredentialText(node.raw); }
+        }
+        if (node.listen === 'prerequest' && node.script?.exec) {
+            const clean = (line: string) => line.replace(/(?:pm\.\w+\.set|postman\.set\w+Variable)\s*\(\s*(['"])([^'"]+)\1\s*,[^\n]*/g,
+                (full, _quote, name) => sensitive.has(name) ? '[REDACTED]' : full);
+            const script = node.script.exec;
+            node.script.exec = Array.isArray(script) ? script.map(clean) : clean(String(script));
         }
         // A raw URL can duplicate a templated query even if the parsed pairs were masked.
         for (const field of ['url', 'raw']) {

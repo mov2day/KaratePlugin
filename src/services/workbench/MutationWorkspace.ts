@@ -166,6 +166,11 @@ export async function runWorkspace(folder: string, options: Options) {
                         }
                         targets.push(fingerprint({
                             requestId: frame.response.requestId,
+                            // Older captures predate HTTP fingerprints. Only hash variables used by request setup.
+                            savedInputs: options.live || frame.response.requestId ? undefined :
+                                Object.fromEntries(Object.entries(frame.variables).filter(([key]) =>
+                                    [...parsed.background, ...scenario.steps.slice(0, frame.index)]
+                                        .some(step => isRequestSetup(step) && step.text.split(/[^\w$]+/).includes(key)))),
                             file, scenario: scenario.name, method: i, verb: methodVerb(scenario.steps[frame.index].text),
                             request: [...parsed.background, ...scenario.steps.slice(i ? frames[i - 1].index + 1 : 0, frame.index)]
                                 .filter(step => isRequestSetup(step) || /^(?:def|copy|text|json|set)\s/i.test(step.text.replace(/^\s*(?:\*|Given|When|Then|And|But)\s+/i, ''))).map(step => step.text),
@@ -186,7 +191,7 @@ export async function runWorkspace(folder: string, options: Options) {
     const dir = path.join(root, '.karate-mutations');
     if (fs.existsSync(dir)) { local(root, dir); }
     const scopeId = fingerprint({
-        version: 5, mode: options.live ? 'live' : 'saved', targets: targets.sort(),
+        version: 6, mode: options.live ? 'live' : 'saved', targets: targets.sort(),
         dependencies: config.dependencies ?? false, rules: config.rules ?? [], limit: SAMPLE_LIMIT
     });
     return writeReports(dir, entries, scopeId, config.gates);

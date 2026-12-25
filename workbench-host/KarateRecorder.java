@@ -164,7 +164,18 @@ public class KarateRecorder {
             Map<String, Object> out = new LinkedHashMap<>();
             for (Map.Entry<?, ?> e : ((Map<?, ?>) value).entrySet()) {
                 String key = String.valueOf(e.getKey());
-                out.put(key, STRUCTURAL.contains(key) ? e.getValue() : scrub(e.getValue(), secrets));
+                Object clean = STRUCTURAL.contains(key) ? e.getValue() : scrub(e.getValue(), secrets);
+                if ("body".equals(key) && clean instanceof String body) {
+                    // Body echoes include URL and XML text. Do not apply these boundaries to request metadata.
+                    for (String[] forms : secrets) {
+                        if (forms[0].length() < MIN_REMEMBERED_SECRET) {
+                            body = body.replaceAll("(?<![\\p{L}\\p{N}_])" + Pattern.quote(forms[0])
+                                + "(?![\\p{L}\\p{N}_]|\\\"\\s*:)", MASK);
+                        }
+                    }
+                    clean = body;
+                }
+                out.put(key, clean);
             }
             return out;
         }

@@ -45,8 +45,8 @@ test('D01–08 compare both generated modes to expanded schema oracle', async ()
                 lines.push("* assert validateResponse(JSON.parse(read('"+i+".txt'))) == "+expected);
             }
         }
-        assert.equal(evaluated,424);
-        assert.equal(markers,36);
+        assert.equal(evaluated,428);
+        assert.equal(markers,32);
         if (process.env.KARATE_TEST_JAR) {
             fs.writeFileSync(path.join(cwd,'expanded.feature'),lines.join('\n'));
             const r=require('node:child_process').spawnSync('java',['-jar',path.resolve(process.env.KARATE_TEST_JAR),'run','-o','reports','expanded.feature'],

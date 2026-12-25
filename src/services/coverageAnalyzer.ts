@@ -327,10 +327,14 @@ Focus on:
                         const value = row[columns.indexOf(name)];
                         return value && /^[\w./-]+$/.test(value) ? value : original;
                     });
-                    const concrete = body.replace(/^(\s*(?:Given|And|When|\*)\s+path\s+)(\w+)\s*$/gmi, (original, prefix, name) => {
-                        const typed = row[columns.indexOf(name + '!')];
-                        return typed && /^(['"])[\w./-]+\1$/.test(typed) ? prefix + typed : original;
-                    });
+                    const concrete = body.replace(/^(\s*(?:Given|And|When|\*)\s+path\s+)([^\n]+)/gmi, (_, prefix, args: string) =>
+                        prefix + args.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|(?:^|,)\s*\w+\s*(?=,|$)/g, part => {
+                            const name = part.replace(/^,/, '').trim();
+                            const typed = row[columns.indexOf(name + '!')];
+                            if (!typed) {return part;}
+                            const value = /^(['"])[\w./-]+\1$/.test(typed) ? typed : /^-?\d+(?:\.\d+)?$/.test(typed) ? "'" + typed + "'" : undefined;
+                            return value ? part.replace(name, value) : part;
+                        }));
                     const expanded = indexUnit(featureFile, 'Feature: examples\nScenario: row\n' + concrete);
                     for (const request of expanded.requests) {unit.requests.push({...request, scope: outline.line});}
                 }

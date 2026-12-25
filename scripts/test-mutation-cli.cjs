@@ -221,3 +221,38 @@ test('D13 resolved endpoint from a file scopes live comparisons A→B→A', { sk
   assert.equal(again.delta,0);
   }
 });
+
+test('U02 saved variables and D13 live routing inputs scope comparisons', {skip}, async t => {
+  const {write,run}=fixture(t);
+  const hits=[];
+  const server=http.createServer((req,res)=>{
+    let body='';
+    req.on('data',chunk=>body+=chunk);
+    req.on('end',()=>{
+      hits.push([body,req.headers['x-tenant'],req.headers.cookie].join(' '));
+      res.setHeader('content-type','application/json');
+      res.end('{"id":42}');
+    });
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  write('karate-mutation.json',{include:['suite'],gates:{maxDrop:0}});
+  for(const setup of ['path route','param key = route',"request read('payload.json')","header X-Tenant = read('route.txt')","cookie tenant = read('route.txt')"]){
+    const live=setup.includes('read(');
+    const verb=setup.startsWith('request')?'post':'get';
+    write('suite/run.feature',['Feature: identity','Scenario: route',"Given url 'http://127.0.0.1:"+server.address().port+"/orders'",'And '+setup,'When method '+verb,'Then status 200','And match response.id == 42'].join('\n'));
+    const trial=async route=>{
+      write('suite/route.txt',route);
+      write('suite/payload.json',{operation:route});
+      write('suite/run.feature.captures.json',{5:{status:200,body:{id:42},headers:{},timeMs:1,variables:{route}}});
+      return JSON.parse(await run(0,...(live?['--live','--trust']:[])));
+    };
+    hits.length=0;
+    const a=await trial('alpha'),b=await trial('beta'),again=await trial('alpha');
+    assert.deepEqual(hits.map(hit=>hit.includes('alpha')),live?[true,false,true]:[],setup);
+    assert.notEqual(a.scopeId,b.scopeId,setup);
+    assert.equal(b.delta,null,setup);
+    assert.equal(a.scopeId,again.scopeId,setup);
+    assert.equal(again.delta,0,setup);
+  }
+});
