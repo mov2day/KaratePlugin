@@ -42,6 +42,9 @@ const normTag = (t: string): string => (t.startsWith('@') ? t : `@${t}`);
 const isNumberLiteral = (s: string): boolean => /^(?:0|[1-9]\d{0,14})(?:\.\d+)?$/.test(s);
 // Variable names are bounded (200 chars) so an unclosed `{{` run cannot rescan the rest of the text.
 const VAR_RE = /\{\{([^}]{1,200})\}\}/g;
+const decoded = (value: string): string => {
+    try {return decodeURIComponent(value);} catch {return value;}
+};
 const namesIn = (s: string): string[] => [...s.matchAll(VAR_RE)].map(m => m[1].trim());
 const safeComment = (s: string): string => s.replace(/\s+/g, ' ').replace(/\bTODO\b/g, 'todo').trim();
 
@@ -143,6 +146,46 @@ function savedResponses(item: PostmanItem): ResponseModel[] {
     return out;
 }
 
+// Follow sensitive value references before emitting variables or collection evidence.
+function credentialVariables(collection: PostmanCollection, vars: Map<string,string>): Set<string> {
+    const sensitive = new Set([...vars.keys()].filter(k => SECRET_NAME.test(k)));
+    const visit = (item: PostmanItem) => {
+        item.item?.forEach(visit);
+        const r = item.request;
+        if (!r) {return;}
+        const pre = analyzePreRequestScript(execText(item, 'prerequest'));
+        const field = (key: string, value: unknown) => {
+            const name = key.replace(VAR_RE, (_, raw: string) => {
+                const k = raw.trim();
+                if (pre.unsupported.length) {return 'password';}
+                const line = pre.lines.filter(l => l.startsWith('* def ' + k + ' = ')).pop();
+                return line ? line.match(/^\* def \S+ = (['"])([\w.-]+)\1$/)?.[2] ?? 'password' : vars.get(k) || 'password';
+            });
+            if (SECRET_HEADER.test(name) || SECRET_NAME.test(name)) {
+                for (const n of namesIn(JSON.stringify(value ?? ''))) {sensitive.add(n);}
+            }
+        };
+        for (const h of [...(r.header ?? []), ...(r.body?.urlencoded ?? []), ...(r.body?.formdata ?? []), ...((r.url as any)?.query ?? [])]) {
+            if (!h.disabled && h.key) {field(h.key,h.value);}
+        }
+        for (const pair of (splitUrl(rawUrl(r)).query ?? '').split('&')) {
+            const [key,...rest] = pair.split('=');
+            field(decoded(key),decoded(rest.join('=')));
+        }
+        if (r.body?.raw) {
+            try {
+                const normalized = r.body.raw.replace(/([:\[,]\s*)(\{\{[^}]{1,200}\}\})(?=\s*[,}\]])/g, '$1"$2"');
+                JSON.parse(normalized,(key,value) => {if (key) {field(key,value);} return value;});}
+            catch {if (/password|secret|token|api[-_]?key|\{\{[^}]{1,200}\}\}\s*"?\s*:/i.test(r.body.raw)) {
+                namesIn(r.body.raw).forEach(n => sensitive.add(n));
+            }}
+        }
+    };
+    collection.item?.forEach(visit);
+    for (const key of sensitive) {namesIn(vars.get(key) ?? '').forEach(n => sensitive.add(n));}
+    return sensitive;
+}
+
 export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEnvironment | null, opts?: PostmanModelOptions): PostmanBuild {
     if (!opts?.config) {throw new Error('buildPostmanModel: "opts.config" is required');}
     const config = opts.config;
@@ -198,7 +241,7 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
     walk(collection.item ?? [], [], collection.auth);
 
     // ---- secret names: by key, plus any variable referenced from a secret-looking header
-    const secret = new Set<string>();
+    const secret = credentialVariables(collection, vars);
     for (const k of vars.keys()) {if (SECRET_NAME.test(k)) {secret.add(k);}}
     const markSecretRefs = (text: string): void => { for (const n of namesIn(text)) {secret.add(n);} };
     for (const e of entries) {
@@ -470,9 +513,6 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                 }
                 const pathVars = new Map<string, string>();
                 for (const pv of ((r.url as any)?.variable ?? []) as { key: string; value?: string }[]) {if (pv.key) {pathVars.set(pv.key, pv.value ?? '');}}
-                const decoded = (value: string): string => {
-                    try {return decodeURIComponent(value);} catch {return value;}
-                };
                 const segs = rest.split('/').filter(Boolean).map(seg => {
                     if (seg.startsWith(':')) {
                         const val = pathVars.get(seg.slice(1));
@@ -590,6 +630,9 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                 } else if (body) {
                     const guarded = { ...body };
                     const subst = (text: string): string => text.replace(VAR_RE, (_x, n: string) => `#(${ref(n)})`);
+                    if (guarded.formdata) {
+                        guarded.formdata = guarded.formdata.filter(pair => !pair.disabled).map(pair => ({ ...pair, key: effectiveKey(pair.key) }));
+                    }
                     if (guarded.urlencoded) {
                         guarded.urlencoded = guarded.urlencoded.filter(pair => !pair.disabled).map(pair => ({ ...pair, key: effectiveKey(pair.key) }));
                     }
@@ -731,11 +774,12 @@ function guardBody(body: PostmanBody, guard: (key: string, value: string) => str
 
 /** Collection JSON for AI evidence with credential values removed. */
 export function redactedCollectionText(collection: PostmanCollection): string {
+    const sensitive = credentialVariables(collection, new Map((collection.variable ?? []).map(v => [v.key, String(v.value ?? '')])));
     const clone = JSON.parse(JSON.stringify(collection));
     const red = (node: any): void => {
         if (Array.isArray(node)) {node.forEach(red); return;}
         if (!node || typeof node !== 'object') {return;}
-        if (typeof node.key === 'string' && 'value' in node && (SECRET_NAME.test(node.key) || node.key.includes("{{"))) {node.value = '[REDACTED]';}
+        if (typeof node.key === 'string' && 'value' in node && (sensitive.has(node.key) || SECRET_NAME.test(node.key) || node.key.includes("{{"))) {node.value = '[REDACTED]';}
         if (typeof node.type === 'string' && ['bearer', 'basic', 'apikey', 'oauth2'].includes(node.type)) {
             const arr = node[node.type];
             if (Array.isArray(arr)) {for (const a of arr) {if (a && 'value' in a) {a.value = '[REDACTED]';}}}

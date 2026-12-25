@@ -160,24 +160,12 @@ export async function runWorkspace(folder: string, options: Options) {
                         }
                         issue = 'Baseline, schema or mutation replay failed';
                         const report = await testMutations(input, replay, contract, config.rules);
-                        const setup = [...parsed.background, ...scenario.steps.slice(0, frame.index)];
-                        const routes = setup.filter(step => /^(?:\*|Given|When|Then|And|But)\s+(?:url|path|params?)\s/i.test(step.text));
-                        const names = new Set(routes.flatMap(step => step.text.replace(/(['"]).*?\1/g, '').match(/[a-z_$][\w$]*/gi) ?? []));
-                        const inputs: string[] = [];
-                        for (const route of routes) {
-                            for (const [, fn, literal, variable] of route.text.matchAll(/\b(read|karate\.get)\(\s*(?:['"]([^'"]+)['"]|([\w$]+)\s*\))/g)) {
-                                const arg = literal ?? frame.variables[variable];
-                                if (typeof arg !== 'string') {throw new Error('Unresolved route dependency');}
-                                if (fn === 'karate.get') {names.add(arg.split('.')[0]); continue;}
-                                const source = arg.startsWith('classpath:')
-                                    ? path.resolve(root, arg.slice(10).replace(/^\/+/, ''))
-                                    : path.resolve(path.dirname(feature), arg.replace(/^this:/, ''));
-                                inputs.push(fingerprint(fs.readFileSync(local(root, source), 'utf8')));
-                            }
+                        if (options.live && !frame.response.requestId) {
+                            issue = 'Cannot verify the live HTTP request identity';
+                            throw new Error(issue);
                         }
-                        const resolved = Object.fromEntries(Object.entries(frame.variables).filter(([key]) => names.has(key)));
                         targets.push(fingerprint({
-                            resolved, inputs,
+                            requestId: frame.response.requestId,
                             file, scenario: scenario.name, method: i, verb: methodVerb(scenario.steps[frame.index].text),
                             request: [...parsed.background, ...scenario.steps.slice(i ? frames[i - 1].index + 1 : 0, frame.index)]
                                 .filter(step => isRequestSetup(step) || /^(?:def|copy|text|json|set)\s/i.test(step.text.replace(/^\s*(?:\*|Given|When|Then|And|But)\s+/i, ''))).map(step => step.text),
@@ -198,7 +186,7 @@ export async function runWorkspace(folder: string, options: Options) {
     const dir = path.join(root, '.karate-mutations');
     if (fs.existsSync(dir)) { local(root, dir); }
     const scopeId = fingerprint({
-        version: 4, mode: options.live ? 'live' : 'saved', targets: targets.sort(),
+        version: 5, mode: options.live ? 'live' : 'saved', targets: targets.sort(),
         dependencies: config.dependencies ?? false, rules: config.rules ?? [], limit: SAMPLE_LIMIT
     });
     return writeReports(dir, entries, scopeId, config.gates);

@@ -40,13 +40,13 @@ export function redactText(value: string): string {
     const boundary = /^--([^\r\n]+)\r?\n/m.exec(value)?.[1];
     if (boundary && /content-disposition:\s*form-data/i.test(value)) {
         const delimiter = '--' + boundary;
-        value = value.split(delimiter).map(part => {
+        value = value.split(new RegExp('^' + delimiter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=(?:--)?[ \\t]*\\r?$)', 'm')).map(part => {
             const header = /^([\s\S]*?\r?\n\r?\n)/.exec(part)?.[1];
             if (!header) {return part;}
             const field = /;\s*name\s*=\s*"?([^";\r\n]+)/i.exec(header)?.[1];
             const masked = header + REDACTED + '\r\n';
             try {
-                if (!field || SENSITIVE_KEY.test(decodeURIComponent(field))) {return masked;}
+                if (!field || SENSITIVE_KEY.test(decodeURIComponent(decodeURIComponent(field)))) {return masked;}
             } catch {return masked;}
             const body = part.slice(header.length).trim();
             if (/^[{[]/.test(body)) {

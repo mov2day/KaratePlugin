@@ -98,6 +98,13 @@ export const OutputWriter = {
                         if (support.path.endsWith('.feature')) {continue;}
                         content = content.replace(/"""[\s\S]*?"""|#[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|(\bread\(\s*['"]classpath:)([^'"]+)(['"]\s*\))/g, (original, prefix, ref, suffix) => {
                             if (!prefix) {
+                                if (original.startsWith('"""') && /^"""\s*[{[]/.test(original)) {
+                                    // JSON strings with an embedded expression are executable. Plain text stays literal.
+                                    return original.replace(/"##?\(\s*read\(\s*'classpath:([^']+)'\s*\)[^"\n]*\)"/g,
+                                        (expression: string, target: string) => support.path === target || support.path.endsWith('/' + target)
+                                            ? expression.replace('classpath:' + target, 'classpath:' + support.generatedPath.slice(support.path.length - target.length))
+                                            : expression);
+                                }
                                 // Only an entire quoted Karate expression is executable.
                                 if (!/^(['"])##?\(\s*read\([\s\S]*\)\1$/.test(original)) {return original;}
                                 return original.replace(/^(["']##?\(\s*read\(\s*['"]classpath:)([^'"]+)(['"]\s*\))/,

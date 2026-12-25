@@ -323,11 +323,15 @@ Focus on:
                     if (!keys) {keys = row; continue;}
                     if (row.length !== keys.length) {continue;}
                     const columns = keys;
-                    const body = block.slice(0, start).join('\n').replace(/<(\w+)>/g, (original, name) => {
+                    const body = block.slice(0, start).join('\n').replace(/<([\w-]+)>/g, (original, name) => {
                         const value = row[columns.indexOf(name)];
                         return value && /^[\w./-]+$/.test(value) ? value : original;
                     });
-                    const expanded = indexUnit(featureFile, 'Feature: examples\nScenario: row\n' + body);
+                    const concrete = body.replace(/^(\s*(?:Given|And|When|\*)\s+path\s+)(\w+)\s*$/gmi, (original, prefix, name) => {
+                        const typed = row[columns.indexOf(name + '!')];
+                        return typed && /^(['"])[\w./-]+\1$/.test(typed) ? prefix + typed : original;
+                    });
+                    const expanded = indexUnit(featureFile, 'Feature: examples\nScenario: row\n' + concrete);
                     for (const request of expanded.requests) {unit.requests.push({...request, scope: outline.line});}
                 }
             }

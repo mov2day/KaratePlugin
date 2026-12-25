@@ -592,7 +592,7 @@ class Planner {
             vars.set(name, v);
             reserved.add(v);
             let value = param?.example ?? valueFor(param?.schema ?? { type: 'integer' }, name);
-            if (!o.pathExprs?.[name] && JSON.stringify(value)?.includes('/')) {
+            if (!o.pathExprs?.[name] && (JSON.stringify(value)?.includes('/') || op.pathParams.some(p => JSON.stringify(p.example ?? p.schema.default)?.includes('/')))) {
                 // Escape data before adding label, matrix and collection separators.
                 const escape = (v: unknown) => encodeURIComponent(String(v));
                 encoded.add(v);
@@ -616,7 +616,7 @@ class Planner {
             const base = op.serverUrl ? request.pop()![0].slice(4) : this.config.config.urlVariable;
             const parts = segments.map(segment => {
                 const expr = this.segmentExpr(segment, vars);
-                return segment.includes('{') && !encoded.has(expr) ? `encodeURIComponent(${expr})` : expr;
+                return expr;
             });
             request.push([`url ${base} + '/' + ${parts.join(" + '/' + ")}`]);
         } else if (segments.length > 0) {request.push([`path ${segments.map(s => this.segmentExpr(s, vars)).join(', ')}`]);}
@@ -638,18 +638,21 @@ class Planner {
                 }
             }
         }
+        const cookies: string[] = [];
         for (const cookie of op.cookieParams ?? []) {
             if (!cookie.required) {continue;}
             const value = cookie.example ?? valueFor(cookie.schema, cookie.name);
-            if (Array.isArray(value) && cookie.explode === true) {
-                const pairs = value.map(item => encodeURIComponent(cookie.name) + '=' + encodeURIComponent(String(item)));
-                request.push([`header Cookie = ${jsLiteral(pairs.join('; '))}`]);
+            const pair = (key: string, item: unknown) => cookies.push(encodeURIComponent(key) + '=' + encodeURIComponent(String(item)));
+            if (Array.isArray(value) && cookie.explode !== false) {
+                value.forEach(item => pair(cookie.name, item));
             } else if (isObj(value) && !Array.isArray(value) && cookie.explode !== false) {
-                for (const [key, child] of Object.entries(value)) {request.push([`cookie ${quote(key)} = ${jsLiteral(child)}`]);}
-            } else {
-                request.push([`cookie ${quote(cookie.name)} = ${jsLiteral(serializeParam(value, cookie.name))}`]);
-            }
+                for (const [key, child] of Object.entries(value)) {pair(key, child);}
+            } else if (Array.isArray(value) || isObj(value)) {
+                const parts = Array.isArray(value) ? value : Object.entries(value).flat();
+                cookies.push(encodeURIComponent(cookie.name) + '=' + parts.map(v => encodeURIComponent(String(v))).join(','));
+            } else {pair(cookie.name, value);}
         }
+        if (cookies.length) {request.push([`header Cookie = ${jsLiteral(cookies.join('; '))}`]);}
         if (hasBody && op.body?.contentType && op.body.contentType.toLowerCase() !== 'application/json') {
             request.push([`header Content-Type = ${jsLiteral(op.body.contentType)}`]);
         }
@@ -724,7 +727,11 @@ class Planner {
         if (needsValidator(rs)) {
             const fn = responseValidator(rs);
             if (!fn) {return { steps: [], comments: [], draft: 'Response contract requires an unsupported validator. Review the schema before running.' };}
-            const assertion = st('Then', 'assert validateResponse(response)');
+            // Karate can expose a JSON null response as text. Check the actual bytes
+            // to distinguish null from a quoted string containing the word "null".
+            const assertion = st('Then', rs.nullable && rs.type === 'array'
+                ? 'assert validateResponse(responseBytes.length == 4 && responseBytes[0] == 110 && responseBytes[1] == 117 && responseBytes[2] == 108 && responseBytes[3] == 108 ? null : response)'
+                : 'assert validateResponse(response)');
             if (this.opts.inlineSchemas) {return {steps: [st('*', 'def validateResponse =', {docString: fn}), assertion], comments: []};}
             const file = `schemas/${this.dir}validate-${createHash('sha256').update(fn).digest('hex').slice(0,16)}.js`;
             this.files.set(file, fn + '\n');

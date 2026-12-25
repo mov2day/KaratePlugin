@@ -16,7 +16,7 @@ test('D01–08 compare both generated modes to expanded schema oracle', async ()
     const lines=['Feature: generated validators'];
     let evaluated=0, markers=0;
     try {
-        for (const {id,schema,body,oracle} of [...require('../fixtures/generation/deep-response-pairs.json'), ...require('../fixtures/generation/round4-pairs.json'), ...require('../fixtures/generation/round5-pairs.json')]) {
+        for (const {id,schema,body,oracle} of [...require('../fixtures/generation/deep-response-pairs.json'), ...require('../fixtures/generation/round4-pairs.json'), ...require('../fixtures/generation/round5-pairs.json'), ...require('../fixtures/generation/round6-pairs.json')]) {
             for (const inlineSchemas of [false,true]) {
                 const model=buildOpenApiModel({openapi:'3.1.0', paths:{'/probe':{get:{responses:{200:{content:{'application/json':{schema}}}}}}}},'probe');
                 const plan=planOpenApi(model,config,{inlineSchemas});
@@ -45,7 +45,7 @@ test('D01–08 compare both generated modes to expanded schema oracle', async ()
                 lines.push("* assert validateResponse(JSON.parse(read('"+i+".txt'))) == "+expected);
             }
         }
-        assert.equal(evaluated,356);
+        assert.equal(evaluated,424);
         assert.equal(markers,36);
         if (process.env.KARATE_TEST_JAR) {
             fs.writeFileSync(path.join(cwd,'expanded.feature'),lines.join('\n'));
@@ -186,5 +186,21 @@ test('Round 5 effective Postman keys guard generated steps and collection eviden
             if(pre.includes('unset')) assert.ok(scenario.draftReason);
         }
     }
+});
+test('Round 6 credential reference tracing and multipart names',()=>{
+    const api=require('../../out/generation/adapters/postman');
+    for (const field of ['password','parcel']) {
+        const collection={info:{name:'probe'},variable:[{key:'field',value:field},{key:'plain',value:'CANARY'}],item:[{name:'send',
+            request:{method:'POST',url:{raw:'https://example.test/items',host:['example','test'],path:['items']},
+                body:{mode:'formdata',formdata:[{key:'{{field}}',value:'{{plain}}',type:'text'}]}}}]};
+        const plan=api.buildPostmanModel(collection,null,{config:require('../../out/generation/config/GeneratorConfig').DEFAULT_GENERATOR_CONFIG,collectionName:'probe'});
+        const text=JSON.stringify([plan.features,plan.files]);
+        assert.equal(text.includes('CANARY'),field==='parcel');
+        assert.equal(api.redactedCollectionText(collection).includes('CANARY'),field==='parcel');
+        assert.ok(text.includes(field));
+        assert.doesNotMatch(text,/\{\{field\}\}/);
+    }
+    const input='--xyz\r\nContent-Disposition: form-data; name="password"\r\n\r\nbefore--xyzCANARY\r\n--xyz--';
+    assert.doesNotMatch(service('scout/privacy').sanitizeBody(input),/CANARY/);
 });
 module.exports = cases;

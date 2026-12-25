@@ -1,0 +1,671 @@
+[
+  {
+    "id": "byte-valid-empty",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": ""
+    },
+    "oracle": true
+  },
+  {
+    "id": "byte-valid-empty",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "!"
+    },
+    "oracle": false
+  },
+  {
+    "id": "byte-leading-newline",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "YWJj"
+    },
+    "oracle": true
+  },
+  {
+    "id": "byte-leading-newline",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "\nYWJj"
+    },
+    "oracle": true
+  },
+  {
+    "id": "byte-trailing-newline",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "YWJj"
+    },
+    "oracle": true
+  },
+  {
+    "id": "byte-trailing-newline",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "YWJj\n"
+    },
+    "oracle": true
+  },
+  {
+    "id": "byte-valid-line-followed-garbage",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "YWJj"
+    },
+    "oracle": true
+  },
+  {
+    "id": "byte-valid-line-followed-garbage",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "YWJj\nNOT!"
+    },
+    "oracle": true
+  },
+  {
+    "id": "host-dot-tail",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "format": "hostname"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "example.test."
+    },
+    "oracle": true
+  },
+  {
+    "id": "host-dot-tail",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "format": "hostname"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "a..test"
+    },
+    "oracle": false
+  },
+  {
+    "id": "host-hyphen-mid-label",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "format": "hostname"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "a-b.test"
+    },
+    "oracle": true
+  },
+  {
+    "id": "host-hyphen-mid-label",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "format": "hostname"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "a-.test"
+    },
+    "oracle": false
+  },
+  {
+    "id": "host-max-total",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "format": "hostname"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "oracle": true
+  },
+  {
+    "id": "host-max-total",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "format": "hostname"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "oracle": false
+  },
+  {
+    "id": "host-nested-array",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "hostname"
+          }
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": [
+        "ok.test"
+      ]
+    },
+    "oracle": true
+  },
+  {
+    "id": "host-nested-array",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "hostname"
+          }
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": [
+        "a-.test"
+      ]
+    },
+    "oracle": false
+  },
+  {
+    "id": "items-false-root",
+    "schema": {
+      "type": "array",
+      "items": false
+    },
+    "body": [],
+    "oracle": true
+  },
+  {
+    "id": "items-false-root",
+    "schema": {
+      "type": "array",
+      "items": false
+    },
+    "body": [
+      1
+    ],
+    "oracle": false
+  },
+  {
+    "id": "items-false-prefix",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "items": false
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": [
+        1,
+        "x"
+      ]
+    },
+    "oracle": true
+  },
+  {
+    "id": "items-false-prefix",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "items": false
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": [
+        1,
+        "x",
+        true
+      ]
+    },
+    "oracle": false
+  },
+  {
+    "id": "items-true-empty",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": true
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": []
+    },
+    "oracle": true
+  },
+  {
+    "id": "items-true-empty",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": true
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": 42
+    },
+    "oracle": false
+  },
+  {
+    "id": "items-true-any",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": true
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": [
+        {
+          "x": 1
+        },
+        null,
+        2
+      ]
+    },
+    "oracle": true
+  },
+  {
+    "id": "items-true-any",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": true
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "x"
+    },
+    "oracle": false
+  },
+  {
+    "id": "array-no-items-empty",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": []
+    },
+    "oracle": true
+  },
+  {
+    "id": "array-no-items-empty",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "x"
+    },
+    "oracle": false
+  },
+  {
+    "id": "array-empty-with-min",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 0
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": []
+    },
+    "oracle": true
+  },
+  {
+    "id": "array-empty-with-min",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 0
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": [
+        1
+      ]
+    },
+    "oracle": false
+  },
+  {
+    "id": "object-nested-false",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "array",
+          "items": false
+        }
+      }
+    },
+    "body": {
+      "x": []
+    },
+    "oracle": true
+  },
+  {
+    "id": "object-nested-false",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "array",
+          "items": false
+        }
+      }
+    },
+    "body": {
+      "x": [
+        1
+      ]
+    },
+    "oracle": false
+  },
+  {
+    "id": "boolean-items-oneof",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": false
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": []
+    },
+    "oracle": true
+  },
+  {
+    "id": "boolean-items-oneof",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": false
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": [
+        1
+      ]
+    },
+    "oracle": false
+  },
+  {
+    "id": "items-false-root-nullable",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": false
+    },
+    "body": null,
+    "oracle": true
+  },
+  {
+    "id": "items-false-root-nullable",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": false
+    },
+    "body": [
+      2
+    ],
+    "oracle": false
+  }
+]
