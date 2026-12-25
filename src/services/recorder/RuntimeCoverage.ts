@@ -55,6 +55,7 @@ export function serviceBase(input: string): URL {
 }
 
 /** One selected service only. Never copy recorded URLs, payloads or scenario names into the report. */
+const bindings = new Map<string, Record<string, Evidence>>();
 export function runtimeCoverage(source: string, bundle: RunBundle, base: URL) {
     const routes = routesOf(source);
     const prefix = base.pathname.replace(/\/$/, '');
@@ -145,6 +146,18 @@ export function runtimeCoverage(source: string, bundle: RunBundle, base: URL) {
             operationFingerprint:info?.fingerprint, observedAt:bundle.startedAt, evaluatedAt:Date.now(),
             evidenceStatus:partial || !bundle.startedAt || op.ambiguous || !info?.fingerprint ? 'unknown' :
                 op.hits.size ? 'current' : 'uncovered', fields:op.fields ?? {}};
+    }
+    const original = bindings.get(recordingId);
+    if (!original) {
+        if (bindings.size >= 128) {bindings.delete([...bindings.keys()][0]);}
+        bindings.set(recordingId, JSON.parse(JSON.stringify(evidence)));
+    } else {
+        for (const [key, current] of Object.entries(evidence)) {
+            if (!original[key]) {current.evidenceStatus = 'unknown';}
+            else if (original[key].operationFingerprint !== current.operationFingerprint) {
+                evidence[key] = {...original[key], evidenceStatus: 'stale'};
+            }
+        }
     }
     return { evidence, report, gaps: partial ? [] : missing.filter(o => o.method !== 'TRACE' && !o.ambiguous) };
 }

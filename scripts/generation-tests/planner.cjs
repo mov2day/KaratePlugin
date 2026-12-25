@@ -83,14 +83,16 @@ module.exports = [
         }
     },
     {
-        name: 'planner: several declared 2xx statuses are noted in a comment, lowest is asserted',
+        name: 'planner: different success schemas are drafted, equivalent responses accept every declared status',
         run() {
             const api = loadApi();
             api.paths['/pets'].post.responses['200'] = { description: 'dup' };
             const planned = plan({}, buildModel(api));
             const s = bySource(planned, 'POST /pets').find(x => x.category === 'positive');
-            assert.ok(s.comments.some(c => /declared success statuses: 200, 201/.test(c)));
-            assert.ok(s.steps.some(x => x.text === 'status 200'));
+            assert.match(s.draftReason, /Multiple success responses/);
+            api.paths['/pets'].post.responses['200'] = api.paths['/pets'].post.responses['201'];
+            const active = bySource(plan({}, buildModel(api)), 'POST /pets').find(x => x.category === 'positive');
+            assert.ok(active.steps.some(x => x.text === 'assert [200, 201].includes(responseStatus)'));
         }
     },
     {

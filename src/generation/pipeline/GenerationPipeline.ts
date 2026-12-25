@@ -166,6 +166,11 @@ export async function runPipeline(i: PipelineInput): Promise<PipelineResult> {
 
     // auth.feature is explicitly user-owned and write-once. If it already exists, its
     // declared coverage—not the current model's scaffold plan—is the executable contract.
+    const existingConfig = full(joinPath(cpRoot, 'karate-config.js'));
+    const legacyLogging = "karate.configure('logging', { console: { level: 'info' }, report: { level: 'info' } });";
+    if (fsApi.exists(existingConfig) && fsApi.read(existingConfig).split(/\r?\n/).some(line => line.trim() === legacyLogging)) {
+        warnings.push(`Review ${existingConfig} before running Karate 2.1.4. Use Quick Fix on this generated line to restore default logging and avoid No enum constant LogLevel: ${legacyLogging}`);
+    }
     const existingAuth = full(joinPath(cpRoot, 'common/auth.feature'));
     if ((i.mode === 'openapi' || i.mode === 'combined') && fsApi.exists(existingAuth)) {
         const header = /^#\s*Configures:\s*([^;\r\n]*)/mi.exec(fsApi.read(existingAuth));

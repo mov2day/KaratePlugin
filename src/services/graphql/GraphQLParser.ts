@@ -118,7 +118,8 @@ export class GraphQLParser {
             if (sc.peek() === '"') {pending = stringText(sc.readString()); continue;}
             let keyword = sc.readName();
             if (keyword === '') {sc.pos++; continue;}
-            if (keyword === 'extend') {
+            const extension = keyword === 'extend';
+            if (extension) {
                 sc.skipIgnored();
                 keyword = sc.readName();
             }
@@ -173,7 +174,7 @@ export class GraphQLParser {
                     break;
                 }
                 case 'schema': {
-                    roots.Query = roots.Mutation = roots.Subscription = '';
+                    if (!extension) {roots.Query = roots.Mutation = roots.Subscription = '';}
                     sc.skipDirectives();
                     if (sc.peekAfterIgnored() === '{') {
                         for (const f of sc.readFieldBlock(false, true)) {

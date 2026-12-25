@@ -66,7 +66,12 @@ export function convertBody(body: PostmanBody, subst: (text: string) => string):
                     const prior = formData[param.key];
                     formData[param.key] = prior === undefined ? value : [...(Array.isArray(prior) ? prior : [prior]), value];
                 }
-                lines.push(`And form fields ${JSON.stringify(formData)}`);
+                if (Object.values(formData).some(Array.isArray)) {
+                    const pairs = body.urlencoded.filter(p => !p.disabled).map(p => [p.key, subst(p.value)]);
+                    lines.push("And header Content-Type = 'application/x-www-form-urlencoded'",
+                        'And def formPairs = ' + JSON.stringify(pairs),
+                        "And request formPairs.map(p => encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1])).join('&')");
+                } else {lines.push(`And form fields ${JSON.stringify(formData)}`);}
             }
             break;
 

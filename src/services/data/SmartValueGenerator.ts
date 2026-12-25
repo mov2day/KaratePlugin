@@ -35,6 +35,7 @@ export class SmartValueGenerator {
         if (type === 'integer' || type === 'number' || type === 'boolean' || type === 'null') {
             return valueFor(schema, fieldName);
         }
+        if (type === 'string' && format === 'date') {return valueFor(schema, fieldName);}
         // Name-based heuristics
         const value = this.matchByFieldName(name, format, type, schema);
         if (value !== undefined) {

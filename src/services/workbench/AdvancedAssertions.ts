@@ -297,7 +297,7 @@ export function advancedStep(id: string, path: PathSegment[], value: unknown, pa
         case 'ignoreCase': guarded(true); return `match ${target} == ${marker(`#? _.toLowerCase() == ${jsString(param.toLowerCase())}`)}`;
         case 'oneOf': {
             guarded(true);
-            const allowed = param.trimStart().startsWith('[') ? JSON.parse(param) : param.split(',').map(item => item.trim()).filter(item => item.length > 0);
+            const allowed = param === value && param.includes(',') ? [param] : param.trimStart().startsWith('[') ? JSON.parse(param) : param.split(',').map(item => item.trim()).filter(item => item.length > 0);
             if (!Array.isArray(allowed) || !allowed.length || !allowed.every(item => typeof item === 'string')) {
                 throw new Error('List at least one allowed value.');
             }
@@ -327,7 +327,8 @@ export function advancedStep(id: string, path: PathSegment[], value: unknown, pa
         case 'maxSize': return `match ${target} == '#[_ <= ${parseInteger(param, 'The size')}]'`;
         case 'eachType': {
             const first = (value as unknown[])[0];
-            return `match each ${target} == '${typeMarker(first)}'`;
+            const marker = typeof first === 'string' && (value as unknown[]).some(item => typeMarker(item) !== typeMarker(first)) ? '#string' : typeMarker(first);
+            return `match each ${target} == '${marker}'`;
         }
         case 'containsOnly': return `match ${target} contains only ${JSON.stringify(parseJsonArray(param, 'The items'))}`;
         case 'containsAny': return `match ${target} contains any ${JSON.stringify(parseJsonArray(param, 'The items'))}`;
@@ -359,7 +360,12 @@ export function advancedStep(id: string, path: PathSegment[], value: unknown, pa
 export function advancedStepFor(id: string, path: PathSegment[], value: unknown, param: string, context: AdvancedContext): string {
     if (id === 'contains' && Array.isArray(value)) {
         const target = jsPath('response', path);
-        return `match ${target} contains ${literal(parseJson(param))}`;
+        const expected = parseJson(param);
+        if (JSON.stringify(expected).includes('"#')) {
+            const encoded = encodeURIComponent(JSON.stringify(expected)).replace(/'/g, '%27');
+            return `assert ${target}.some(item => JSON.stringify(item) === decodeURIComponent('${encoded}'))`;
+        }
+        return `match ${target} contains ${literal(expected)}`;
     }
     return advancedStep(id, path, value, param, context);
 }

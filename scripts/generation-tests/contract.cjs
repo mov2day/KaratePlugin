@@ -122,12 +122,12 @@ module.exports = [
         assert.ok(!text.includes('assert response.length <= 10\n'), 'a query name cannot imply pagination');
         assert.ok(text.includes('assert response.length <= 100'));
         assert.ok(text.includes('new Set(response.map'));
-        assert.ok(text.includes('#regex [^@]+@[^@]+[.][^@]+'));
-        assert.ok(text.includes('#[_ >= 1 && _ <= 5] #string'));
+        assert.ok(text.includes('assert validateResponse(response)'));
+        assert.ok(text.includes('minItems') && text.includes('maxItems'));
         assert.ok(text.includes("match response.kind == 'pet'"));
         // order: status, then content type, then headers, then the schema match
         const block = text.slice(text.indexOf('Create a pet - returns 201'));
-        assert.ok(/status 201\n\s+And match header Content-Type[^\n]*\n\s+And match header Location[^\n]*\n\s+And match response\.kind[^\n]*\n\s+And match response contains deep/.test(block), block.slice(0, 500));
+        assert.ok(/status 201\n\s+And match header Content-Type[^\n]*\n\s+And match header Location[^\n]*\n\s+And match response\.kind[^\n]*\n\s+\* def validateResponse = read/.test(block), block.slice(0, 500));
     } },
     { name: 'contract: error responses get the Content-Type check and keep the schema match', run() {
         const cfg = config({ responseChecks: 'contract' });

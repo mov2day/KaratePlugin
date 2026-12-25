@@ -163,7 +163,7 @@ export async function runWorkspace(folder: string, options: Options) {
                         targets.push(fingerprint({
                             file, scenario: scenario.name, method: i, verb: methodVerb(scenario.steps[frame.index].text),
                             request: [...parsed.background, ...scenario.steps.slice(i ? frames[i - 1].index + 1 : 0, frame.index)]
-                                .filter(step => isRequestSetup(step) || /^(?:def|copy|text|json|set)\s/.test(step.text)).map(step => step.text),
+                                .filter(step => isRequestSetup(step) || /^(?:def|copy|text|json|set)\s/i.test(step.text.replace(/^\s*(?:\*|Given|When|Then|And|But)\s+/i, ''))).map(step => step.text),
                             environment: options.live ? launch.env ?? '' : undefined,
                             contract,
                             // Preserve duplicate mutations but ignore traversal order, values and replay outcomes.
@@ -181,7 +181,7 @@ export async function runWorkspace(folder: string, options: Options) {
     const dir = path.join(root, '.karate-mutations');
     if (fs.existsSync(dir)) { local(root, dir); }
     const scopeId = fingerprint({
-        version: 2, mode: options.live ? 'live' : 'saved', targets: targets.sort(),
+        version: 3, mode: options.live ? 'live' : 'saved', targets: targets.sort(),
         dependencies: config.dependencies ?? false, rules: config.rules ?? [], limit: SAMPLE_LIMIT
     });
     return writeReports(dir, entries, scopeId, config.gates);

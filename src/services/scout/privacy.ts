@@ -37,8 +37,8 @@ export function allowedUrl(value: string, connection: Pick<ScoutConnection, 'all
 }
 
 export function redactText(value: string): string {
-    return value.replace(/<(password|passwd|token|secret|api[-_]?key)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, REDACTED)
-        .replace(/((?:^|[?&;])(?:password|passwd|token|secret|api[-_]?key|access_token)=)[^&;]*/gi, '$1' + REDACTED)
+    return value.replace(/<(password|passwd|credential|token|secret|api[-_]?key)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, REDACTED)
+        .replace(/((?:^|[?&;])(?:password|passwd|credential|token|secret|api[-_]?key|access_token)=)[^&;]*/gi, '$1' + REDACTED)
         .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, REDACTED)
         .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, REDACTED)
         .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, REDACTED);

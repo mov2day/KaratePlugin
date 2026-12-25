@@ -147,6 +147,17 @@ async function activateExtension(context: vscode.ExtensionContext) {
         })
     );
 
+    // Offer a single, reviewable edit. Never rewrite a project configuration on activation.
+    context.subscriptions.push(vscode.languages.registerCodeActionsProvider({pattern: '**/karate-config.js'}, {
+        provideCodeActions(document, range) {
+            const line = document.lineAt(range.start.line);
+            if (line.text.trim() !== "karate.configure('logging', { console: { level: 'info' }, report: { level: 'info' } });") {return [];}
+            const action = new vscode.CodeAction('Remove incompatible generated logging override (Karate 2.1.4)', vscode.CodeActionKind.QuickFix);
+            action.edit = new vscode.WorkspaceEdit();
+            action.edit.delete(document.uri, line.rangeIncludingLineBreak);
+            return [action];
+        }
+    }));
     // Register Code Actions
     context.subscriptions.push(
         vscode.languages.registerCodeActionsProvider(

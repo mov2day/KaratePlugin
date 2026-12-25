@@ -43,6 +43,7 @@ const firstExample = (node: any): unknown => {
 };
 
 interface Ctx {
+    response?: boolean;
     root: any;
     nodes: number;
     memo: Map<object, { schema: JsonSchema; size: number }>;
@@ -131,7 +132,7 @@ function resolveNode(node: any, ctx: Ctx, refStack: string[], objStack: any[], d
             result.properties = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, sub(v)]));
         } else if (key === 'patternProperties' && isObject(value)) {
             result.patternProperties = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, sub(v)]));
-        } else if ((key === 'items' || key === 'not') && isObject(value)) {
+        } else if (['items','not','if','then','else','contains','propertyNames'].includes(key) && isObject(value)) {
             result[key] = sub(value);
         } else if (key === 'additionalProperties' && isObject(value)) {
             result[key] = sub(value);
@@ -154,15 +155,16 @@ function resolveNode(node: any, ctx: Ctx, refStack: string[], objStack: any[], d
         }
     }
     if (Array.isArray(allOf) && allOf.length > 0) {
-        result = mergeAllOf([...allOf.map(sub), result]);
+        if (ctx.response && result.unevaluatedProperties !== undefined) {result.allOf = allOf.map(sub);}
+        else {result = mergeAllOf([...allOf.map(sub), result]);}
     }
     const choice = Array.isArray(oneOf) && oneOf.length ? 'oneOf' : Array.isArray(anyOf) && anyOf.length ? 'anyOf' : undefined;
     if (choice) {
         const alternatives = (choice === 'oneOf' ? oneOf : anyOf).map(sub);
         const first = alternatives[0];
-        result = mergeAllOf([first, result]);
+        if (!ctx.response) {result = mergeAllOf([first, result]);}
         result[choice] = alternatives;
-        result['x-note'] = `${choice}: first branch used`;
+        if (!ctx.response) {result['x-note'] = `${choice}: first branch used`;}
     }
     return result;
 }
@@ -393,12 +395,12 @@ function buildResponses(operation: any, api: any, ctx: Ctx): ResponseModel[] {
                         model.example = rex;
                     }
                     if (isObject(resp.content[ct]?.schema)) {
-                        model.schema = resolveTop(resp.content[ct].schema, ctx);
+                        model.schema = resolveTop(resp.content[ct].schema, {...ctx, response: true, memo: new Map()});
                     }
                 }
             } else if (isObject(resp.schema)) {
                 model.contentType = produces.find(isJsonType) ?? 'application/json';
-                model.schema = resolveTop(resp.schema, ctx);
+                model.schema = resolveTop(resp.schema, {...ctx, response: true, memo: new Map()});
                 if (isObject(resp.examples) && resp.examples[model.contentType] !== undefined) {
                     model.example = resp.examples[model.contentType];
                 }

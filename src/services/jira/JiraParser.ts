@@ -189,7 +189,8 @@ export class JiraParser {
                     for (let j = i + 1; j < lines.length; j++) {
                         const nextLine = lines[j].trim();
                         // Stop at next section header (line ending with : or starting with #)
-                        if (nextLine.endsWith(':') && nextLine.length < 50) {
+                        if ((nextLine.endsWith(':') && nextLine.length < 50) || /^#{1,6}\s/.test(nextLine)
+                            || (inline && !/^(?:[-*•]|\d+[.)]|Given\b|When\b|Then\b|And\b)/i.test(nextLine))) {
                             break;
                         }
                         if (nextLine) {

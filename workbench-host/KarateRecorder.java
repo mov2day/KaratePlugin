@@ -48,7 +48,7 @@ public class KarateRecorder {
     private static final java.util.concurrent.atomic.AtomicLong BODY_CHARS = new java.util.concurrent.atomic.AtomicLong();
     private static volatile boolean bodiesOmitted;
     private static final Pattern NUMERIC_SECRET = Pattern.compile(
-        "((?:authorization|token|secret|passw(?:or)?d|api[-_]?key|credential|signature)[\\\"']?\\s*[:=]\\s*)-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?",
+        "((?:authorization|token|secret|passw(?:or)?d|api[-_]?key|credential|signature)[\\\"']?\\s*(?::|[!=]=?=?)\\s*)-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?",
         Pattern.CASE_INSENSITIVE);
     private static final Pattern SECRET_ELEMENT = Pattern.compile(
         "<((?:[\\w-]+:)?[\\w.-]*(?:authorization|cookie|token|secret|passw(?:or)?d|api[-_]?key|credential|signature|private[-_]?key)[\\w.-]*)(\\s[^<>]*)?>(<!\\[CDATA\\[[\\s\\S]*?\\]\\]>|[^<]+)</\\1>",
@@ -600,7 +600,7 @@ public class KarateRecorder {
             return MASK;
         }
         if (depth > 20) {
-            return value;
+            return MASK;
         }
         if (value instanceof Map) {
             Map<String, Object> out = new LinkedHashMap<>();

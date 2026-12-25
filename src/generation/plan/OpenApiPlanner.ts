@@ -10,6 +10,8 @@ import type { AuthPlan } from './AuthSchemes';
 import { responseChecksFor } from './ResponseChecks';
 import Ajv2020 from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
+import { createHash } from 'crypto';
+import { needsValidator, responseValidator } from './ResponseValidator';
 import { toKarateSchema } from './schemaMatch';
 
 export interface PlannedFeature {
@@ -594,7 +596,7 @@ class Planner {
                 const value = q.example ?? valueFor(q.schema, q.name);
                 if (q.style === 'deepObject' && isObj(value)) {
                     for (const [key, child] of Object.entries(value)) {
-                        request.push([`param ${quote(q.name + '[' + key + ']')} = ${jsLiteral(child)}`]);
+                        request.push([`params ${JSON.stringify({ [q.name + '[' + key + ']']: child })}`]);
                     }
                 } else {
                     const serialized = Array.isArray(value) && q.explode === false ? value.join(q.style === 'pipeDelimited' ? '|' : q.style === 'spaceDelimited' ? ' ' : ',') : value;
@@ -676,6 +678,15 @@ class Planner {
         if (!res || !isObj(res.schema)) {return { steps: [], comments: ['no response body schema declared'] };}
         if (truncated(res.schema)) {return { steps: [], comments: [], draft: 'Response schema was truncated (too large to expand); add body assertions' };}
         const rs = withoutFlagged(res.schema, 'writeOnly') as JsonSchema;
+        if (needsValidator(rs)) {
+            const fn = responseValidator(rs);
+            if (!fn) {return { steps: [], comments: [], draft: 'Response contract requires an unsupported validator. Review the schema before running.' };}
+            const assertion = st('Then', 'assert validateResponse(response)');
+            if (this.opts.inlineSchemas) {return {steps: [st('*', 'def validateResponse =', {docString: fn}), assertion], comments: []};}
+            const file = `schemas/${this.dir}validate-${createHash('sha256').update(fn).digest('hex').slice(0,16)}.js`;
+            this.files.set(file, fn + '\n');
+            return {steps: [st('*', `def validateResponse = read('classpath:${file}')`), assertion], comments: []};
+        }
         const isArray = rs.type === 'array';
         if (isArray && !isObj(rs.items)) {return { steps: [st('And', "match response == '#[]'")], comments: [] };}
         const target = isArray ? (rs.items as JsonSchema) : rs;
@@ -722,10 +733,13 @@ class Planner {
 
     private planPositive(op: OperationModel, ok: ResponseModel[]): void {
         const lowest = ok[0];
+        if (ok.length > 1 && ok.some(r => JSON.stringify([r.schema, r.contentType, r.headers]) !== JSON.stringify([lowest.schema, lowest.contentType, lowest.headers]))) {
+            return this.planDraft(op, 'Multiple success responses have different contracts. Select a status and its matching assertions before execution.');
+        }
         const resp = this.responseSteps(op, lowest, op.id);
         const setup = this.setupFor(op);
         const steps = [
-            ...(setup?.pre ?? []), ...this.requestSteps(op, setup ? { pathExprs: setup.pathExprs } : {}), st('Then', `status ${lowest.status}`),
+            ...(setup?.pre ?? []), ...this.requestSteps(op, setup ? { pathExprs: setup.pathExprs } : {}), st('Then', ok.length > 1 ? `assert [${ok.map(r => r.status).join(', ')}].includes(responseStatus)` : `status ${lowest.status}`),
             ...this.contractSteps(op, lowest, this.defaultParams(op)), ...resp.steps, ...(setup?.post ?? [])
         ];
         const comments: string[] = [];
@@ -857,7 +871,8 @@ class Planner {
             const cells = cases.values;
             if (cells.some(v => /[|\n\r]/.test(v.cell) || v.cell === '')) {continue;}
             const column = `${varName(t.field, this.style)}Value`;
-            const apply = (expr: string): ReqOpts => (t.kind === 'body' ? { mutate: [st('*', `set payload${fieldAccess(t.field)} = ${expr}`)] } : { query: { [t.field]: expr } });
+            const apply = (expr: string): ReqOpts => (t.kind === 'body' ? { mutate: [st('*', fieldAccess(t.field).startsWith('[')
+                ? `eval payload${fieldAccess(t.field)} = ${expr}` : `set payload.${t.field} = ${expr}`)] } : { query: { [t.field]: expr } });
             const tail = [st('Then', `status ${ok.status}`), ...this.contractSteps(op, ok), ...(resp.draft ? [] : resp.steps)];
             const typed = cases.typed;
             const setup = this.setupFor(op);

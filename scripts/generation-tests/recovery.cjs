@@ -111,4 +111,102 @@ check('E111 an unrelated numeric path is never auto-confirmed', () => {
     assert.equal(links.length,1);
     assert.equal(links[0].confirmed,false);
 });
+
+check('N01–06 standalone response validators agree with 25 independent valid/invalid pairs', () => {
+    const {responseValidator} = require('../../out/generation/plan/ResponseValidator');
+    const pairs = require('../fixtures/generation/response-pairs.json');
+    assert.equal(pairs.length, 50);
+    for (const {id,schema,body,oracle} of pairs) {
+        const source = responseValidator(schema);
+        assert.ok(source, id);
+        const validate = new Function('return (' + source + ')')();
+        assert.equal(validate(body),oracle,id + ' ' + JSON.stringify(body));
+    }
+});
+check('E16 E19–22 response constraints are enforced jointly', () => {
+    const {responseValidator, needsValidator} = require('../../out/generation/plan/ResponseValidator');
+    for (const [schema,good,bad] of [
+        [{type:'number',multipleOf:0.1}, 0.3, 0.31],
+        [{type:'string',pattern:'^[a-z]+$',maxLength:3},'abc','abcd'],
+        [{type:'object',maxProperties:1,required:['a']},{a:1},{a:1,b:2}],
+        [{type:'object',required:['a']},{a:1},{}],
+        [{type:'array',uniqueItems:true},[{a:1},{a:2}],[{a:1,b:2},{b:2,a:1}]]
+    ]) {
+        assert.ok(needsValidator(schema));
+        const validate = new Function('return (' + responseValidator(schema) + ')')();
+        assert.equal(validate(good),true);
+        assert.equal(validate(bad),false);
+    }
+});
+check('E76 E77 E81 literal macros, UUID mixtures and commas', () => {
+    const a=service('workbench/AssertionBuilder'), adv=service('workbench/AdvancedAssertions');
+    const arr=['7c9e6679-7425-40de-944b-e07fc1f90ae7','ordinary'];
+    assert.match(a.schemaStep([],arr),/#string/);
+    assert.match(adv.advancedStep('eachType',[],arr),/#string/);
+    assert.match(adv.advancedStep('oneOf',['s'],'Seattle, WA','Seattle, WA'),/Seattle, WA/);
+    assert.doesNotMatch(a.matchStep(['s'],'#(1+1)','value'),/#\(/);
+});
+check('E146 literal route from outline Examples matches only its operation',async()=>{
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'outline-'));
+    try {
+        const f=path.join(dir,'sample.feature');
+        fs.writeFileSync(f,"Feature: f\nScenario Outline: example\nGiven url baseUrl\nAnd path '<route>'\nWhen method get\nThen status 200\nExamples:\n| route |\n| outline |");
+        const analyzer = new (service('coverageAnalyzer').CoverageAnalyzer)();
+        assert.deepEqual(await analyzer.findMatchingScenarios({method:'GET',path:'/outline'},f),['example']);
+        assert.deepEqual(await analyzer.findMatchingScenarios({method:'GET',path:'/other'},f),[]);
+    } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});
+check('E112 form credentials are removed without hiding public fields',()=>{
+    const text=service('scout/privacy').sanitizeBody('sort=asc&credential=hide-this&limit=1');
+    assert.doesNotMatch(text,/hide-this/);
+    assert.match(text,/sort=asc.*limit=1/);
+});
+check('N07–09 GraphQL extensions, code points and path suffixes',()=>{
+    const gql=require('../../out/generation/adapters/graphql');
+    const api=new (service('graphql/GraphQLParser').GraphQLParser)().parseSDL(String.raw`
+        schema { query: Root }
+        extend schema { mutation: Update }
+        type Root { message(note: String = "\u{1F642}"): String }
+        type Update { save: Boolean }
+    `);
+    assert.deepEqual(api.queries.map(q=>q.name),['message']);
+    assert.deepEqual(api.mutations.map(q=>q.name),['save']);
+    const endpointPath=gql.splitEndpointUrl('https://example.test/api/').endpointPath;
+    assert.equal(endpointPath,'api/');
+    const plan=gql.buildGraphQLPlan(api,{endpointPath,config:require('../../out/generation/config/GeneratorConfig').DEFAULT_GENERATOR_CONFIG});
+    assert.match(JSON.stringify(plan.features), /🙂/);
+    assert.match(JSON.stringify(plan.features), /path 'api\/'/);
+});
+check('E133 a second evaluation of a recording cannot silently reset its baseline',()=>{
+    const {runtimeCoverage,serviceBase}=service('recorder/RuntimeCoverage');
+    const base=serviceBase('https://example.org/');
+    const data={startedAt:123,complete:true,summary:{scenariosPassed:1,scenariosFailed:0},
+        runtimes:[{file:'r.feature',status:'passed',steps:[{line:3,exchanges:[{request:{url:base.href+'books',method:'GET'},response:{status:200}}]}]}]};
+    const run=type=>runtimeCoverage(JSON.stringify({openapi:'3.1.0',paths:{'/books':{get:{responses:{200:{content:{'application/json':{schema:{type}}}}}}}}}),data,base).evidence['GET /books'];
+    assert.equal(run('string').evidenceStatus,'current');
+    assert.equal(run('integer').evidenceStatus,'stale');
+    assert.equal(run('string').evidenceStatus,'current');
+});
+if (process.env.KARATE_TEST_JAR) {
+    check('N01–06 execute the complete validator matrix with the native Karate engine',()=>{
+        const {spawnSync}=require('node:child_process');
+        const {responseValidator}=require('../../out/generation/plan/ResponseValidator');
+        const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'karate-response-pairs-'));
+        try {
+            const lines=['Feature: generated response validators'];
+            const pairs=require('../fixtures/generation/response-pairs.json');
+            pairs.forEach(({id,schema,body,oracle},i)=>{
+                fs.writeFileSync(path.join(cwd,i+'.js'),responseValidator(schema));
+                fs.writeFileSync(path.join(cwd,i+'.json'),JSON.stringify(body));
+                lines.push('Scenario: '+id+' '+i,"* def validateResponse = read('"+i+".js')",
+                    "* def sample = read('"+i+".json')","* assert validateResponse(sample) == "+oracle);
+            });
+            fs.writeFileSync(path.join(cwd,'matrix.feature'),lines.join('\n'));
+            const r=spawnSync('java',['-jar',path.resolve(process.env.KARATE_TEST_JAR),'run','-o','reports','matrix.feature'],
+                {cwd,encoding:'utf8',timeout:90000});
+            assert.equal(r.status,0,r.stdout+r.stderr);
+            assert.match(r.stdout+r.stderr,/passed:\s*50\b/);
+        } finally {fs.rmSync(cwd,{recursive:true,force:true});}
+    });
+}
 module.exports = cases;

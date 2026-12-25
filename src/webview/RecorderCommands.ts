@@ -186,8 +186,9 @@ export class RecorderCommands implements vscode.Disposable {
         const key = 'karate.evidence:' + selected[0].fsPath;
         const id = Object.values(result.evidence)[0]?.recordingId;
         if (id) {
-            const binding = key + ':' + id;
-            const original = this.context.workspaceState.get<typeof result.evidence>(binding);
+            const binding = 'karate.recordingEvidence:' + id;
+            const original = this.context.workspaceState.get<typeof result.evidence>(binding)
+                ?? this.context.workspaceState.get<typeof result.evidence>(key + ':' + id);
             if (!original) {await this.context.workspaceState.update(binding, result.evidence);}
             else {
                 for (const [operation, evidence] of Object.entries(result.evidence)) {

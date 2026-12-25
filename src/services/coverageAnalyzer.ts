@@ -292,6 +292,25 @@ Focus on:
         try {
             const content = fs.readFileSync(featureFile, 'utf-8');
             const unit = indexUnit(featureFile, content);
+            // Only literal Examples rows prove a concrete outline path.
+            for (const outline of unit.symbols.filter(sym => sym.kind === 'outline')) {
+                const lines = content.split(/\r?\n/).slice(outline.line + 1);
+                const end = lines.findIndex(line => /^\s*(?:Scenario(?: Outline)?|Background|Rule):/i.test(line));
+                const block = end < 0 ? lines : lines.slice(0, end);
+                const start = block.findIndex(line => /^\s*Examples:/i.test(line));
+                if (start < 0) {continue;}
+                const [keys, ...rows] = block.slice(start + 1).filter(line => /^\s*\|.*\|\s*$/.test(line))
+                    .map(line => line.trim().slice(1, -1).split('|').map(v => v.trim()));
+                for (const row of rows) {
+                    if (row.length !== keys.length) {continue;}
+                    const body = block.slice(0, start).join('\n').replace(/<(\w+)>/g, (original, name) => {
+                        const value = row[keys.indexOf(name)];
+                        return value && /^[\w./-]+$/.test(value) ? value : original;
+                    });
+                    const expanded = indexUnit(featureFile, 'Feature: examples\nScenario: row\n' + body);
+                    for (const request of expanded.requests) {unit.requests.push({...request, scope: outline.line});}
+                }
+            }
             const ignored = new Set(unit.symbols.filter(sym => sym.kind === 'tag' && sym.name === '@ignore').map(sym => sym.target));
             if (unit.symbols.some(sym => sym.kind === 'feature' && ignored.has(sym.line))) {return [];}
             const parts = endpoint.path.split('/').filter(Boolean);

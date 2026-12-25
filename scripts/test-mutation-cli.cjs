@@ -177,3 +177,17 @@ test('maxDrop tracks sampled mutation identities across saved fixture revisions'
   assert.equal(renamed.delta, null);
   assert.equal((await capture({ id: 42, lines: [] })).delta, 0);
 });
+
+test('endpoint defined in a variable changes workload scope (E97)', { skip }, async t => {
+  const { write, run } = fixture(t);
+  write('suite/a.feature.captures.json', { 5: { body: { id: 1 }, status: 200, headers: {}, timeMs: 1 } });
+  const result = async endpoint => {
+    write('suite/a.feature', ["Feature: route", "Scenario: read", "* def endpoint = '" + endpoint + "'",
+      "Given path endpoint", "When method get", "Then status 200"].join('\n'));
+    return JSON.parse(await run(0));
+  };
+  const first = await result('orders');
+  const next = await result('shipments');
+  assert.notEqual(first.scopeId, next.scopeId);
+  assert.equal(next.delta, null);
+});

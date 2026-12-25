@@ -81,7 +81,7 @@ export function matchStep(path: PathSegment[], value: unknown, mode: MatchMode):
         return `match ${target} == '${typeMarker(value)}'`;
     }
     if (typeof value === 'string' && value.startsWith('#')) {
-        return `assert ${target} === ${quoteString(value)}`;
+        return `assert ${target} === ('#' + ${quoteString(value.slice(1))})`;
     }
     return `match ${target} == ${literal(value)}`;
 }
@@ -100,7 +100,8 @@ function schemaValue(value: unknown, pad: string, compact: boolean): string {
             if (typeof first === 'object' && first !== null) {
                 return Array.isArray(first) ? "'#[] #array'" : "'#[] #object'";
             }
-            return `'#[] ${typeMarker(first)}'`;
+            const marker = typeof first === 'string' && value.some(item => typeMarker(item) !== typeMarker(first)) ? '#string' : typeMarker(first);
+            return `'#[] ${marker}'`;
         }
         return "'#array'";
     }

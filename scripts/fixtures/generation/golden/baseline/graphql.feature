@@ -71,7 +71,7 @@ Feature: GraphQL API
     And match response.errors == '#notpresent'
     And match response.data.books == '#present'
     And match response.data.books == '##[]'
-    And assert response.data.books == null || response.data.books.every(row => row == null || karate.match(row, {"id":"#string","title":"#string","author":"#string","genre":"##string"}).pass && Object.keys(row).includes('id') && Object.keys(row).includes('title') && Object.keys(row).includes('author') && Object.keys(row).includes('genre'))
+    And assert response.data.books == null || (response.data.books == null || (Array.isArray(response.data.books) && response.data.books.every(element0 => (element0 == null || (karate.match(element0, {"id":"#string","title":"#string","author":"#string","genre":"##string"}).pass && Object.keys(element0).includes('id') && Object.keys(element0).includes('title') && Object.keys(element0).includes('author') && Object.keys(element0).includes('genre'))))))
 
   @positive @op=addBook
   Scenario: Mutation addBook - success

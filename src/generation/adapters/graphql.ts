@@ -76,7 +76,7 @@ export function splitEndpointUrl(raw: string): { baseUrl?: string; endpointPath:
         const u = new URL(raw);
         return {
             baseUrl: u.origin === 'null' ? undefined : u.origin,
-            endpointPath: u.pathname.replace(/^\/+|\/+$/g, '') || '/',
+            endpointPath: u.pathname.replace(/^\/+/, '') || '/',
             strippedQuery: u.search !== '' || u.username !== '' || u.password !== '' || u.hash !== ''
         };
     } catch {
@@ -98,11 +98,11 @@ function parseLiteral(text: string): unknown {
                 const raw = text.slice(i + 3, end);
                 i = end + 3;
                 const lines = raw.split(/\r\n?|\n/);
-                const indents = lines.slice(1).filter(line => line.trim()).map(line => line.search(/[^ \t]/));
+                const indents = lines.slice(1).filter(line => /[^ \t]/.test(line)).map(line => line.search(/[^ \t]/));
                 const indent = indents.reduce((min, n) => Math.min(min, n), raw.length);
                 const normalized = lines.map((line, index) => index ? line.slice(indent) : line);
-                while (normalized.length && !normalized[normalized.length - 1].trim()) {normalized.pop();}
-                const first = normalized.findIndex(line => line.trim());
+                while (normalized.length && !/[^ \t]/.test(normalized[normalized.length - 1])) {normalized.pop();}
+                const first = normalized.findIndex(line => /[^ \t]/.test(line));
                 return first < 0 ? '' : normalized.slice(first).join('\n');
             }
             let out = '';
@@ -110,7 +110,13 @@ function parseLiteral(text: string): unknown {
             while (i < text.length && text[i] !== '"') {
                 if (text[i] === '\\') {
                     const e = text[i + 1];
-                    if (e === 'u') {out += String.fromCharCode(parseInt(text.slice(i + 2, i + 6), 16)); i += 6; continue;}
+                    if (e === 'u') {
+                        const escape = /^u(?:\{([0-9a-f]{1,6})\}|([0-9a-f]{4}))/i.exec(text.slice(i + 1));
+                        if (!escape) {throw new Error('Invalid Unicode escape');}
+                        out += String.fromCodePoint(parseInt(escape[1] ?? escape[2], 16));
+                        i += escape[0].length + 1;
+                        continue;
+                    }
                     out += ({ n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' } as Record<string, string>)[e] ?? e;
                     i += 2;
                 } else {
@@ -244,7 +250,7 @@ function fieldAbout(field: GraphQLField, types: Record<string, GraphQLTypeDef>):
     return redactCredentialText(lines.slice(0, 12).join('\n')).text.trim() || undefined;
 }
 
-interface Selection { lines: string[]; match: Obj; children?: Record<string, Selection> }
+interface Selection { lines: string[]; match: Obj; children?: Record<string, Selection>; lists?: Record<string, TypeRef> }
 
 export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions): GraphQLPlan {
     if (!opts?.config) {throw new Error('buildGraphQLPlan: "opts.config" is required');}
@@ -258,7 +264,7 @@ export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions
     const rawName = (opts.name ?? '').replace(/\s+/g, ' ').trim();
     const name = rawName || 'GraphQL API';
     const stem = slug(name) || 'graphql';
-    const endpoint = opts.endpointPath === '/' ? '' : (opts.endpointPath ?? 'graphql').split(/[?#]/)[0].replace(/^\/+|\/+$/g, '') || 'graphql';
+    const endpoint = opts.endpointPath === '/' ? '' : (opts.endpointPath ?? 'graphql').split(/[?#]/)[0].replace(/^\/+/, '') || 'graphql';
 
     let baseUrl: string | undefined;
     if (opts.baseUrl) {
@@ -288,10 +294,12 @@ export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions
         const lines: string[] = [];
         const match: Obj = {};
         const children: Record<string, Selection> = {};
+        const lists: Record<string, TypeRef> = {};
         for (const f of def.fields) {
             if (lines.length >= MAX_FIELDS) {break;}
             if (f.deprecated || f.name.startsWith('__') || f.args.some(a => a.required)) {continue;}
             const ref = parseTypeRef(f.type);
+            if (ref.list) {lists[f.name] = ref;}
             let inner = ref;
             while (inner.list) {inner = inner.list;}
             const n = inner.name ?? 'Unknown';
@@ -307,7 +315,7 @@ export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions
             }
         }
         if (lines.length === 0) {return typename;}
-        return { lines, match, children };
+        return { lines, match, children, lists };
     };
 
     // ---- variables
@@ -456,7 +464,14 @@ export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions
                 } else {
                     steps.push(st('And', `match ${target} == '#present'`));
                 }
-                if (sel && !ref.list?.list) {
+                if (sel || ref.list) {
+                    const validateList = (type: TypeRef, obj: string, child?: Selection, depth = 0): string => {
+                        const item = 'element' + depth;
+                        const test = type.list
+                            ? `Array.isArray(${obj}) && ${obj}.every(${item} => ${validateList(type.list, item, child, depth + 1)})`
+                            : child ? validate(child, obj) : `karate.match(${obj}, ${q(marker(type.name ?? 'Unknown', true))}).pass`;
+                        return type.nonNull ? `(${obj} != null && ${test})` : `(${obj} == null || (${test}))`;
+                    };
                     // Nullable selections still have to appear in the response.
                     const validate = (node: Selection, obj: string): string => {
                         const checks = [`karate.match(${obj}, ${JSON.stringify(node.match)}).pass`];
@@ -464,7 +479,9 @@ export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions
                             const fieldRef = obj + '.' + key;
                             checks.push(`Object.keys(${obj}).includes('${key}')`);
                             const child = node.children?.[key];
-                            if (child) {
+                            if (node.lists?.[key]) {
+                                checks.push(validateList(node.lists[key], fieldRef, child));
+                            } else if (child) {
                                 const nested = String(node.match[key]).includes('[]')
                                     ? `${fieldRef}.every(child => ${validate(child, 'child')})` : validate(child, fieldRef);
                                 checks.push(`(${fieldRef} == null || (${nested}))`);
@@ -472,7 +489,7 @@ export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions
                         }
                         return checks.join(' && ');
                     };
-                    const body = ref.list ? `${target}.every(row => ${inner.nonNull ? '' : 'row == null || '}${validate(sel, 'row')})` : validate(sel, target);
+                    const body = ref.list ? validateList(ref, target, sel) : validate(sel!, target);
                     steps.push(st('And', 'assert ' + (ref.nonNull ? '' : target + ' == null || ') + body));
                 }
                 const reason = draft(pos.reasons);
