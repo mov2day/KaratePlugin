@@ -39,7 +39,11 @@ export function mockFromRun(bundle: RunBundle): MockResult {
                 if (response.bodyState && !['ok', 'empty'].includes(response.bodyState)) { skipped.push(`${label}: response body is ${response.bodyState}`); continue; }
                 if (response.body?.includes('"""')) { skipped.push(`${label}: response body cannot be written as a doc string`); continue; }
                 const condition = [`pathMatches(${quote(parsed.path.replace(/\{/g, '%7B').replace(/\}/g, '%7D'))})`, `methodIs(${quote(method.toLowerCase())})`,
-                    ...query.map(([k, v]) => `paramValue(${quote(k)}) == ${quote(v)}`)].join(' && ');
+                    ...[...new Set(query.map(([key]) => key))].map(key => {
+                        const values = query.filter(([name]) => name === key).map(([, value]) => value);
+                        return values.length === 1 ? `paramValue(${quote(key)}) == ${quote(values[0])}` :
+                            `karate.match(requestParams[${quote(key)}], ${JSON.stringify(values)}).pass`;
+                    })].join(' && ');
                 // The first successful response wins; otherwise the first response seen.
                 const existing = routes.get(condition);
                 if (!existing || ((existing.exchange.response?.status ?? 500) >= 400 && response.status < 400)) {
@@ -60,7 +64,10 @@ export function mockFromRun(bundle: RunBundle): MockResult {
         if (type) { lines.push(`    * def responseHeaders = { 'Content-Type': ${quote(type)} }`); }
         if (body) {
             let json: string | undefined;
-            try { json = JSON.stringify(JSON.parse(body), null, 2); } catch { json = undefined; }
+            try {
+                const parsed = JSON.parse(body);
+                json = /(?:^|[^\d])\d{16,}/.test(body) ? body : JSON.stringify(parsed, null, 2);
+            } catch { json = undefined; }
             lines.push(json !== undefined ? '    * def response =' : '    * text response =', '      """',
                 ...(json ?? body).split(/\r?\n/).map(l => `      ${l}`), '      """');
         } else {

@@ -14,18 +14,20 @@ Feature: Pets API
     And param limit = 10
     When method get
     Then status 200
-    And match each response == read('classpath:schemas/pets.json')
+    And match each response contains deep read('classpath:schemas/pets.json')
+    And assert response.every(item0 => (item0["id"] == null || (Number.isInteger(item0["id"]))) && (item0["name"] == null || (typeof item0["name"] === "string")) && (!Object.keys(item0).includes("tag") || item0["tag"] !== null) && (item0["tag"] == null || (typeof item0["tag"] === "string")) && (!Object.keys(item0).includes("status") || item0["status"] !== null) && (item0["status"] == null || (typeof item0["status"] === "string")) && Object.keys(item0).includes("id") && item0["id"] !== null && Object.keys(item0).includes("name") && item0["name"] !== null)
 
   @positive @op=createPet @domain=pets
   Scenario: Create a pet - returns 201
     # source: POST /pets
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets'
     And request payload
     When method post
     Then status 201
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null)
 
   @positive @op=getPetById @domain=pets
   Scenario: Get pet by ID - returns 200
@@ -35,20 +37,22 @@ Feature: Pets API
     Given path 'pets', petId
     When method get
     Then status 200
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null)
 
   @positive @op=updatePet @domain=pets
   Scenario: Update a pet - returns 200
     # source: PUT /pets/{petId}
     # Assumes a resource with this id exists in the target environment
     * def petId = 1
-    * def payload = karate.copy(read('classpath:data/pets.json')['updatePet'])
+    * copy payload = read('classpath:data/pets.json')['updatePet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets', petId
     And request payload
     When method put
     Then status 200
-    And match response == read('classpath:schemas/pets-update-pet.json')
+    And match response contains deep read('classpath:schemas/pets-update-pet.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null) && (!Object.keys(response).includes("ownerEmail") || response["ownerEmail"] !== null)
 
   @ignore @positive @op=uploadPetPhoto @domain=pets
   Scenario: Upload a pet photo
@@ -71,14 +75,15 @@ Feature: Pets API - Edge
   @edge @op=createPet @domain=pets
   Scenario Outline: Create a pet - accepts every allowed value of 'status'
     # source: POST /pets
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Buddy-' + karate.uuid()
     * set payload.status = statusValue
     Given path 'pets'
     And request payload
     When method post
     Then status 201
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null)
 
     Examples:
       | statusValue |
@@ -91,14 +96,15 @@ Feature: Pets API - Edge
     # source: PUT /pets/{petId}
     # Assumes a resource with this id exists in the target environment
     * def petId = 1
-    * def payload = karate.copy(read('classpath:data/pets.json')['updatePet'])
+    * copy payload = read('classpath:data/pets.json')['updatePet']
     * set payload.name = 'Buddy-' + karate.uuid()
     * set payload.status = statusValue
     Given path 'pets', petId
     And request payload
     When method put
     Then status 200
-    And match response == read('classpath:schemas/pets-update-pet.json')
+    And match response contains deep read('classpath:schemas/pets-update-pet.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null) && (!Object.keys(response).includes("ownerEmail") || response["ownerEmail"] !== null)
 
     Examples:
       | statusValue |
@@ -136,26 +142,29 @@ Feature: Pets API - CRUD lifecycle
   Scenario: Pets lifecycle - create, read, update, delete
     # source: POST /pets
     # Covers: GET /pets/{petId}, PUT /pets/{petId}, DELETE /pets/{petId}
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets'
     And request payload
     When method post
     Then status 201
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null)
     * def petId = response.id
     Given path 'pets', petId
     When method get
     Then status 200
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null)
     And match response.name == payload.name
-    * def updatePayload = karate.copy(read('classpath:data/pets.json')['updatePet'])
+    * copy updatePayload = read('classpath:data/pets.json')['updatePet']
     * set updatePayload.name = 'Buddy-' + karate.uuid()
     Given path 'pets', petId
     And request updatePayload
     When method put
     Then status 200
-    And match response == read('classpath:schemas/pets-update-pet.json')
+    And match response contains deep read('classpath:schemas/pets-update-pet.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null) && (!Object.keys(response).includes("ownerEmail") || response["ownerEmail"] !== null)
     And match response.name == updatePayload.name
     Given path 'pets', petId
     When method delete
@@ -172,45 +181,50 @@ Feature: Pets API - Security
     * url baseUrl
 
   # ---- security ----
-  @security @op=listPets @domain=pets
+  @ignore @security @op=listPets @domain=pets
   Scenario: List all pets - rejects an unauthenticated request with 401
+    # Draft: No authentication failure status declared. Confirm the expected response before enabling.
     # source: GET /pets
     Given path 'pets'
     And param limit = 10
     When method get
     Then status 401
 
-  @security @op=createPet @domain=pets
+  @ignore @security @op=createPet @domain=pets
   Scenario: Create a pet - rejects an unauthenticated request with 401
+    # Draft: No authentication failure status declared. Confirm the expected response before enabling.
     # source: POST /pets
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets'
     And request payload
     When method post
     Then status 401
 
-  @security @op=deletePet @domain=pets
+  @ignore @security @op=deletePet @domain=pets
   Scenario: Delete a pet - rejects an unauthenticated request with 401
+    # Draft: No authentication failure status declared. Confirm the expected response before enabling.
     # source: DELETE /pets/{petId}
     * def petId = 1
     Given path 'pets', petId
     When method delete
     Then status 401
 
-  @security @op=getPetById @domain=pets
+  @ignore @security @op=getPetById @domain=pets
   Scenario: Get pet by ID - rejects an unauthenticated request with 401
+    # Draft: No authentication failure status declared. Confirm the expected response before enabling.
     # source: GET /pets/{petId}
     * def petId = 1
     Given path 'pets', petId
     When method get
     Then status 401
 
-  @security @op=updatePet @domain=pets
+  @ignore @security @op=updatePet @domain=pets
   Scenario: Update a pet - rejects an unauthenticated request with 401
+    # Draft: No authentication failure status declared. Confirm the expected response before enabling.
     # source: PUT /pets/{petId}
     * def petId = 1
-    * def payload = karate.copy(read('classpath:data/pets.json')['updatePet'])
+    * copy payload = read('classpath:data/pets.json')['updatePet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets', petId
     And request payload
@@ -231,4 +245,5 @@ Feature: System API
     Given path 'health'
     When method get
     Then status 200
-    And match response == read('classpath:schemas/system.json')
+    And match response contains deep read('classpath:schemas/system.json')
+    And assert (!Object.keys(response).includes("status") || response["status"] !== null)

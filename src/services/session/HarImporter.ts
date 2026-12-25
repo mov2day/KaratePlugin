@@ -91,13 +91,13 @@ export class HarImporter {
 
             // Filter by domain
             if (options.includeDomains && options.includeDomains.length > 0) {
-                if (!options.includeDomains.some(d => url.hostname.includes(d))) {
+                if (!options.includeDomains.some(d => url.hostname === d.trim().toLowerCase())) {
                     return false;
                 }
             }
 
             if (options.excludeDomains && options.excludeDomains.length > 0) {
-                if (options.excludeDomains.some(d => url.hostname.includes(d))) {
+                if (options.excludeDomains.some(d => url.hostname === d.trim().toLowerCase())) {
                     return false;
                 }
             }
@@ -187,7 +187,7 @@ export class HarImporter {
             const content = fs.readFileSync(harPath, 'utf-8');
             const harFile: HarFile = JSON.parse(content);
 
-            if (!harFile.log || !harFile.log.entries) {
+            if (!harFile.log || !Array.isArray(harFile.log.entries)) {
                 return { valid: false, entryCount: 0, error: 'Missing log.entries' };
             }
 

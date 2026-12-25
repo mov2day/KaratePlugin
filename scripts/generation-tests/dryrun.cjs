@@ -16,7 +16,7 @@ module.exports = [
             ], '/workspace', { mkdir: p => writes.push(['mkdir', p]), write: (p, c) => writes.push(['write', p, c]) });
             assert.deepEqual(staged, ['/tmp/stage/src/test/karate/a.feature', '/tmp/stage/src/test/karate/b.feature']);
             assert.deepEqual(writes.filter(w => w[0] === 'write').map(w => w[1]), staged);
-            assert.throws(() => stage('/tmp/stage', [{ path: '../../x.feature', content: 'x' }], '/workspace', { mkdir() {}, write() {} }), /outside the workspace/);
+            assert.throws(() => stage('/tmp/stage', [{ path: '/workspace/../x.feature', content: 'x' }], '/workspace', { mkdir() {}, write() {} }), /outside the workspace/);
         }
     },
     {

@@ -139,7 +139,7 @@ const categoryOf = (status: string | undefined): ScenarioCategory =>
     status === '400' || status === '404' || status === '422' ? 'negative' : status === '401' || status === '403' ? 'security' : 'positive';
 
 const normPath = (p: string): string => p.toLowerCase().replace(/\/+$/, '').replace(/\{[^}]*\}|:[a-z_]\w*/g, '{}');
-const EXPLICIT = /\b(GET|POST|PUT|PATCH|DELETE)\s+(\/[^\s,;)"'`]*)/g;
+const EXPLICIT = /\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)\s+(\/[^\s,;)"'`]*)/g;
 
 interface Scored {
     op: OperationModel;
@@ -196,6 +196,7 @@ function matchSingle(ops: OperationModel[], matchText: string, status: string | 
     for (const op of ops) {
         let score = 0;
         const hit = explicit.some(e => e.method === op.method.toUpperCase() && e.path === normPath(op.path));
+        if (explicit.length && !hit) {continue;}
         if (hit) {score += 10;}
         const opNouns = nouns(`${op.id} ${op.summary ?? ''} ${op.path.replace(/[{}/]/g, ' ')}`);
         let overlap = 0;

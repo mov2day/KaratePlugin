@@ -92,6 +92,13 @@ export function collectZephyrExecutions(
                 }
                 if (seen.has(testCaseKey)) {
                     duplicateKeys.push(testCaseKey);
+                    const prior = executions.find(e => e.testCaseKey === testCaseKey)!;
+                    prior.executionTime += Math.max(0, Math.round(scenario.duration || 0));
+                    if (scenario.status === 'failed') {
+                        prior.statusName = mapZephyrStatus('failed', statusNames);
+                        prior.scenarioName = scenario.name;
+                        prior.comment = `Failed row: ${feature.relativePath || feature.name} / ${scenario.name}`;
+                    }
                     continue;
                 }
 
@@ -115,6 +122,8 @@ export function collectZephyrExecutions(
 }
 
 export class ZephyrScalePublisher {
+    private readonly receipts = new Map<string, string[]>();
+
     constructor(private context: vscode.ExtensionContext) { }
 
     async publish(result: TestExecutionResult): Promise<ZephyrPublishSummary> {
@@ -150,7 +159,12 @@ export class ZephyrScalePublisher {
         const cycleKey = await this.resolveCycleKey(client, config);
         const actualEndDate = new Date(result.timestamp + result.duration).toISOString();
 
+        const key = JSON.stringify([config.baseUrl, config.projectKey, cycleKey, result.id, result.timestamp]);
+        const saved = this.context.workspaceState?.get<Record<string, string[]>>('karate.zephyr.receipts', {}) ?? {};
+        const sent = new Set(this.receipts.get(key) ?? saved[key] ?? []);
+        let pushed = 0;
         for (const execution of batch.executions) {
+            if (sent.has(execution.testCaseKey)) {continue;}
             await this.postExecution(client, {
                 projectKey: config.projectKey,
                 testCaseKey: execution.testCaseKey,
@@ -160,12 +174,18 @@ export class ZephyrScalePublisher {
                 executionTime: execution.executionTime,
                 comment: execution.comment
             });
+            pushed++;
+            sent.add(execution.testCaseKey);
+            this.receipts.set(key, [...sent]);
+            if (this.receipts.size > 50) {this.receipts.delete([...this.receipts.keys()][0]);}
+            saved[key] = [...sent];
+            await this.context.workspaceState?.update('karate.zephyr.receipts', Object.fromEntries(Object.entries(saved).slice(-50)));
             await sleep(200);
         }
 
         return {
             enabled: true,
-            pushed: batch.executions.length,
+            pushed,
             duplicateKeys: batch.duplicateKeys,
             projectMismatches: batch.projectMismatches,
             cycleKey
@@ -225,12 +245,18 @@ export class ZephyrScalePublisher {
     }
 
     private async findCycleKey(client: AxiosInstance, config: ZephyrConfig): Promise<string | undefined> {
-        // ponytail: first page only; add pagination if a project has more than 1000 active cycles.
-        const response = await client.get('/testcycles', {
-            params: { projectKey: config.projectKey, maxResults: 1000 }
-        });
-        const cycles = Array.isArray(response.data?.values) ? response.data.values : [];
-        return cycles.find((cycle: { name?: string; key?: string }) => cycle.name === config.cycleName)?.key;
+        let startAt = 0;
+        for (;;) {
+            const response = await client.get('/testcycles', { params: { projectKey: config.projectKey, maxResults: 1000, startAt } });
+            const page = response.data;
+            const cycles = Array.isArray(page?.values) ? page.values : [];
+            const key = cycles.find((cycle: { name?: string }) => cycle.name === config.cycleName)?.key;
+            if (key) {return key;}
+            if (!cycles.length || page.isLast || (page.startAt !== undefined && page.startAt !== startAt)) {return undefined;}
+            startAt += cycles.length;
+            if (page.total !== undefined ? startAt >= page.total : page.isLast !== false && !page.next) {return undefined;}
+            if (startAt > 1000000) {throw new Error('Cycle pagination did not terminate');}
+        }
     }
 
     private async postExecution(client: AxiosInstance, payload: Record<string, unknown>): Promise<void> {

@@ -12,6 +12,9 @@ export class KarateLanguageService implements vscode.Disposable {
     private configCheck: Thenable<boolean> | undefined;
 
     constructor() {
+        const watcher = vscode.workspace.createFileSystemWatcher('**/karate-config*.js');
+        const refresh = () => {this.configCheck = undefined;};
+        this.disposables.push(watcher, watcher.onDidCreate(refresh), watcher.onDidDelete(refresh));
         this.disposables.push(
             vscode.workspace.onDidOpenTextDocument(doc => void this.consider(doc)),
             vscode.workspace.onDidChangeWorkspaceFolders(() => { this.configCheck = undefined; }),
@@ -62,7 +65,7 @@ export class KarateLanguageService implements vscode.Disposable {
 
     private async forceActiveEditor(): Promise<void> {
         const doc = vscode.window.activeTextEditor?.document;
-        if (!doc) {
+        if (!doc || !doc.fileName.toLowerCase().endsWith('.feature')) {
             vscode.window.showInformationMessage('Open a Karate .feature file first.');
             return;
         }

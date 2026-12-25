@@ -377,7 +377,7 @@ export class ResultParser {
                 for (const element of featureData.elements) {
                     if (element.type === 'background') { continue; }
                     const steps: StepResult[] = (element.steps || []).map((step: any): StepResult => {
-                        const status = step.result?.status === 'passed' ? 'passed' : step.result?.status === 'failed' ? 'failed' : 'skipped';
+                        const status = step.result?.status === 'passed' ? 'passed' : step.result?.status === 'skipped' ? 'skipped' : 'failed';
                         return {
                             keyword: String(step.keyword || '').trim(),
                             text: step.name || '',

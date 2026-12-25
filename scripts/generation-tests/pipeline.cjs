@@ -123,7 +123,7 @@ module.exports = [
             assert.equal(r2.written.sideBySide.length, 1);
             assert.equal(r2.written.sideBySide[0].path, p);
             assert.equal(i.fsApi.read(p), edited);
-            assert.ok(i.fsApi.exists(r2.written.sideBySide[0].generatedPath));
+            assert.match(i.fsApi.read(r2.written.sideBySide[0].generatedPath), /^@ignore$/m);
         }
     },
     {
@@ -273,6 +273,7 @@ module.exports = [
             const drafts = featureFiles(i.fsApi).filter(p => p.includes('.generated.'));
             assert.deepEqual(primary, []);
             assert.equal(drafts.length, r.features.length);
+            assert.ok(drafts.every(p => /^@ignore$/m.test(i.fsApi.read(p))));
             assert.ok(drafts.every(p => i.fsApi.read(p).includes('# Draft: Karate v2 dry run failed; review before use')));
             assert.equal(r.written.sideBySide.length, r.features.length);
         }

@@ -17,7 +17,7 @@ function resolve(root: JsonSchema, ref: string): JsonSchema {
 }
 
 // Keep composition intact for validation. A flattened view is only used to propose candidates.
-export function responseSchemas(text: string, method: string, status: number) {
+export function responseSchemas(text: string, method: string, status: number, headers: Record<string, unknown> = {}) {
     if (text.length > 2000000) { throw new Error('Choose an OpenAPI file under 2 MB.'); }
     const root = load(text, { schema: JSON_SCHEMA }) as JsonSchema;
     if (!root?.paths) { throw new Error('Expected an OpenAPI paths object.'); }
@@ -30,7 +30,11 @@ export function responseSchemas(text: string, method: string, status: number) {
         const code = [String(status), Math.floor(status / 100) + 'XX', 'default'].find(k => responses[k]);
         if (!code) { continue; }
         const res = responses[code].$ref ? resolve(root, responses[code].$ref) : responses[code];
-        const media = Object.keys(res.content ?? {}).find(k => /(?:\/|\+)json(?:;|$)/i.test(k));
+        const actual = String(Object.entries(headers).find(([key]) => key.toLowerCase() === 'content-type')?.[1] ?? '').split(';')[0].trim().toLowerCase();
+        const jsonMedia = Object.keys(res.content ?? {}).filter(k => /(?:\/|\+)json(?:;|$)/i.test(k));
+        const media = actual ? jsonMedia.find(k => k.split(';')[0].trim().toLowerCase() === actual)
+            : jsonMedia.length === 1 ? jsonMedia[0] : undefined;
+        if (res.content && !media) {continue;}
         const raw = media ? res.content[media].schema : res.schema;
         if (!raw) { continue; }
         const name = method.toUpperCase() + ' ' + route + ' · ' + code;

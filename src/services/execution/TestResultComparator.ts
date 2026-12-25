@@ -37,7 +37,7 @@ export class TestResultComparator {
             for (const scenario of feature.scenarios) {
                 if (scenario.status !== 'failed') continue;
 
-                const prevScenario = prevFeature.scenarios.find(s => s.name === scenario.name);
+                const prevScenario = prevFeature.scenarios.find(s => s.name === scenario.name && s.line === scenario.line);
                 if (prevScenario && prevScenario.status !== 'failed') {
                     newly.push({
                         featureName: feature.name,
@@ -65,7 +65,7 @@ export class TestResultComparator {
             for (const scenario of feature.scenarios) {
                 if (scenario.status !== 'passed') continue;
 
-                const prevScenario = prevFeature.scenarios.find(s => s.name === scenario.name);
+                const prevScenario = prevFeature.scenarios.find(s => s.name === scenario.name && s.line === scenario.line);
                 if (prevScenario && prevScenario.status === 'failed') {
                     newly.push({
                         featureName: feature.name,
@@ -92,7 +92,7 @@ export class TestResultComparator {
             for (const scenario of feature.scenarios) {
                 if (scenario.status !== 'failed') continue;
 
-                const prevScenario = prevFeature.scenarios.find(s => s.name === scenario.name);
+                const prevScenario = prevFeature.scenarios.find(s => s.name === scenario.name && s.line === scenario.line);
                 if (prevScenario && prevScenario.status === 'failed') {
                     still.push({
                         featureName: feature.name,

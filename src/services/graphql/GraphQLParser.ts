@@ -36,6 +36,7 @@ export interface GraphQLTypeField {
 }
 
 export interface GraphQLTypeDef {
+    oneOf?: boolean;
     kind: 'object' | 'interface' | 'union' | 'enum' | 'input' | 'scalar';
     /** Object and interface fields, or the fields of an input object. */
     fields: GraphQLTypeField[];
@@ -103,6 +104,7 @@ export class GraphQLParser {
         const sc = new Scanner(sdl);
         const types: Record<string, GraphQLTypeDef> = {};
         const roots: Record<RootKind, string> = { Query: 'Query', Mutation: 'Mutation', Subscription: 'Subscription' };
+        const extensions: Partial<Record<RootKind, string>> = {};
         let pending: string | undefined;
         const ensure = (name: string, kind: GraphQLTypeDef['kind']): GraphQLTypeDef => {
             types[name] ??= { kind, fields: [], enumValues: [], possibleTypes: [] };
@@ -117,7 +119,8 @@ export class GraphQLParser {
             if (sc.peek() === '"') {pending = stringText(sc.readString()); continue;}
             let keyword = sc.readName();
             if (keyword === '') {sc.pos++; continue;}
-            if (keyword === 'extend') {
+            const extension = keyword === 'extend';
+            if (extension) {
                 sc.skipIgnored();
                 keyword = sc.readName();
             }
@@ -125,7 +128,9 @@ export class GraphQLParser {
                 case 'type':
                 case 'interface': {
                     const name = sc.readNameSkipping();
-                    sc.skipImplements();
+                    sc.skipImplements(parent => {
+                        if (keyword === 'type') {ensure(parent, 'interface').possibleTypes.push(name);}
+                    });
                     sc.skipDirectives();
                     const def = ensure(name, keyword === 'type' ? 'object' : 'interface');
                     if (sc.peekAfterIgnored() === '{') {def.fields.push(...sc.readFieldBlock());}
@@ -133,8 +138,9 @@ export class GraphQLParser {
                 }
                 case 'input': {
                     const name = sc.readNameSkipping();
-                    sc.skipDirectives();
+                    const directives = sc.skipDirectives();
                     const def = ensure(name, 'input');
+                    if (directives.includes('oneOf')) {def.oneOf = true;}
                     if (sc.peekAfterIgnored() === '{') {def.fields.push(...sc.readFieldBlock(true));}
                     break;
                 }
@@ -171,11 +177,12 @@ export class GraphQLParser {
                     break;
                 }
                 case 'schema': {
+                    if (!extension) {roots.Query = roots.Mutation = roots.Subscription = '';}
                     sc.skipDirectives();
                     if (sc.peekAfterIgnored() === '{') {
                         for (const f of sc.readFieldBlock(false, true)) {
                             const op = f.name === 'query' ? 'Query' : f.name === 'mutation' ? 'Mutation' : f.name === 'subscription' ? 'Subscription' : undefined;
-                            if (op) {roots[op] = f.type;}
+                            if (op) {(extension ? extensions : roots)[op] = f.type;}
                         }
                     }
                     break;
@@ -199,7 +206,7 @@ export class GraphQLParser {
             }
         }
 
-        return this.assemble(types, roots);
+        return this.assemble(types, {...roots, ...extensions});
     }
 
     /** Parse from introspection JSON (__schema format). */
@@ -208,8 +215,8 @@ export class GraphQLParser {
         const schemaData = json?.__schema || json?.data?.__schema || json || {};
         const roots: Record<RootKind, string> = {
             Query: schemaData.queryType?.name || 'Query',
-            Mutation: schemaData.mutationType?.name || 'Mutation',
-            Subscription: schemaData.subscriptionType?.name || 'Subscription'
+            Mutation: schemaData.mutationType?.name || (schemaData.queryType ? '' : 'Mutation'),
+            Subscription: schemaData.subscriptionType?.name || (schemaData.queryType ? '' : 'Subscription')
         };
         const types: Record<string, GraphQLTypeDef> = {};
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -220,6 +227,7 @@ export class GraphQLParser {
             const rawFields = kind === 'input' ? t.inputFields : t.fields;
             types[t.name] = {
                 kind,
+                ...(t.isOneOf === true ? { oneOf: true } : {}),
                 ...withDesc(typeof t.description === 'string' ? stringText(`"${t.description}"`) : undefined),
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 fields: (Array.isArray(rawFields) ? rawFields : []).map((f: any): GraphQLTypeField => ({
@@ -380,14 +388,16 @@ class Scanner {
         return this.s.slice(start + 1, end < 0 ? this.pos : end);
     }
 
-    skipImplements(): void {
+    skipImplements(add: (name: string) => void): void {
         this.skipIgnored();
         const save = this.pos;
         if (this.readName() !== 'implements') {this.pos = save; return;}
         for (;;) {
             this.skipIgnored();
             if (this.peek() === '&') {this.pos++; this.skipIgnored();}
-            if (this.readName() === '') {return;}
+            const parent = this.readName();
+            if (!parent) {return;}
+            add(parent);
             const s2 = this.pos;
             this.skipIgnored();
             if (this.peek() !== '&') {this.pos = s2; return;}

@@ -149,7 +149,8 @@ export class TestExecutor {
                     }
                     logger.info(`Cucumber JSON report directory: ${cucumberDir}`);
                     parsedResult = ResultParser.parseCucumberJson(cucumberDir, project.projectRoot);
-                    const missing = missingFromReport(parsedResult, cucumberDir, startTime, bundle);
+                    const missing = missingFromReport(parsedResult, cucumberDir, startTime, bundle,
+                        project.strategy !== 'cli' && ['features', 'folder', 'tags'].includes(options.type));
                     if (missing) {
                         return unread(invalidReport([missing, ...ResultParser.knownResults(parsedResult.features)].join('\n'), bundle));
                     }

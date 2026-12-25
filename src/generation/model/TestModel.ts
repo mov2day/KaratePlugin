@@ -21,6 +21,8 @@ export interface SecurityScheme {
 }
 
 export interface ParamModel {
+    style?: string;
+    explode?: boolean;
     name: string;
     required: boolean;
     schema: JsonSchema;
@@ -62,6 +64,8 @@ export interface OperationModel {
     pathParams: ParamModel[];
     queryParams: ParamModel[];
     headerParams: ParamModel[];
+    cookieParams?: ParamModel[];
+    serverUrl?: string;
     body?: BodyModel;
     responses: ResponseModel[];
     security: string[] | 'none' | 'inherit';

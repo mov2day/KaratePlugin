@@ -10,8 +10,8 @@ const KARATE_API = /\bkarate\.\w+/;
 const KARATE_CLASSPATH = /read\(\s*['"]classpath:/;
 
 export function isKarateText(text: string): boolean {
-    const lines = text.split(/\r?\n/, 300);
-    return lines.some(line => KARATE_STEP.test(line) || KARATE_API.test(line) || KARATE_CLASSPATH.test(line));
+    const lines = text.split(/\r?\n/);
+    return lines.some(line => !/^\s*#/.test(line) && (KARATE_STEP.test(line) || KARATE_API.test(line) || KARATE_CLASSPATH.test(line)));
 }
 
 export interface KarateModeInput {

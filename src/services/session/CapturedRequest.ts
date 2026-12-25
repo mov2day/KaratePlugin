@@ -117,6 +117,9 @@ export function harEntryToCapturedRequest(entry: HarEntry): CapturedRequest {
         requestHeaders[header.name] = header.value;
     }
 
+    if (entry.request.postData?.mimeType && !Object.keys(requestHeaders).some(key => key.toLowerCase() === 'content-type')) {
+        requestHeaders['content-type'] = entry.request.postData.mimeType;
+    }
     const responseHeaders: Record<string, string> = Object.create(null);
     for (const header of entry.response.headers || []) {
         responseHeaders[header.name] = header.value;
@@ -131,7 +134,8 @@ export function harEntryToCapturedRequest(entry: HarEntry): CapturedRequest {
         path: url.pathname + url.search,
         host: url.host,
         headers: requestHeaders,
-        body: entry.request.postData?.text,
+        body: entry.request.postData?.text ?? (entry.request.postData?.params && /^application\/x-www-form-urlencoded/i.test(entry.request.postData.mimeType)
+            ? new URLSearchParams(entry.request.postData.params.map(({name, value}) => [name, value] as [string, string])).toString() : undefined),
         response: entry.response.status >= 100 && entry.response.status <= 599 ? {
             status: entry.response.status,
             statusText: entry.response.statusText,

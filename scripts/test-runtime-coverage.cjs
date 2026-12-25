@@ -120,3 +120,25 @@ test('a range cannot become an exact Karate status assertion', () => {
     const result = runtimeCoverage(source.replace('204: {}','2XX: {}'),bundle(exchange('users/me')),base);
     assert.doesNotMatch(gapDraft(result.gaps),/Then status 2XX/);
 });
+test('Contract Impact and completed recordings agree on literal and parameter routes', () => {
+    const { contract } = require('../out/services/language/Contracts');
+    const { indexUnit, matchOperation } = require('../out/services/language/Index');
+    const spec = contract(source);
+    for (const [method, id, key] of [
+        ['DELETE', 'me', undefined],
+        ['GET', 'me', 'GET /users/me'],
+        ['DELETE', '42', 'DELETE /users/{id}']
+    ]) {
+        const feature = "Feature: users\nScenario: route\nGiven path 'users', '" + id + "'\nWhen method " + method.toLowerCase();
+        const request = indexUnit('users.feature',feature).requests[0];
+        const staticKeys = matchOperation(request,spec).map(op=>op.key);
+        const run = bundle(exchange('users/'+id,method),exchange('items','POST'));
+        run.startedAt = 123;
+        const result = coverage(run);
+        const recorded = Object.entries(result.evidence)
+            .filter(([k,e])=>k.includes('/users') && e.evidenceStatus==='current').map(([k])=>k);
+        assert.deepEqual(staticKeys,key ? [key] : []);
+        assert.deepEqual(recorded,staticKeys);
+        if (!key) { assert.match(result.report,/Unmatched: 1/); }
+    }
+});

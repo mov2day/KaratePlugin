@@ -36,6 +36,31 @@ async function karate(root) {
   assert.ok(folds.some(f => f.start === scenarioLine && f.end > scenarioLine), 'Scenario folds');
   note(`folding ranges: ${folds.length} (Feature, Background, Scenario)`);
 
+  const scratch = vscode.Uri.file(path.join(root, 'format.feature'));
+  const original = 'Feature: example\nScenario: test\n* def x = 1\n* match x == 1\n';
+  fs.writeFileSync(scratch.fsPath, original);
+  const target = await vscode.workspace.openTextDocument(scratch);
+  await vscode.window.showTextDocument(target);
+  await until(() => target.languageId === 'karate-dsl', 'formatter language mode');
+  const options = { tabSize: 2, insertSpaces: true };
+  const selection = new vscode.Range(2, 0, 3, 0);
+  const selected = await vscode.commands.executeCommand('vscode.executeFormatRangeProvider', scratch, selection, options);
+  let preview = original;
+  for (const edit of [...selected].sort((a,b)=>b.range.start.compareTo(a.range.start))) {
+    assert.ok(selection.contains(edit.range));
+    preview = preview.slice(0,target.offsetAt(edit.range.start)) + edit.newText + preview.slice(target.offsetAt(edit.range.end));
+  }
+  assert.equal(preview,original.replace('* def x', '    * def x'));
+  const edits = await vscode.commands.executeCommand('vscode.executeFormatDocumentProvider', scratch, options);
+  const change = new vscode.WorkspaceEdit();
+  change.set(scratch, edits);
+  assert.ok(await vscode.workspace.applyEdit(change));
+  assert.equal(target.getText(), 'Feature: example\n\n  Scenario: test\n    * def x = 1\n    * match x == 1\n');
+  assert.deepEqual(await vscode.commands.executeCommand('vscode.executeFormatDocumentProvider', scratch, options), []);
+  await vscode.commands.executeCommand('undo');
+  assert.equal(target.getText(), original);
+  note('document and range formatting, idempotence and undo passed');
+
   // Completion
   const probe = vscode.Uri.file(path.join(root, 'probe.feature'));
   const probeDoc = await vscode.workspace.openTextDocument(probe);

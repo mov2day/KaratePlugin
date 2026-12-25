@@ -31,7 +31,14 @@ export class CiFailureExtractor {
             || failedJob?.name
             || 'Unknown failed step';
 
-        const candidateTexts = this.collectCandidateTexts(input);
+        const texts = this.collectCandidateTexts(input);
+        // Keep the request, scenario, and status within the failing feature's log block.
+        const blocks = texts.flatMap(text => text.split(/\r?\n(?=[^\n]*?\.feature:\d+\b)/));
+        const failed = blocks.filter(block => /\.feature\b/.test(block) && this.extractErrorMessage([block]));
+        const candidateTexts = failed.length ? [failed[0]] : texts;
+        if (!failed.length && new Set(blocks.map(block => this.extractFeatureReference([block])?.path).filter(Boolean)).size > 1) {
+            return null;
+        }
         const featureReference = this.extractFeatureReference(candidateTexts);
         const scenarioName = this.extractScenarioName(candidateTexts)
             || input.run.display_title

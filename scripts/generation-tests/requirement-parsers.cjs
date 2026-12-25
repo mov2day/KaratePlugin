@@ -11,7 +11,7 @@ module.exports = [
     } },
     { name: 'parsers: jira ADF custom field keeps the old adfToText path; non-string arrays are not treated as plain criteria', run() {
         const adf = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'ADF criterion one is here' }] }] };
-        assert.deepEqual(jira({ customfield_10001: adf }).acceptanceCriteria, ['ADF criterion one is here']);
+        assert.deepEqual(jira({ acceptanceCriteria: adf }).acceptanceCriteria, ['ADF criterion one is here']);
         const objs = jira({ customfield_10020: [{ id: 1, name: 'Sprint 1' }], description: '' }).acceptanceCriteria;
         assert.ok(objs.every(x => typeof x === 'string'));
         assert.ok(objs.length === 0 || objs.join(' ').includes('Sprint'), 'old path: JSON text, unchanged');

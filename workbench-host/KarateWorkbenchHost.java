@@ -21,6 +21,41 @@ import java.util.Set;
  * stdout is reserved for the protocol; Karate and logging output is redirected to stderr.
  */
 public class KarateWorkbenchHost {
+    private static volatile String requestId;
+
+    // Fingerprint the actual HTTP exchange. Keep raw URLs and query values inside the host.
+    private static Object requestListener() throws Exception {
+        Class<?> listener = Class.forName("io.karatelabs.core.RunListener");
+        return java.lang.reflect.Proxy.newProxyInstance(listener.getClassLoader(), new Class<?>[]{listener},
+            (proxy, method, args) -> {
+                switch (method.getName()) {
+                    case "onEvent":
+                        Object event = args[0];
+                        if ("HTTP_EXIT".equals(String.valueOf(call(event, "getType")))) {
+                            Object req = call(event, "request");
+                            // Include business payload and routing headers, omitting volatile tracing and auth headers.
+                            Map<String, Object> routing = new java.util.TreeMap<>();
+                            for (var entry : asMap(call(req, "getHeaders")).entrySet()) {
+                                String key = entry.getKey().toLowerCase(java.util.Locale.ROOT);
+                                if (key.matches("cookie|.*tenant.*|.*workload.*|.*organization.*|.*region.*|.*account.*")) {
+                                    routing.put(key, entry.getValue());
+                                }
+                            }
+                            Object body = call(req, "getBody");
+                            String identity = Json.write(List.of(call(req, "getMethod"), call(req, "getUrlAndPath"),
+                                String.valueOf(call(req, "getParams")), routing,
+                                body instanceof byte[] bytes ? java.util.Base64.getEncoder().encodeToString(bytes) : String.valueOf(body)));
+                            requestId = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                                .digest(identity.getBytes(StandardCharsets.UTF_8)));
+                        }
+                        return Boolean.TRUE;
+                    case "hashCode": return System.identityHashCode(proxy);
+                    case "equals": return proxy == args[0];
+                    default: return "Workbench request listener";
+                }
+            });
+    }
+
     private static final int MAX_STRING = 100_000;
     private static final int MAX_DEPTH = 12;
     private static final int MAX_NODES = 20_000;
@@ -97,6 +132,7 @@ public class KarateWorkbenchHost {
         builder = call(builder, "outputHtmlReport", Boolean.FALSE);
         builder = call(builder, "outputConsoleSummary", Boolean.FALSE);
         builder = call(builder, "consoleLevel", "warn");
+        builder = call(builder, "listener", requestListener());
         Object suite = call(builder, "buildSuite");
 
         Object parsed = featureCls.getMethod("read", String.class).invoke(null, feature);
@@ -133,6 +169,7 @@ public class KarateWorkbenchHost {
         requireRuntime();
         String text = str(req, "text");
         long begin = System.nanoTime();
+        requestId = null;
         Object result = call(runtime, "evalAsStep", text);
         Map<String, Object> out = new LinkedHashMap<>();
         boolean failed = Boolean.TRUE.equals(call(result, "isFailed"));
@@ -144,6 +181,7 @@ public class KarateWorkbenchHost {
         out.put("durationMs", millis instanceof Number ? ((Number) millis).doubleValue() : (System.nanoTime() - begin) / 1e6);
         Map<String, Object> response = response();
         if (response != null) {
+            if (requestId != null) {response.put("requestId", requestId);}
             out.put("response", response);
         }
         out.put("variables", variables());

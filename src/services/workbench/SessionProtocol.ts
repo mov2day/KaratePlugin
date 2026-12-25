@@ -3,6 +3,7 @@
 export type StepStatus = 'PASSED' | 'FAILED' | 'SKIPPED';
 
 export interface HostResponse {
+    requestId?: string;
     status: number;
     headers: Record<string, unknown>;
     body: unknown;
@@ -91,6 +92,7 @@ export function toStepResult(reply: HostReply): StepResult {
     if (isRecord(reply.response)) {
         const response = reply.response;
         result.response = {
+            ...(typeof response.requestId === 'string' ? {requestId: response.requestId} : {}),
             status: typeof response.status === 'number' ? response.status : 0,
             headers: isRecord(response.headers) ? response.headers : {},
             body: response.body,

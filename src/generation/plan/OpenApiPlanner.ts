@@ -8,6 +8,10 @@ import { slug } from './slug';
 import { planAuth } from './AuthSchemes';
 import type { AuthPlan } from './AuthSchemes';
 import { responseChecksFor } from './ResponseChecks';
+import Ajv2020 from 'ajv/dist/2020';
+import addFormats from 'ajv-formats';
+import { createHash } from 'crypto';
+import { needsValidator, responseValidator } from './ResponseValidator';
 import { toKarateSchema } from './schemaMatch';
 
 export interface PlannedFeature {
@@ -114,11 +118,28 @@ function varName(name: string, style: KarateStyle): string {
     return /^\d/.test(joined) ? `v${joined[0].toUpperCase()}${joined.slice(1)}` : joined;
 }
 
-/** Id values that cannot belong to a real resource (uuid-shaped zero, 999999999, or a random string). */
+function serializeParam(value: unknown, name: string, style = 'simple', explode = false): unknown {
+    if (!Array.isArray(value) && !isObj(value)) {
+        return style === 'matrix' ? ';' + name + '=' + value : style === 'label' ? '.' + value : value;
+    }
+    const matrix = style === 'matrix';
+    const prefix = matrix ? ';' + name + '=' : style === 'label' ? '.' : '';
+    const separator = !explode ? ',' : matrix ? ';' : style === 'label' ? '.' : ',';
+    if (Array.isArray(value)) {
+        return prefix + value.join(matrix && explode ? ';' + name + '=' : separator);
+    }
+    const pairs = Object.entries(value as Record<string, unknown>);
+    if (!explode) {return prefix + pairs.flat().join(',');}
+    return (matrix ? ';' : prefix) + pairs.map(([key, item]) => key + '=' + item).join(separator);
+}
+
+const fieldAccess = (key: string) => /^[a-zA-Z_$][\w$]*$/.test(key) ? '.' + key : '[' + jsLiteral(key) + ']';
+
+/** Candidate missing IDs. Keep numeric probes inside the declared domain. */
 function unknownIds(op: OperationModel): Record<string, string> {
     const out: Record<string, string> = {};
     for (const p of op.pathParams) {
-        out[p.name] = p.schema.format === 'uuid' ? jsLiteral(SAMPLE_UUID_ZERO) : p.schema.type === 'integer' || p.schema.type === 'number' ? '999999999' : `'does-not-exist-' + karate.uuid()`;
+        out[p.name] = p.schema.format === 'uuid' ? jsLiteral(SAMPLE_UUID_ZERO) : p.schema.type === 'integer' || p.schema.type === 'number' ? jsLiteral(valueFor({ ...p.schema, example: 999999999, default: p.schema.maximum ?? undefined })) : `'does-not-exist-' + karate.uuid()`;
     }
     return out;
 }
@@ -138,7 +159,41 @@ const successResponses = (op: OperationModel): ResponseModel[] =>
     op.responses.filter(r => /^2\d\d$/.test(r.status)).sort((a, b) => cmp(a.status, b.status));
 const declared = (op: OperationModel, status: string): ResponseModel | undefined => op.responses.find(r => r.status === status);
 
+function cleanPayload(value: unknown, schema?: JsonSchema, supplied = true): unknown {
+    if (Array.isArray(value)) {return value.map(item => cleanPayload(item, schema?.items, supplied));}
+    if (!isObj(value)) {return value;}
+    return Object.fromEntries(Object.entries(value).filter(([key]) => schema?.properties?.[key]?.readOnly !== true)
+        .map(([key, child]) => {
+            const field = schema?.properties?.[key];
+            const provided = supplied || schema?.example !== undefined || schema?.default !== undefined ||
+                field?.example !== undefined || field?.default !== undefined || field?.enum !== undefined || field?.const !== undefined;
+            const sensitive = /^(?:password|passwd|secret|token|access[_-]?token|api[_-]?key|authorization|client[_-]?secret)$/i.test(key);
+            return [key, provided && sensitive ? '[REDACTED]' : cleanPayload(child, field, provided)];
+        }));
+}
+
 /** Request-side body schema: readOnly properties are never sent. */
+const sampleValidator = addFormats(new Ajv2020({ strict: false, addUsedSchema: false, multipleOfPrecision: 10 }));
+function validSample(schema: JsonSchema, sample: unknown): boolean {
+    // Normalize Swagger boolean exclusivity for the JSON Schema validator.
+    try {
+        const normalized = JSON.parse(JSON.stringify(schema), (_key, value) => {
+            if (isObj(value)) {
+                for (const bound of ['minimum', 'maximum']) {
+                    const exclusive = bound === 'minimum' ? 'exclusiveMinimum' : 'exclusiveMaximum';
+                    if (typeof value[exclusive] === 'boolean') {
+                        if (value[exclusive] && typeof value[bound] === 'number') {value[exclusive] = value[bound];}
+                        else {delete value[exclusive];}
+                    }
+                }
+                if (Array.isArray(value['x-union-types'])) {value.type = value['x-union-types'];}
+            }
+            return value;
+        });
+        try {return sampleValidator.compile(normalized)(sample) === true;}
+        finally {sampleValidator.removeSchema(normalized);}
+    } catch {return false;}
+}
 const requestSchema = (op: OperationModel): JsonSchema | undefined => withoutFlagged(op.body?.schema, 'readOnly');
 const bodyProps = (op: OperationModel): Record<string, JsonSchema> => {
     const s = requestSchema(op);
@@ -365,8 +420,18 @@ class Planner {
         const bad = this.unsatisfiable(op);
         if (bad) {return this.planDraft(op, `Cannot generate a value matching pattern ${bad}; provide a valid value in data/${this.dir}${domainOf(op)}.json`);}
 
+        if (op.body && JSON.stringify(this.payloadValue(op))?.includes('[REDACTED]')) {
+            return this.planDraft(op, 'Supply sensitive request values from environment configuration');
+        }
+        const schema = requestSchema(op);
+        if (schema && !validSample(schema, this.payloadValue(op))) {
+            return this.planDraft(op, 'Could not verify the request sample against the declared schema. Supply valid request data.');
+        }
         const ok = successResponses(op);
-        if (ok.length === 0) {
+        if (!ok.length && op.responses.some(r => r.status.toUpperCase() === '2XX') && this.enabled('positive')) {
+            this.push(op, 'main', this.scenario(op, 'positive', this.label(op),
+                [...this.requestSteps(op), st('Then', 'assert responseStatus >= 200 && responseStatus < 300')]));
+        } else if (ok.length === 0) {
             this.warn(`${op.sourceRef}: no 2xx response declared; positive and boundary scenarios skipped`);
         } else {
             if (this.enabled('positive') && !chained.has(op.id)) {this.planPositive(op, ok);}
@@ -457,13 +522,9 @@ class Planner {
     private payloadValue(op: OperationModel): unknown {
         const schema = requestSchema(op);
         const ex = op.body?.example;
-        if (isObj(ex)) {
-            const props = isObj(op.body?.schema?.properties) ? (op.body!.schema!.properties as Record<string, JsonSchema>) : {};
-            return Object.fromEntries(Object.entries(ex).filter(([k]) => !(isObj(props[k]) && props[k].readOnly === true)));
-        }
-        if (Array.isArray(ex)) {return ex;}
+        if (ex !== undefined) {return cleanPayload(ex, op.body?.schema);}
         if (!isObj(schema) || (schema.type === undefined && !isObj(schema.properties) && !schema.items && schema.example === undefined && schema.default === undefined && !schema.enum)) {return {};}
-        const value = valueFor(schema, '');
+        const value = cleanPayload(valueFor(schema, ''), op.body?.schema, false);
         if (isObj(value) && isObj(schema.properties)) {
             const required = bodyRequired(op);
             for (const [k, p] of Object.entries(schema.properties as Record<string, JsonSchema>)) {
@@ -481,7 +542,7 @@ class Planner {
         this.data.set(domain, entries);
         const steps: KarateStep[] = [];
         if (this.config.data.externalize) {
-            steps.push(st('*', `def ${pv} = karate.copy(read('classpath:data/${this.dir}${domain}.json')[${jsLiteral(op.id)}])`));
+            steps.push(st('*', `copy ${pv} = read('classpath:data/${this.dir}${domain}.json')[${jsLiteral(op.id)}]`));
         } else {
             steps.push(st('*', `def ${pv} =`, { docString: JSON.stringify(value, null, 2) }));
         }
@@ -511,47 +572,120 @@ class Planner {
         });
     }
 
-    private segmentExpr(segment: string): string {
+    private segmentExpr(segment: string, vars: Map<string, string>): string {
         const parts = segment.split(/(\{[^}]+\})/).filter(Boolean);
-        return parts.map(p => (/^\{.+\}$/.test(p) ? varName(p.slice(1, -1), this.style) : jsLiteral(p))).join(' + ');
+        return parts.map(p => (/^\{.+\}$/.test(p) ? vars.get(p.slice(1, -1))! : jsLiteral(p))).join(' + ');
     }
 
     private requestSteps(op: OperationModel, o: ReqOpts = {}): KarateStep[] {
         const pv = o.payloadVar ?? 'payload';
         const defs: KarateStep[] = [];
         const names = [...new Set([...op.pathParams.map(p => p.name), ...[...op.path.matchAll(/\{([^}]+)\}/g)].map(m => m[1])])];
+        const vars = new Map<string, string>();
+        const reserved = new Set([pv, 'url', 'path', 'method', 'response', 'request', 'karate', 'baseUrl', 'status', 'header', 'param', 'var', 'class', 'function', 'return']);
+        // RFC 6570 separators belong to the style, not the data.
+        const requiresEncoding = (value: unknown): boolean => Array.isArray(value) ? value.some(requiresEncoding) :
+            isObj(value) ? Object.entries(value).some(([k,v]) => requiresEncoding(k) || requiresEncoding(v)) :
+                typeof value === 'string' && /[^A-Za-z0-9._~-]/.test(value);
+        const encoded = new Set<string>();
         for (const name of names) {
             const param = op.pathParams.find(p => p.name === name);
-            const v = varName(name, this.style);
-            const expr = o.pathExprs?.[name] ?? jsLiteral(param?.example ?? valueFor(param?.schema ?? { type: 'integer' }, name));
+            const base = varName(name, this.style);
+            let v = base;
+            for (let i = 2; reserved.has(v); i++) {v = base + i;}
+            vars.set(name, v);
+            reserved.add(v);
+            let value = param?.example ?? valueFor(param?.schema ?? { type: 'integer' }, name);
+            if (!o.pathExprs?.[name] && (requiresEncoding(value) || op.pathParams.some(p => requiresEncoding(p.example ?? p.schema.default)))) {
+                // Escape data before adding label, matrix and collection separators.
+                const escape = (v: unknown) => encodeURIComponent(String(v)).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+                encoded.add(v);
+                value = Array.isArray(value) ? value.map(escape) : isObj(value)
+                    ? Object.fromEntries(Object.entries(value).map(([k, x]) => [escape(k), escape(x)]))
+                    : escape(value);
+            }
+            const expr = o.pathExprs?.[name] ?? jsLiteral(serializeParam(value, name, param?.style, param?.explode));
             if (expr !== v) {defs.push(st('*', `def ${v} = ${expr}`));}
         }
         const hasBody = !o.noBody && op.body !== undefined;
         const body: KarateStep[] = hasBody && !o.reuseBody ? [...this.payloadSteps(op, pv), ...(o.mutate ?? [])] : [];
 
         const request: Array<[string]> = [];
+        if (op.serverUrl) {
+            const server = /^https?:\/\//i.test(op.serverUrl) ? jsLiteral(op.serverUrl) : `baseUrl + ${jsLiteral(op.serverUrl)}`;
+            request.push([`url ${server}`]);
+        }
         const segments = op.path.split('/').filter(Boolean);
-        if (segments.length > 0) {request.push([`path ${segments.map(s => this.segmentExpr(s)).join(', ')}`]);}
+        if (encoded.size) {
+            const base = op.serverUrl ? request.pop()![0].slice(4) : this.config.config.urlVariable;
+            const parts = segments.map(segment => {
+                const expr = this.segmentExpr(segment, vars);
+                return expr;
+            });
+            request.push([`url ${base} + '/' + ${parts.join(" + '/' + ")}`]);
+        } else if (segments.length > 0) {request.push([`path ${segments.map(s => this.segmentExpr(s, vars)).join(', ')}`]);}
         const quote = quoteName;
         for (const q of op.queryParams) {
             if (o.query && q.name in o.query) {
                 if (o.query[q.name] !== null) {request.push([`param ${quote(q.name)} = ${o.query[q.name]}`]);}
             } else if (q.required || q.schema.default !== undefined || q.example !== undefined) {
-                request.push([`param ${quote(q.name)} = ${jsLiteral(q.example ?? valueFor(q.schema, q.name))}`]);
+                const value = q.example ?? valueFor(q.schema, q.name);
+                if (isObj(value) && (!q.style || q.style === 'form')) {
+                    request.push([q.explode === false ? `params ${JSON.stringify({[q.name]: serializeParam(value, q.name)})}` : `params ${JSON.stringify(value)}`]);
+                } else if (q.style === 'deepObject' && isObj(value)) {
+                    for (const [key, child] of Object.entries(value)) {
+                        request.push([`params ${JSON.stringify({ [q.name + '[' + key + ']']: child })}`]);
+                    }
+                } else {
+                    const serialized = Array.isArray(value) && q.explode === false ? value.join(q.style === 'pipeDelimited' ? '|' : q.style === 'spaceDelimited' ? ' ' : ',') : value;
+                    request.push([`param ${quote(q.name)} = ${jsLiteral(serialized)}`]);
+                }
             }
+        }
+        const cookies: string[] = [];
+        for (const cookie of op.cookieParams ?? []) {
+            if (!cookie.required) {continue;}
+            const value = cookie.example ?? valueFor(cookie.schema, cookie.name);
+            const pair = (key: string, item: unknown) => cookies.push(encodeURIComponent(key) + '=' + encodeURIComponent(String(item)));
+            if (Array.isArray(value) && cookie.explode !== false) {
+                value.forEach(item => pair(cookie.name, item));
+            } else if (isObj(value) && !Array.isArray(value) && cookie.explode !== false) {
+                for (const [key, child] of Object.entries(value)) {pair(key, child);}
+            } else if (Array.isArray(value) || isObj(value)) {
+                const parts = Array.isArray(value) ? value : Object.entries(value).flat();
+                cookies.push(encodeURIComponent(cookie.name) + '=' + parts.map(v => encodeURIComponent(String(v))).join(','));
+            } else {pair(cookie.name, value);}
+        }
+        const authCookies: string[] = [];
+        if (hasBody && op.body?.contentType && op.body.contentType.toLowerCase() !== 'application/json') {
+            request.push([`header Content-Type = ${jsLiteral(op.body.contentType)}`]);
         }
         const headerKeyNames = new Set(this.auth.headerKeys.map(k => (k.paramName ?? 'X-API-Key').toLowerCase()));
         const authHeader = (n: string): boolean => n.toLowerCase() === 'authorization' || headerKeyNames.has(n.toLowerCase());
         for (const h of op.headerParams) {
             if (!h.required || authHeader(h.name)) {continue;}
-            const generated = h.schema.format === 'uuid' || /request-?id|correlation|trace/i.test(h.name);
-            request.push([`header ${h.name} = ${generated ? 'karate.uuid()' : jsLiteral(h.example ?? valueFor(h.schema, h.name))}`]);
+            const generated = !h.schema.enum && h.example === undefined && h.schema.const === undefined && (h.schema.format === 'uuid' || /request-?id|correlation|trace/i.test(h.name));
+            request.push([`header ${h.name} = ${generated ? 'karate.uuid()' : jsLiteral(serializeParam(h.example ?? valueFor(h.schema, h.name), h.name, h.style, h.explode))}`]);
         }
         if (o.auth !== false && this.secured(op)) {
+            if (this.auth.headerKeys.length > 1) {
+                const group = this.satisfiedGroup(op) ?? [];
+                for (const key of this.auth.headerKeys.filter(k => group.includes(k.name))) {
+                    request.push([`header ${quote(key.paramName ?? 'X-API-Key')} = ${this.auth.apiKeyVars.get(key.name)!.variable}`]);
+                }
+            }
             for (const k of this.stepSchemes(op)) {
                 const variable = this.auth.apiKeyVars.get(k.name)!.variable;
+                if (k.in === 'cookie' && cookies.length) {
+                    authCookies.push(jsLiteral(encodeURIComponent(k.paramName ?? 'api_key') + '=') + ' + ' + variable);
+                    continue;
+                }
                 request.push([k.in === 'cookie' ? `cookie ${quote(k.paramName ?? 'api_key')} = ${variable}` : `param ${quote(k.paramName ?? 'api_key')} = ${variable}`]);
             }
+        }
+        if (cookies.length) {
+            const parts = [jsLiteral(cookies.join('; ')), ...authCookies];
+            request.push([`header Cookie = ${parts.join(" + '; ' + ")}`]);
         }
         if (hasBody) {request.push([`request ${pv}`]);}
 
@@ -602,24 +736,74 @@ class Planner {
         if (!res || !isObj(res.schema)) {return { steps: [], comments: ['no response body schema declared'] };}
         if (truncated(res.schema)) {return { steps: [], comments: [], draft: 'Response schema was truncated (too large to expand); add body assertions' };}
         const rs = withoutFlagged(res.schema, 'writeOnly') as JsonSchema;
+        const rawJson = /(?:\/|\+)json(?:;|$)/i.test(res.contentType ?? '') &&
+            (rs.nullable || ['string','number','integer','boolean','null'].includes(String(rs.type)) || Array.isArray(rs.type));
+        if (rawJson || needsValidator(rs)) {
+            const fn = responseValidator(rs);
+            if (!fn) {return { steps: [], comments: [], draft: 'Response contract requires an unsupported validator. Review the schema before running.' };}
+            // Karate may coerce JSON primitives to strings. Parse UTF-8 directly to retain
+            // the distinction between null, "null", numbers, and quoted numbers.
+            const assertion = st('Then', rawJson
+                ? "assert validateResponse(JSON.parse(new java.lang.String(responseBytes, 'UTF-8') + ''))"
+                : 'assert validateResponse(response)');
+            if (this.opts.inlineSchemas) {return {steps: [st('*', 'def validateResponse =', {docString: fn}), assertion], comments: []};}
+            const file = `schemas/${this.dir}validate-${createHash('sha256').update(fn).digest('hex').slice(0,16)}.js`;
+            this.files.set(file, fn + '\n');
+            return {steps: [st('*', `def validateResponse = read('classpath:${file}')`), assertion], comments: []};
+        }
         const isArray = rs.type === 'array';
         if (isArray && !isObj(rs.items)) {return { steps: [st('And', "match response == '#[]'")], comments: [] };}
-        const ks = toKarateSchema(isArray ? (rs.items as JsonSchema) : rs, { optionalAsDoubleHash: true, contract: this.contract() });
+        const target = isArray ? (rs.items as JsonSchema) : rs;
+        const operator = isObj(target.properties) && target.additionalProperties !== false ? 'contains deep' : '==';
+        const guards: KarateStep[] = [];
+        const check = (node: JsonSchema, ref: string, depth: number): string => {
+            const checks: string[] = [];
+            if (isObj(node.properties)) {
+                for (const [key, child] of Object.entries(node.properties as Record<string, JsonSchema>)) {
+                    const value = ref + '[' + JSON.stringify(key) + ']';
+                    const present = 'Object.keys(' + ref + ').includes(' + JSON.stringify(key) + ')';
+                    const required = node.required?.includes(key);
+                    if (required && child.nullable) {checks.push(present);}
+                    if (!required && !child.nullable) {checks.push('(!' + present + ' || ' + value + ' !== null)');}
+                    const nested = check(child, value, depth + 1);
+                    if (nested) {checks.push('(' + value + ' == null || (' + nested + '))');}
+                }
+            } else if (isObj(node.items)) {
+                const item = 'item' + depth;
+                const nested = check(node.items, item, depth + 1);
+                if (nested) {checks.push(ref + '.every(' + item + ' => ' + nested + ')');}
+            } else if (depth > 1 && (node.type === 'integer' || ['string','boolean','number'].includes(node.type))) {
+                checks.push(node.type === 'integer' ? 'Number.isInteger(' + ref + ')' : 'typeof ' + ref + ' === ' + JSON.stringify(node.type));
+            }
+            if (depth && isObj(node.properties)) {
+                for (const key of node.required ?? []) {
+                    checks.push('Object.keys(' + ref + ').includes(' + JSON.stringify(key) + ')');
+                    if (!node.properties[key]?.nullable) {checks.push(ref + '[' + JSON.stringify(key) + '] !== null');}
+                }
+            }
+            return checks.join(' && ');
+        };
+        const guard = check(rs, 'response', 0);
+        if (guard) {guards.push(st('And', 'assert ' + guard));}
+        const ks = toKarateSchema(target, { optionalAsDoubleHash: true, contract: this.contract() });
         if (this.opts.inlineSchemas) {
-            return { steps: [st('And', `match ${isArray ? 'each ' : ''}response ==`, { docString: JSON.stringify(ks, null, 2) })], comments: [] };
+            return { steps: [st('And', `match ${isArray ? 'each ' : ''}response ${operator}`, { docString: JSON.stringify(ks, null, 2) }), ...guards], comments: [] };
         }
         const file = this.schemaFile(domainOf(op), ks, hint);
-        return { steps: [st('And', `match ${isArray ? 'each ' : ''}response == read('classpath:${file}')`)], comments: [] };
+        return { steps: [st('And', `match ${isArray ? 'each ' : ''}response ${operator} read('classpath:${file}')`), ...guards], comments: [] };
     }
 
     // ---- positive
 
     private planPositive(op: OperationModel, ok: ResponseModel[]): void {
         const lowest = ok[0];
+        if (ok.length > 1 && ok.some(r => JSON.stringify([r.schema, r.contentType, r.headers]) !== JSON.stringify([lowest.schema, lowest.contentType, lowest.headers]))) {
+            return this.planDraft(op, 'Multiple success responses have different contracts. Select a status and its matching assertions before execution.');
+        }
         const resp = this.responseSteps(op, lowest, op.id);
         const setup = this.setupFor(op);
         const steps = [
-            ...(setup?.pre ?? []), ...this.requestSteps(op, setup ? { pathExprs: setup.pathExprs } : {}), st('Then', `status ${lowest.status}`),
+            ...(setup?.pre ?? []), ...this.requestSteps(op, setup ? { pathExprs: setup.pathExprs } : {}), st('Then', ok.length > 1 ? `assert [${ok.map(r => r.status).join(', ')}].includes(responseStatus)` : `status ${lowest.status}`),
             ...this.contractSteps(op, lowest, this.defaultParams(op)), ...resp.steps, ...(setup?.post ?? [])
         ];
         const comments: string[] = [];
@@ -642,7 +826,7 @@ class Planner {
     private planNegative(op: OperationModel): void {
         const statuses = op.responses.map(r => r.status).filter(s => /^4\d\d$/.test(s)).sort();
         for (const status of statuses) {
-            if (status === '400' || status === '422') {this.planInvalidRequest(op, status);}
+            if (status === '400' || (status === '422' && !statuses.includes('400'))) {this.planInvalidRequest(op, status);}
             else if (status === '404') {this.planNotFound(op);}
         }
     }
@@ -651,10 +835,10 @@ class Planner {
         const props = bodyProps(op);
         if (op.body && !truncated(op.body.schema)) {
             const required = bodyRequired(op);
-            if (required.length > 0) {return { label: `missing required field '${required[0]}'`, opts: { mutate: [st('*', `remove payload.${required[0]}`)] } };}
+            if (required.length > 0) {return { label: `missing required field '${required[0]}'`, opts: { mutate: [st('*', `remove payload${fieldAccess(required[0])}`)] } };}
             for (const [field, schema] of Object.entries(props)) {
                 const v = violation(schema);
-                if (v) {return { label: `invalid '${field}' (${v.label})`, opts: { mutate: [st('*', `set payload.${field} = ${v.expr}`)] } };}
+                if (v) {return { label: `invalid '${field}' (${v.label})`, opts: { mutate: [st('*', `set payload${fieldAccess(field)} = ${v.expr}`)] } };}
             }
         }
         for (const q of op.queryParams) {
@@ -671,6 +855,11 @@ class Planner {
     private planInvalidRequest(op: OperationModel, status: string): void {
         const m = this.invalidMutation(op);
         if (!m) {return;}
+        if (status === '400' && declared(op, '422')) {
+            this.push(op, 'main', this.scenario(op, 'negative', `${this.label(op)} - rejects ${m.label} with 400 or 422`,
+                [...this.requestSteps(op, m.opts), st('Then', 'assert responseStatus == 400 || responseStatus == 422')]));
+            return;
+        }
         const res = declared(op, status);
         const resp = this.responseSteps(op, res, `${op.id}-${status}`);
         const steps = [...this.requestSteps(op, m.opts), st('Then', `status ${status}`), ...this.contractSteps(op, res), ...(resp.draft ? [] : resp.steps), ...this.errorFieldSteps(res)];
@@ -691,8 +880,11 @@ class Planner {
 
     private planSecurity(op: OperationModel): void {
         if (!this.secured(op) || this.anonymousOk(op)) {return;}
-        const steps = [...this.requestSteps(op, { auth: false }), st('Then', 'status 401')];
-        this.push(op, 'security', this.scenario(op, 'security', `${this.label(op)} - rejects an unauthenticated request with 401`, steps));
+        const denied = !declared(op, '401') && declared(op, '403') ? '403' : '401';
+        const steps = [...this.requestSteps(op, { auth: false }), st('Then', 'status ' + denied)];
+        this.push(op, 'security', this.scenario(op, 'security', `${this.label(op)} - rejects an unauthenticated request with ${denied}`, steps, {
+            draftReason: declared(op, denied) ? undefined : 'No authentication failure status declared. Confirm the expected response before enabling.'
+        }));
         if (declared(op, '403')) {
             const scheme = this.schemeOf(op);
             if (!scheme) {
@@ -743,7 +935,8 @@ class Planner {
             const cells = cases.values;
             if (cells.some(v => /[|\n\r]/.test(v.cell) || v.cell === '')) {continue;}
             const column = `${varName(t.field, this.style)}Value`;
-            const apply = (expr: string): ReqOpts => (t.kind === 'body' ? { mutate: [st('*', `set payload.${t.field} = ${expr}`)] } : { query: { [t.field]: expr } });
+            const apply = (expr: string): ReqOpts => (t.kind === 'body' ? { mutate: [st('*', fieldAccess(t.field).startsWith('[')
+                ? `eval payload${fieldAccess(t.field)} = ${expr}` : `set payload.${t.field} = ${expr}`)] } : { query: { [t.field]: expr } });
             const tail = [st('Then', `status ${ok.status}`), ...this.contractSteps(op, ok), ...(resp.draft ? [] : resp.steps)];
             const typed = cases.typed;
             const setup = this.setupFor(op);
@@ -858,7 +1051,7 @@ class Planner {
             ...this.requestSteps(create), st('Then', `status ${okOf(create)}`), ...checks(create), ...asserts(create), ...echo(create, 'payload', create),
             st('*', `def ${idVar} = response.${chain.idField}`),
             ...this.requestSteps(read, { pathExprs: ids(read) }), st('Then', `status ${okOf(read)}`), ...checks(read), ...asserts(read),
-            ...(biz ? echo(create, 'payload', read) : field ? [st('And', `match response.${field} == payload.${field}`)] : []),
+            ...(biz ? echo(create, 'payload', read) : field ? [st('And', `match response.${field} == payload${fieldAccess(field)}`)] : []),
             ...this.requestSteps(update, { pathExprs: ids(update), payloadVar: 'updatePayload' }), st('Then', `status ${okOf(update)}`), ...checks(update), ...asserts(update),
             ...(biz ? echo(update, 'updatePayload', update) : updateField ? [st('And', `match response.${updateField} == updatePayload.${updateField}`)] : []),
             ...(biz ? [...this.requestSteps(read, { pathExprs: ids(read) }), st('Then', `status ${okOf(read)}`), ...echo(update, 'updatePayload', read)] : []),
@@ -1124,7 +1317,7 @@ class Planner {
         if (q) {
             this.push(op, 'main', this.exploratory(op, `${this.label(op)} - handles an injection string in '${q.name}'`, this.requestSteps(op, { query: { [q.name]: jsLiteral(INJECTION) } })));
         } else if (op.body && field) {
-            this.push(op, 'main', this.exploratory(op, `${this.label(op)} - handles an injection string in '${field[0]}'`, this.requestSteps(op, { mutate: [st('*', `set payload.${field[0]} = ${jsLiteral(INJECTION)}`)] })));
+            this.push(op, 'main', this.exploratory(op, `${this.label(op)} - handles an injection string in '${field[0]}'`, this.requestSteps(op, { mutate: [st('*', `set payload${fieldAccess(field[0])} = ${jsLiteral(INJECTION)}`)] })));
         }
         // Empty credentials (runs unauthenticated, so it lives with the security scenarios).
         const scheme = this.secured(op) && !this.anonymousOk(op) ? this.schemeOf(op) : undefined;

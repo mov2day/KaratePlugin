@@ -178,15 +178,29 @@ function proposalFindings(input: ParsedFeature, output: ParsedFeature, outputTex
 }
 
 /** An AI must not turn a deliberately ignored feature or scenario back into a runnable test. */
-function ignoredFindings(input: ParsedFeature, output: ParsedFeature): Finding[] {
+function ignoredFindings(input: ParsedFeature, output: ParsedFeature, checkRoute: boolean): Finding[] {
     const out: Finding[] = [];
     if (input.tags.some(t => t.name === '@ignore') && !output.tags.some(t => t.name === '@ignore')) {
         out.push(err(AI_RULES.undrafted, input.featureLine ?? 1, 'Feature was @ignore in the input but is runnable in the output'));
     }
-    for (const source of input.scenarios.filter(s => s.ignored)) {
+    const remaining = new Set(output.scenarios);
+    for (const source of input.scenarios) {
         const sourceRef = sourceOf(source);
-        const target = output.scenarios.find(s => s.name === source.name || (sourceRef !== undefined && sourceOf(s) === sourceRef));
-        if (!target || !target.ignored) {out.push(err(AI_RULES.undrafted, source.startLine, `Scenario "${source.name}" was @ignore in the input but is runnable or missing in the output`));}
+        const exact = [...remaining].filter(s => s.name === source.name);
+        const candidates = exact.length ? exact : [...remaining].filter(s => sourceRef !== undefined && sourceOf(s) === sourceRef);
+        const target = candidates.length === 1 ? candidates[0] : undefined;
+        if (source.ignored && !target?.ignored) {
+            out.push(err(AI_RULES.undrafted, source.startLine, `Scenario "${source.name}" was @ignore in the input but is runnable or missing in the output`));
+        }
+        if (!target) {continue;}
+        remaining.delete(target);
+        const route = (step: {text: string}) => /^(?:method|path|url)\s/.test(step.text);
+        const before = source.steps.filter(route).map(s => s.text);
+        const after = target.steps.filter(route).map(s => s.text);
+        if ((checkRoute && JSON.stringify(before) !== JSON.stringify(after)) ||
+            source.steps.some(s => /^(?:assert|match|status)\s/.test(s.text) && !target.steps.some(t => t.text === s.text))) {
+            out.push(err(AI_RULES.invented, source.startLine, 'Refinement changed a request route or removed an existing assertion'));
+        }
     }
     return out;
 }
@@ -272,7 +286,7 @@ function check(raw: string, i: RefineInput, inputParsed: ParsedFeature, known: s
     const gate = newGateErrors(text, i, baseline);
     const problems = [
         ...missingScenarios(inputParsed, parsed),
-        ...ignoredFindings(inputParsed, parsed),
+        ...ignoredFindings(inputParsed, parsed, i.mode !== 'jira' && i.mode !== 'confluence'),
         ...inventedFindings(i.mode, parsed, text, known, i.knownFiles, i.evidence.length > 0),
         ...(i.task === 'enrich-business' ? proposalFindings(inputParsed, parsed, text, i) : []),
         ...gate.errors

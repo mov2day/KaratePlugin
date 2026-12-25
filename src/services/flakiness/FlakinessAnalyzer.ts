@@ -93,7 +93,8 @@ export class FlakinessAnalyzer {
         for (const run of history) {
             for (const feature of run.features) {
                 for (const scenario of feature.scenarios) {
-                    const key = this.scenarioKey(feature.relativePath, scenario.name);
+                    if (scenario.status === 'skipped') {continue;}
+                    const key = this.scenarioKey(feature.relativePath, scenario.name) + ':' + scenario.line;
 
                     if (!scenarioMap.has(key)) {
                         scenarioMap.set(key, {

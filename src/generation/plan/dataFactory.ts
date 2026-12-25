@@ -2,7 +2,7 @@
 import type { JsonSchema } from '../model/TestModel';
 
 const isObj = (v: unknown): v is JsonSchema => typeof v === 'object' && v !== null && !Array.isArray(v);
-const MAX_DEPTH = 6;
+const MAX_DEPTH = 20;
 
 /** JS/Karate literal for a value (strings single-quoted). */
 export function jsLiteral(v: unknown): string {
@@ -27,16 +27,25 @@ export function numericBounds(s: JsonSchema): { min?: Bound; max?: Bound } {
 
 /** Smallest/largest valid value for a bound (undefined when a non-integer exclusive bound has no tidy extreme). */
 export function validExtreme(b: Bound, integer: boolean, dir: 1 | -1): number | undefined {
-    if (!b.exclusive) {return b.value;}
-    return integer ? b.value + dir : undefined;
+    if (!integer) {return b.exclusive ? undefined : b.value;}
+    const rounded = dir === 1 ? Math.ceil(b.value) : Math.floor(b.value);
+    return b.exclusive && rounded === b.value ? rounded + dir : rounded;
 }
 
 const clamp = (n: number, s: JsonSchema, integer: boolean): number => {
     const { min, max } = numericBounds(s);
-    let v = n;
-    if (min && (v < min.value || (min.exclusive && v === min.value))) {v = min.exclusive ? (integer ? min.value + 1 : min.value + 0.5) : min.value;}
-    if (max && (v > max.value || (max.exclusive && v === max.value))) {v = max.exclusive ? (integer ? max.value - 1 : max.value - 0.5) : max.value;}
-    return v;
+    const multiple = typeof s.multipleOf === 'number' && s.multipleOf > 0 ? s.multipleOf : undefined;
+    if (multiple || integer) {
+        const step = multiple ?? 1;
+        const lo = min ? (min.exclusive ? Math.floor(min.value / step) + 1 : Math.ceil(min.value / step)) : -Infinity;
+        const hi = max ? (max.exclusive ? Math.ceil(max.value / step) - 1 : Math.floor(max.value / step)) : Infinity;
+        let index = Math.max(lo, Math.min(hi, Math.round(n / step) || 1));
+        for (let i = 0; integer && i < 1000 && !Number.isInteger(index * step); i++) {index += index < hi ? 1 : -1;}
+        return Number((index * step).toPrecision(15));
+    }
+    const delta = min && max ? Math.min(0.5, (max.value - min.value) / 2) : 0.5;
+    return Math.max(min ? min.value + (min.exclusive ? delta : 0) : -Infinity,
+        Math.min(max ? max.value - (max.exclusive ? delta : 0) : Infinity, n));
 };
 
 /** Drops properties flagged (readOnly / writeOnly) from an object schema, deeply. Returns a copy. */
@@ -50,7 +59,7 @@ export function withoutFlagged(schema: JsonSchema | undefined, flag: 'readOnly' 
             props[k] = withoutFlagged(v as JsonSchema, flag);
         }
         out.properties = props;
-        if (Array.isArray(schema.required)) {out.required = schema.required.filter((r: string) => r in props);}
+        if (Array.isArray(schema.required)) {out.required = schema.required.filter((r: string) => schema.properties?.[r]?.[flag] !== true);}
     }
     if (isObj(schema.items)) {out.items = withoutFlagged(schema.items, flag);}
     return out;
@@ -117,7 +126,10 @@ function stringFor(s: JsonSchema, name: string): string {
     const n = name.toLowerCase();
     let v: string;
     const fromPat = typeof s.pattern === 'string' && !s.format ? fromPattern(s.pattern) : undefined;
-    if (fromPat !== undefined) {return fromPat;}
+    if (fromPat !== undefined) {
+        const length = Math.min(4096, Number(s.minLength) || 0);
+        return fromPat.padEnd(length, fromPat.slice(-1) || 'A');
+    }
     switch (s.format) {
         case 'uuid': v = '7c9e6679-7425-40de-944b-e07fc1f90ae7'; break;
         case 'email': v = 'test.user@example.com'; break;
@@ -125,6 +137,12 @@ function stringFor(s: JsonSchema, name: string): string {
         case 'date-time': v = '2024-01-15T10:30:00Z'; break;
         case 'uri': case 'url': v = 'https://example.com/resource'; break;
         case 'hostname': v = 'example.com'; break;
+        case 'time': v = '10:30:00Z'; break;
+        case 'duration': v = 'PT1H'; break;
+        case 'ipv6': v = '2001:db8::1'; break;
+        case 'json-pointer': v = '/items/0'; break;
+        case 'relative-json-pointer': v = '0/items'; break;
+        case 'byte': v = 'c2FtcGxl'; break;
         case 'ipv4': v = '192.0.2.1'; break;
         case 'password': v = 'Sample-Passw0rd'; break;
         default:
@@ -142,16 +160,27 @@ function stringFor(s: JsonSchema, name: string): string {
             else if (/zip|postal/.test(n)) {v = '12345';}
             else {v = 'sample';}
     }
-    if (typeof s.minLength === 'number' && v.length < s.minLength) {v = v.padEnd(s.minLength, 'x');}
+    if (typeof s.minLength === 'number' && v.length < s.minLength) {v = v.padEnd(Math.min(s.minLength, 4096), 'x');}
     if (typeof s.maxLength === 'number' && v.length > s.maxLength) {v = v.slice(0, s.maxLength);}
     return v;
 }
 
 /** A valid sample value for `schema`. Priority: example, default, const, first enum value, then type/name/format heuristics. */
-export function valueFor(schema: JsonSchema | undefined, name = '', depth = 0): unknown {
+export function valueFor(schema: JsonSchema | undefined, name = '', depth = 0, budget = { remaining: 10000 }): unknown {
+    if (--budget.remaining < 0) {return null;}
     const s: JsonSchema = isObj(schema) ? schema : {};
-    if (s.example !== undefined) {return s.example;}
-    if (s.default !== undefined) {return s.default;}
+    for (const candidate of [s.example, s.default]) {
+        if (candidate === undefined || (s.const !== undefined && s.const !== candidate) ||
+            (Array.isArray(s.enum) && !s.enum.includes(candidate))) {continue;}
+        if (typeof candidate === 'number') {
+            const { min, max } = numericBounds(s);
+            if ((min && (candidate < min.value || (min.exclusive && candidate === min.value))) ||
+                (max && (candidate > max.value || (max.exclusive && candidate === max.value))) ||
+                (s.type === 'integer' && !Number.isInteger(candidate)) ||
+                (s.multipleOf && !Number.isInteger(candidate / s.multipleOf))) {continue;}
+        }
+        return candidate;
+    }
     if (s.const !== undefined) {return s.const;}
     if (Array.isArray(s.enum) && s.enum.length > 0) {return s.enum[0];}
     if (s['x-truncated'] === true) {return {};}
@@ -166,15 +195,31 @@ export function valueFor(schema: JsonSchema | undefined, name = '', depth = 0): 
             const base = /price|amount|cost|total/.test(n) ? 9.99 : 1.5;
             return clamp(base, s, false);
         }
+        case 'null': return null;
         case 'boolean': return true;
         case 'array': {
             if (depth >= MAX_DEPTH) {return [];}
-            const count = Math.max(1, typeof s.minItems === 'number' ? s.minItems : 1);
-            return Array.from({ length: Math.min(count, 5) }, () => valueFor(s.items, name, depth + 1));
+            const count = Math.min(Math.max(0, budget.remaining), 1000, s.maxItems ?? Infinity, Math.max(1, s.minItems ?? 0, s.minContains ?? 0));
+            return Array.from({ length: count }, (_, i) => {
+                const item = s.prefixItems?.[i] ?? s.items;
+                if (s.contains && i < (s.minContains ?? 1)) {return valueFor(s.contains, name, depth + 1, budget);}
+                const v = valueFor(item, name, depth + 1, budget);
+                if (!s.uniqueItems || !i) {return v;}
+                if (item?.enum?.[i] !== undefined) {return item.enum[i];}
+                if (typeof v === 'number') {return v + i * (item?.multipleOf ?? 1);}
+                if (typeof v === 'boolean') {return !v;}
+                return typeof v === 'string' ? v + i : v;
+            });
         }
         case 'object': {
-            if (depth >= MAX_DEPTH || !isObj(s.properties)) {return {};}
-            return Object.fromEntries(Object.entries(s.properties).map(([k, v]) => [k, valueFor(v as JsonSchema, k, depth + 1)]));
+            if (depth >= MAX_DEPTH) {return {};}
+            const required = new Set<string>(s.required ?? []);
+            const props = s.properties ?? {};
+            const keys = [...new Set([...required, ...Object.keys(props)])].slice(0, s.maxProperties ?? Infinity);
+            for (let i = 0; keys.length < Math.min(1000, s.minProperties ?? 0); i++) {
+                if (!keys.includes('extra' + i)) {keys.push('extra' + i);}
+            }
+            return Object.fromEntries(keys.map(k => [k, valueFor(props[k] ?? s.additionalProperties, k, depth + 1, budget)]));
         }
         case 'string': return stringFor(s, name);
         default: return s.format ? stringFor(s, name) : 'sample';

@@ -42,6 +42,9 @@ const normTag = (t: string): string => (t.startsWith('@') ? t : `@${t}`);
 const isNumberLiteral = (s: string): boolean => /^(?:0|[1-9]\d{0,14})(?:\.\d+)?$/.test(s);
 // Variable names are bounded (200 chars) so an unclosed `{{` run cannot rescan the rest of the text.
 const VAR_RE = /\{\{([^}]{1,200})\}\}/g;
+const decoded = (value: string): string => {
+    try {return decodeURIComponent(value);} catch {return value;}
+};
 const namesIn = (s: string): string[] => [...s.matchAll(VAR_RE)].map(m => m[1].trim());
 const safeComment = (s: string): string => s.replace(/\s+/g, ' ').replace(/\bTODO\b/g, 'todo').trim();
 
@@ -143,6 +146,56 @@ function savedResponses(item: PostmanItem): ResponseModel[] {
     return out;
 }
 
+// Scan assignment targets without consuming the RHS. A single script line can
+// contain several statements, and unsupported expressions may contain semicolons.
+function redactPreRequestLine(line: string, sensitive: ReadonlySet<string>): string {
+    const targets = /(?:pm\.\w+\.set|postman\.set\w+Variable)\s*\(\s*(['"])([^'"]+)\1\s*,/g;
+    for (const [, , name] of line.matchAll(targets)) {
+        if (sensitive.has(name) || SECRET_NAME.test(name)) {return '[REDACTED]';}
+    }
+    return line;
+}
+
+// Follow sensitive value references before emitting variables or collection evidence.
+function credentialVariables(collection: PostmanCollection, vars: Map<string,string>): Set<string> {
+    const sensitive = new Set([...vars.keys()].filter(k => SECRET_NAME.test(k)));
+    const visit = (item: PostmanItem) => {
+        item.item?.forEach(visit);
+        const r = item.request;
+        if (!r) {return;}
+        const pre = analyzePreRequestScript(execText(item, 'prerequest'));
+        const field = (key: string, value: unknown) => {
+            const name = key.replace(VAR_RE, (_, raw: string) => {
+                const k = raw.trim();
+                if (pre.unsupported.length) {return 'password';}
+                const line = pre.lines.filter(l => l.startsWith('* def ' + k + ' = ')).pop();
+                return line ? line.match(/^\* def \S+ = (['"])([\w.-]+)\1$/)?.[2] ?? 'password' : vars.get(k) || 'password';
+            });
+            if (SECRET_HEADER.test(name) || SECRET_NAME.test(name)) {
+                for (const n of namesIn(JSON.stringify(value ?? ''))) {sensitive.add(n);}
+            }
+        };
+        for (const h of [...(r.header ?? []), ...(r.body?.urlencoded ?? []), ...(r.body?.formdata ?? []), ...((r.url as any)?.query ?? [])]) {
+            if (!h.disabled && h.key) {field(h.key,h.value);}
+        }
+        for (const pair of (splitUrl(rawUrl(r)).query ?? '').split('&')) {
+            const [key,...rest] = pair.split('=');
+            field(decoded(key),decoded(rest.join('=')));
+        }
+        if (r.body?.raw) {
+            try {
+                const normalized = r.body.raw.replace(/([:\[,]\s*)(\{\{[^}]{1,200}\}\})(?=\s*[,}\]])/g, '$1"$2"');
+                JSON.parse(normalized,(key,value) => {if (key) {field(key,value);} return value;});}
+            catch {if (/password|secret|token|api[-_]?key|\{\{[^}]{1,200}\}\}\s*"?\s*:/i.test(r.body.raw)) {
+                namesIn(r.body.raw).forEach(n => sensitive.add(n));
+            }}
+        }
+    };
+    collection.item?.forEach(visit);
+    for (const key of sensitive) {namesIn(vars.get(key) ?? '').forEach(n => sensitive.add(n));}
+    return sensitive;
+}
+
 export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEnvironment | null, opts?: PostmanModelOptions): PostmanBuild {
     if (!opts?.config) {throw new Error('buildPostmanModel: "opts.config" is required');}
     const config = opts.config;
@@ -198,7 +251,7 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
     walk(collection.item ?? [], [], collection.auth);
 
     // ---- secret names: by key, plus any variable referenced from a secret-looking header
-    const secret = new Set<string>();
+    const secret = credentialVariables(collection, vars);
     for (const k of vars.keys()) {if (SECRET_NAME.test(k)) {secret.add(k);}}
     const markSecretRefs = (text: string): void => { for (const n of namesIn(text)) {secret.add(n);} };
     for (const e of entries) {
@@ -398,7 +451,7 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
             const valueExpr = (text: string): string => (isNumberLiteral(text) ? text : tpl(text));
             /** Literal secret values never reach a feature: they become a sysenv-backed placeholder variable. */
             const guardSecret = (key: string, value: string): string => {
-                if (!SECRET_HEADER.test(key) || value === '' || value.includes('{{')) {return value;}
+                if ((!SECRET_HEADER.test(key) && key !== 'unresolvedCredential') || value === '' || value.includes('{{')) {return value;}
                 const v = camel(key);
                 secretDefs.set(v, secretDefs.get(v) ?? upperSnake(key));
                 secretsUsed.add(v);
@@ -416,12 +469,40 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
 
                 // pre-request script
                 for (const l of m.pre?.lines ?? []) {
+                    const assigned = /^\* def ([^ ]+) =/.exec(l)?.[1];
+                    if (assigned && secret.has(assigned)) {
+                        secretsUsed.add(secretVar(assigned));
+                        continue;
+                    }
                     const fixed = l.replace(/^\* def ([^ ]+) =/, (_x, n: string) => `* def ${idn(n)} =`);
                     emit('*', fixed.slice(2));
                     const defName = /^\* def ([^ ]+) =/.exec(l)?.[1];
                     if (defName) {local.add(idn(defName));}
                 }
-                if (m.pre) {bits.push(...m.pre.unsupported);}
+                if (m.pre) {
+                    bits.push(...m.pre.unsupported.map(line => redactPreRequestLine(line, secret)));
+                    if (m.pre.unsupported.some(line => /(?:\.set\s*\(|\.unset\s*\(|setEnvironmentVariable|setGlobalVariable)/i.test(line))) {
+                        reasons.push('A pre-request assignment requires manual conversion');
+                    }
+                }
+
+                // Resolve names before classifying values. Never fall back to stale collection
+                // values when a script changed the binding and we cannot prove the result.
+                const effectiveKey = (name: string): string => {
+                    let unresolved = false;
+                    const result = name.replace(VAR_RE, (_, raw: string) => {
+                        const key = raw.trim();
+                        const assignment = m.pre?.lines.filter(line => line.startsWith('* def ' + key + ' = ')).pop();
+                        const literal = assignment?.match(/^\* def \S+ = (['"])([\w.-]+)\1$/)?.[2];
+                        const unknown = secret.has(key) || m.pre?.unsupported.some(line => /\.(?:set|unset|clear)\s*\(/i.test(line));
+                        const value = unknown ? undefined : local.has(idn(key)) ? literal : vars.get(key);
+                        if (!value || /[\r\n{}]/.test(value)) {unresolved = true;}
+                        return value ?? '';
+                    });
+                    if (!unresolved) {return result;}
+                    reasons.push('Resolve the dynamic request key before running');
+                    return 'unresolvedCredential';
+                };
 
                 // url / path / params / headers
                 const split = splitUrl(rawUrl(r));
@@ -456,7 +537,7 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                         if (!varsOut.has(idn(seg.slice(1)))) {varsOut.set(idn(seg.slice(1)), '');}
                         return `vars.${idn(seg.slice(1))}`;
                     }
-                    return seg.includes('{{') ? tpl(seg) : q(seg);
+                    return seg.includes('{{') ? tpl(seg) : q(decoded(seg));
                 });
                 if (segs.length > 0) {req.push(`path ${segs.join(', ')}`);}
 
@@ -471,17 +552,21 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                     }
                 }
                 const pname = (k: string): string => (/^\w+$/.test(k) ? k : q(k));
-                for (const p of queryPairs) {req.push(`param ${pname(p.key)} = ${valueExpr(guardSecret(p.key, p.value))}`);}
+                for (const p of queryPairs) {
+                    const key = effectiveKey(decoded(p.key));
+                    req.push(`param ${pname(key)} = ${valueExpr(guardSecret(key, decoded(p.value)))}`);
+                }
                 for (const h of r.header ?? []) {
                     if (h.disabled || !h.key) {continue;}
-                    req.push(`header ${/^[\w-]+$/.test(h.key) ? h.key : q(h.key)} = ${valueExpr(guardSecret(h.key, h.value ?? ''))}`);
+                    const key = effectiveKey(h.key);
+                    req.push(`header ${/^[\w-]+$/.test(key) ? key : q(key)} = ${valueExpr(guardSecret(key, h.value ?? ''))}`);
                 }
 
                 // auth
                 const sch = schemeOf(e.auth);
                 if (idx === 0) {secured = Boolean(sch);}
-                if (sch && sch.kind === 'apiKey' && sch.in !== 'header' && authPlan.apiKeyVars.has(sch.name)) {
-                    req.push(`param ${pname(sch.paramName ?? 'api_key')} = ${authPlan.apiKeyVars.get(sch.name)!.variable}`);
+                if (sch && sch.kind === 'apiKey' && (sch.in !== 'header' || authPlan.headerKeys.length > 1) && authPlan.apiKeyVars.has(sch.name)) {
+                    req.push(`${sch.in === 'header' ? 'header' : 'param'} ${pname(sch.paramName ?? 'api_key')} = ${authPlan.apiKeyVars.get(sch.name)!.variable}`);
                 }
 
                 // body
@@ -530,8 +615,11 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                         };
                         const walk = (v: any, key: string): any => {
                             if (Array.isArray(v)) {return v.map(x => walk(x, key));}
-                            if (v && typeof v === 'object') {return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k)]));}
-                            return typeof v === 'string' ? str(v, key) : v;
+                            if (v && typeof v === 'object') {return Object.fromEntries(Object.entries(v).map(([k, x]) => {
+                                const key = effectiveKey(k.replace(/__PM_VAR_(\d+)__/g, (_, i) => `{{${names[Number(i)]}}}`));
+                                return [key, walk(x, key)];
+                            }));}
+                            return typeof v === 'string' || (v != null && SECRET_HEADER.test(key)) ? str(String(v), key) : v;
                         };
                         return { lines: [`And request ${JSON.stringify(walk(parsed, ''), null, 2)}`] };
                     }
@@ -555,9 +643,15 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                         bodyDoc = converted.doc;
                     }
                 } else if (body) {
-                    const guarded = guardBody(body, guardSecret);
+                    const guarded = { ...body };
                     const subst = (text: string): string => text.replace(VAR_RE, (_x, n: string) => `#(${ref(n)})`);
-                    bodyLines = convertBody(guarded, subst);
+                    if (guarded.formdata) {
+                        guarded.formdata = guarded.formdata.filter(pair => !pair.disabled).map(pair => ({ ...pair, key: effectiveKey(pair.key) }));
+                    }
+                    if (guarded.urlencoded) {
+                        guarded.urlencoded = guarded.urlencoded.filter(pair => !pair.disabled).map(pair => ({ ...pair, key: effectiveKey(pair.key) }));
+                    }
+                    bodyLines = convertBody(guardBody(guarded, guardSecret), subst);
                 }
 
                 req.forEach((text, i) => emit(i === 0 ? 'Given' : 'And', text));
@@ -695,16 +789,34 @@ function guardBody(body: PostmanBody, guard: (key: string, value: string) => str
 
 /** Collection JSON for AI evidence with credential values removed. */
 export function redactedCollectionText(collection: PostmanCollection): string {
+    const sensitive = credentialVariables(collection, new Map((collection.variable ?? []).map(v => [v.key, String(v.value ?? '')])));
     const clone = JSON.parse(JSON.stringify(collection));
     const red = (node: any): void => {
         if (Array.isArray(node)) {node.forEach(red); return;}
         if (!node || typeof node !== 'object') {return;}
-        if (typeof node.key === 'string' && 'value' in node && SECRET_NAME.test(node.key)) {node.value = '[REDACTED]';}
+        if (typeof node.key === 'string' && 'value' in node && (sensitive.has(node.key) || SECRET_NAME.test(node.key) || node.key.includes("{{"))) {node.value = '[REDACTED]';}
         if (typeof node.type === 'string' && ['bearer', 'basic', 'apikey', 'oauth2'].includes(node.type)) {
             const arr = node[node.type];
             if (Array.isArray(arr)) {for (const a of arr) {if (a && 'value' in a) {a.value = '[REDACTED]';}}}
         }
         if (typeof node.key === 'string' && 'value' in node && SECRET_HEADER.test(node.key)) {node.value = '[REDACTED]';}
+        if (typeof node.raw === 'string' && node.mode === 'raw') {
+            try {
+                const parsed = JSON.parse(node.raw, (key, value) => SECRET_HEADER.test(key) || key.includes('{{') ? '[REDACTED]' : value);
+                node.raw = JSON.stringify(parsed);
+            } catch { node.raw = redactCredentialText(node.raw); }
+        }
+        if (node.listen === 'prerequest' && node.script?.exec) {
+            const clean = (line: string) => redactPreRequestLine(line, sensitive);
+            const script = node.script.exec;
+            node.script.exec = Array.isArray(script) ? script.map(clean) : clean(String(script));
+        }
+        // A raw URL can duplicate a templated query even if the parsed pairs were masked.
+        for (const field of ['url', 'raw']) {
+            if (typeof node[field] === 'string' && (field === 'url' || !node.mode)) {
+                node[field] = node[field].replace(/([?&][^&=]*(?:\{\{|%7B%7B)[^&=]*=)[^&#]*/gi, '$1[REDACTED]');
+            }
+        }
         Object.values(node).forEach(red);
     };
     red(clone);

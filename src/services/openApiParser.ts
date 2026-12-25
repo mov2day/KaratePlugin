@@ -28,7 +28,12 @@ export class OpenAPIParser {
                     for (const method of methods) {
                         const operation = (pathItem as any)[method];
                         if (operation) {
-                            endpoints.push(this.extractEndpoint(path, method, operation));
+                            const parameters = new Map<string, any>();
+                            for (const p of [...((pathItem as any).parameters ?? []), ...(operation.parameters ?? [])]) {
+                                parameters.set(p.in + ':' + p.name, p);
+                            }
+                            endpoints.push(this.extractEndpoint(path, method, { ...operation, parameters: [...parameters.values()],
+                                security: operation.security ?? api.security ?? [] }));
                         }
                     }
                 }
@@ -75,6 +80,7 @@ export class OpenAPIParser {
             path,
             method: method.toUpperCase(),
             operationId: operation.operationId,
+            security: operation.security,
             summary: operation.summary,
             description: operation.description,
             parameters: operation.parameters || [],

@@ -1,3 +1,5 @@
+import { contract } from './services/language/Contracts';
+import { registerIntelligence } from './services/language/Providers';
 import * as vscode from 'vscode';
 import { insertAssertions } from './commands/insertAssertions';
 import { importCurl } from './commands/importCurl';
@@ -54,6 +56,7 @@ import { QualityWorkflowService } from './services/workspace/QualityWorkflowServ
 import { readExecutionSettings } from './services/execution/ExecutionSettings';
 import { scenarioLineFromEditorLine } from './services/execution/ExecutionArguments';
 import { ScoutController } from './services/scout/ScoutController';
+import { KarateFormattingProvider } from './services/language/formatter/KarateFormattingProvider';
 import { KarateLanguageService } from './services/language/KarateLanguageService';
 import { KarateCompletionProvider, KarateFoldingProvider, KarateSmartInlineProvider } from './services/language/KarateCompletionProvider';
 import { WorkspaceFactsService } from './services/language/smart/WorkspaceFacts';
@@ -144,6 +147,17 @@ async function activateExtension(context: vscode.ExtensionContext) {
         })
     );
 
+    // Offer a single, reviewable edit. Never rewrite a project configuration on activation.
+    context.subscriptions.push(vscode.languages.registerCodeActionsProvider({pattern: '**/karate-config.js'}, {
+        provideCodeActions(document, range) {
+            const line = document.lineAt(range.start.line);
+            if (line.text.trim() !== "karate.configure('logging', { console: { level: 'info' }, report: { level: 'info' } });") {return [];}
+            const action = new vscode.CodeAction('Remove incompatible generated logging override (Karate 2.1.4)', vscode.CodeActionKind.QuickFix);
+            action.edit = new vscode.WorkspaceEdit();
+            action.edit.delete(document.uri, line.rangeIncludingLineBreak);
+            return [action];
+        }
+    }));
     // Register Code Actions
     context.subscriptions.push(
         vscode.languages.registerCodeActionsProvider(
@@ -304,10 +318,14 @@ async function activateExtension(context: vscode.ExtensionContext) {
         }
     };
 
-    const workspaceFacts = new WorkspaceFactsService();
+    const formatter = new KarateFormattingProvider();
+    const workspaceFacts = new WorkspaceFactsService(context);
+    registerIntelligence(context, workspaceFacts);
     // Free Karate language mode (highlighting, folding, completion) when the official extension is absent
     context.subscriptions.push(
         new KarateLanguageService(),
+        vscode.languages.registerDocumentFormattingEditProvider('karate-dsl', formatter),
+        vscode.languages.registerDocumentRangeFormattingEditProvider('karate-dsl', formatter),
         registerSetupPrompt(context),
         workspaceFacts,
         vscode.languages.registerCompletionItemProvider(
@@ -1900,39 +1918,15 @@ async function handleSpecChange(
     try {
         logger.info(`Spec change detected: ${specPath}`);
 
-        // Parse the current (new) spec
-        const { OpenAPIParser } = await import('./services/openApiParser');
-        const parser = new OpenAPIParser();
-        const newEndpoints = await parser.parseSpec(specPath);
-
-        // Create endpoint maps for comparison
-        const oldPaths = new Set(metadata.endpoints.map((e: any) => `${e.method}:${e.path}`));
-        const newPaths = new Set(newEndpoints.map((e: any) => `${e.method}:${e.path}`));
-
-        const added = newEndpoints.filter((e: any) => !oldPaths.has(`${e.method}:${e.path}`));
-        const removed = metadata.endpoints.filter((e: any) => !newPaths.has(`${e.method}:${e.path}`));
-
-        // Create a simplified diff
-        const diff = {
-            added: added.map((e: any) => ({ path: e.path, method: e.method, changeType: 'added' as const, details: [] })),
-            removed: removed.map((e: any) => ({ path: e.path, method: e.method, changeType: 'removed' as const, details: [] })),
-            modified: [],
-            breaking: [],
-            summary: ''
-        };
-
-        // Generate summary
-        const parts: string[] = [];
-        if (diff.added.length > 0) parts.push(`${diff.added.length} endpoint${diff.added.length > 1 ? 's' : ''} added`);
-        if (diff.removed.length > 0) parts.push(`${diff.removed.length} endpoint${diff.removed.length > 1 ? 's' : ''} removed`);
-        diff.summary = parts.length > 0 ? parts.join(', ') : 'No changes detected';
-
+        const source = await vscode.workspace.fs.readFile(vscode.Uri.file(specPath));
+        const current = contract(Buffer.from(source).toString('utf8'));
+        const diff = specDiffAnalyzer.compareTracked(metadata,current);
         logger.info(`Diff summary: ${diff.summary}`);
 
         // Analyze impact
         const affected = testImpactAnalyzer.analyzeImpact(diff, metadata);
 
-        if (affected.length === 0) {
+        if (affected.length === 0 && !diff.modified.length && !diff.removed.length && !diff.added.length) {
             logger.info('No test impact detected');
             return;
         }
@@ -1974,11 +1968,14 @@ async function handleSpecChange(
         const fileName = path.basename(specPath);
         const action = await vscode.window.showInformationMessage(
             `📋 ${fileName} has changed (${diff.summary})`,
+            'Review impact',
             'Update with Copilot',
             'Ignore'
         );
 
-        if (action === 'Update with Copilot') {
+        if (action === 'Review impact') {
+            await vscode.commands.executeCommand('karate-dsl.contractImpact',specPath);
+        } else if (action === 'Update with Copilot') {
 
             // Mark spec as being processed
             processingSpecs.add(specPath);
@@ -2060,32 +2057,10 @@ async function handleSpecChange(
     } catch (error) {
         logger.error('Error handling spec change', error as Error);
 
-        // Spec has invalid format or critical error
-        // Untrack to prevent loop
-        try {
-            if (processingSpecs.has(specPath)) {
-                processingSpecs.delete(specPath);
-            }
-
-            await specHashManager.deleteMetadata(specPath);
-            logger.warn(`Untracked ${specPath} due to processing error`);
-
-            // Show transient or less intrusive error
-            await vscode.window.withProgress({
-                location: vscode.ProgressLocation.Notification,
-                title: `Stop tracking ${path.basename(specPath)} due to error: ${(error as Error).message}`,
-                cancellable: false
-            }, async (progress) => {
-                await new Promise(resolve => setTimeout(resolve, 3000)); // Show for 3s then dismiss
-            });
-
-        } catch (cleanupError) {
-            logger.error('Failed to cleanup metadata', cleanupError as Error);
-        }
+        processingSpecs.delete(specPath);
+        vscode.window.showWarningMessage('Cannot compare '+path.basename(specPath)+'. Previous baseline retained.');
     }
 }
-
-
 
 export function deactivate() {
     logger.info('Karate DSL Generator extension deactivated');

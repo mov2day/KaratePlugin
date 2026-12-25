@@ -587,7 +587,7 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
                 const files = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { OpenAPI: ['json', 'yaml', 'yml'] } });
                 if (!files?.length) { return; }
                 const text = Buffer.from(await vscode.workspace.fs.readFile(files[0])).toString('utf8');
-                const choices = responseSchemas(text, methodVerb(last.stepText) ?? '', last.response.status);
+                const choices = responseSchemas(text, methodVerb(last.stepText) ?? '', last.response.status, last.response.headers);
                 if (!choices.length) { throw new Error('No matching method and response schema in this OpenAPI file.'); }
                 contract = await vscode.window.showQuickPick(choices, { placeHolder: 'Choose the operation for this response' });
                 if (!contract) { return; }

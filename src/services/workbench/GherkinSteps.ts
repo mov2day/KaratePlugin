@@ -15,6 +15,7 @@ export interface FeatureScenario {
     name: string;
     line: number;
     endLine: number;
+    ignored?: boolean;
     outline: boolean;
     steps: FeatureStep[];
 }
@@ -30,7 +31,7 @@ const BACKGROUND = /^Background\s*:/;
 const EXAMPLES = /^(Examples|Scenarios)\s*:/;
 
 export function normalizeStepText(text: string): string {
-    return text.replace(/^\s+/, '').replace(/[ \t]+$/gm, '');
+    return text.replace(/^\s+/, '').replace(/[ \t]+$/, '');
 }
 
 export function parseFeature(text: string): ParsedFeature {
@@ -41,6 +42,8 @@ export function parseFeature(text: string): ParsedFeature {
     let scenario: FeatureScenario | undefined;
     let docstring: string | undefined;
     let inExamples = false;
+    let ignored = false;
+    let featureIgnored = false;
 
     const finish = (step: FeatureStep | undefined, endLine: number): void => {
         if (step) {
@@ -82,7 +85,13 @@ export function parseFeature(text: string): ParsedFeature {
             }
             continue;
         }
+        if (/^Feature\s*:/.test(trimmed)) {
+            featureIgnored = ignored;
+            ignored = false;
+            continue;
+        }
         if (trimmed.startsWith('@')) {
+            ignored ||= trimmed.split(/\s+/).includes('@ignore');
             finish(current, current ? current.endLine : i);
             current = undefined;
             continue;
@@ -92,12 +101,14 @@ export function parseFeature(text: string): ParsedFeature {
             current = undefined;
             inExamples = false;
             scenario = {
+                ...(ignored || featureIgnored ? { ignored: true } : {}),
                 name: scenarioMatch[2].trim(),
                 line: i,
                 endLine: i,
                 outline: /Outline|Template/.test(scenarioMatch[1]),
                 steps: []
             };
+            ignored = false;
             parsed.scenarios.push(scenario);
             target = scenario.steps;
             continue;

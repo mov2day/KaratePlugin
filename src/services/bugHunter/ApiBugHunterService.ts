@@ -151,7 +151,13 @@ export class ApiBugHunterService {
             const path = this.resolvePath(endpoint.path, pathValues);
             const requestSchema = this.extractRequestSchema(endpoint);
             const responseSchema = this.extractSuccessResponseSchema(endpoint);
-            const baseHeaders = this.buildHeaders(options.authHeader, requestSchema !== undefined);
+            const requiresAuth = !endpoint.security || (endpoint.security.length > 0 && endpoint.security.every(group => Object.keys(group).length > 0));
+            const baseHeaders = this.buildHeaders(requiresAuth ? options.authHeader : undefined, requestSchema !== undefined);
+            for (const header of endpoint.parameters ?? []) {
+                if (header.in === 'header' && header.required && !/authorization|api[-_]?key|cookie|secret|token/i.test(header.name)) {
+                    baseHeaders[header.name] = String(SmartValueGenerator.generate(header.name, header.schema ?? { type: 'string' }));
+                }
+            }
 
             probes.push({
                 name: `${method} ${endpoint.path} baseline`,
@@ -183,7 +189,7 @@ export class ApiBugHunterService {
                 }
             }
 
-            if (options.authHeader) {
+            if (options.authHeader && requiresAuth) {
                 probes.push({
                     name: `${method} ${endpoint.path} without auth`,
                     endpoint,
@@ -227,7 +233,7 @@ export class ApiBugHunterService {
             mutations.push({
                 name: 'wrong type payload',
                 category: 'validation-bypass',
-                body: 'not-an-object',
+                body: this.schemaType(schema) === 'string' ? 42 : 'not-an-object',
                 expected: 'Wrong payload type should return 400 or 422'
             });
             mutations.push({
@@ -310,7 +316,8 @@ export class ApiBugHunterService {
             });
         }
 
-        return mutations.slice(0, 8);
+        return mutations.filter(m => m.category !== 'validation-bypass' ||
+            !this.validateAgainstSchema(m.body, schema).valid).slice(0, 8);
     }
 
     validateAgainstSchema(value: unknown, schema: unknown): SchemaValidationResult {
@@ -342,7 +349,7 @@ export class ApiBugHunterService {
     }
 
     static redactSecrets(value: unknown, authHeader?: string): string {
-        let text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+        let text = typeof value === 'string' ? value : JSON.stringify(value, (key, child) => /^(?:authorization|cookie|api[-_]?key|token|password|secret)$/i.test(key) ? '<redacted>' : child, 2);
         if (!text) {
             return '';
         }
@@ -475,8 +482,10 @@ export class ApiBugHunterService {
             }
         }
 
-        if (probe.validBaseline && probe.responseSchema && this.isSuccess(status)) {
-            const validation = this.validateAgainstSchema(response.data, probe.responseSchema);
+        if (probe.validBaseline && this.isSuccess(status)) {
+            const schema = this.extractSuccessResponseSchema(probe.endpoint, status);
+            if (!schema) {return null;}
+            const validation = this.validateAgainstSchema(response.data, schema);
             if (!validation.valid) {
                 return this.createFinding(
                     probe,
@@ -511,8 +520,8 @@ export class ApiBugHunterService {
             url: request.url,
             path: probe.path,
             headers: this.redactHeaderRecord(request.headers, options.authHeader),
-            query: request.params,
-            body: request.data,
+            query: request.params && this.redactHeaderRecord(request.params, options.authHeader),
+            body: this.redactBody(request.data, options.authHeader),
             probeName: probe.name
         };
         const sanitizedResponse = {
@@ -608,9 +617,10 @@ export class ApiBugHunterService {
         return content['application/json']?.schema || Object.values(content)[0]?.schema;
     }
 
-    private extractSuccessResponseSchema(endpoint: OpenAPIEndpoint): unknown {
+    private extractSuccessResponseSchema(endpoint: OpenAPIEndpoint, status?: number): unknown {
         const responses = endpoint.responses || {};
-        const successCode = Object.keys(responses).find((code) => code.startsWith('2'));
+        const successCode = status === undefined ? Object.keys(responses).find((code) => code.startsWith('2')) :
+            [String(status), '2XX', 'default'].find(code => responses[code]);
         const response = successCode ? responses[successCode] : undefined;
         const content = response?.content;
         if (!content) {
@@ -707,6 +717,14 @@ export class ApiBugHunterService {
             return;
         }
 
+        if (typeof value === 'number' && ((typeof schema.minimum === 'number' && value < schema.minimum) ||
+            (typeof schema.maximum === 'number' && value > schema.maximum) ||
+            (typeof schema.multipleOf === 'number' && !Number.isInteger(value / schema.multipleOf)))) {
+            errors.push(`${location}: outside declared numeric constraints`);
+        }
+        if (typeof value === 'string' && typeof schema.maxLength === 'number' && [...value].length > schema.maxLength) {
+            errors.push(`${location}: exceeds maximum length`);
+        }
         if (schema.enum && Array.isArray(schema.enum) && !schema.enum.includes(value)) {
             errors.push(`${location}: expected one of ${schema.enum.join(', ')}`);
         }
@@ -723,6 +741,9 @@ export class ApiBugHunterService {
                 }
             }
             const properties = this.isPlainObject(schema.properties) ? schema.properties : {};
+            if (schema.additionalProperties === false && Object.keys(value).some(key => !Object.prototype.hasOwnProperty.call(properties, key))) {
+                errors.push(`${location}: unexpected property`);
+            }
             for (const [field, childSchema] of Object.entries(properties)) {
                 if (value[field] !== undefined) {
                     this.validateNode(value[field], childSchema, `${location}.${field}`, errors);
@@ -737,7 +758,7 @@ export class ApiBugHunterService {
             }
             const itemSchema = schema.items;
             if (itemSchema) {
-                value.slice(0, 5).forEach((item, index) => this.validateNode(item, itemSchema, `${location}[${index}]`, errors));
+                value.forEach((item, index) => this.validateNode(item, itemSchema, `${location}[${index}]`, errors));
             }
         }
     }
@@ -769,7 +790,11 @@ export class ApiBugHunterService {
         if (request.body !== undefined) {
             parts.push(`--data '${this.escapeSingleQuoted(JSON.stringify(request.body))}'`);
         }
-        parts.push(`'${this.escapeSingleQuoted(request.url)}'`);
+        const url = new URL(request.url);
+        for (const [key, value] of Object.entries(request.query ?? {})) {
+            for (const item of Array.isArray(value) ? value : [value]) {url.searchParams.append(key, String(item));}
+        }
+        parts.push(`'${this.escapeSingleQuoted(url.toString())}'`);
         return parts.join(' ');
     }
 
@@ -795,7 +820,7 @@ export class ApiBugHunterService {
         if (probe.body !== undefined) {
             lines.push('    And request');
             lines.push('      """');
-            lines.push(this.indent(JSON.stringify(probe.body, null, 2), 6));
+            lines.push(this.indent(ApiBugHunterService.redactSecrets(probe.body), 6));
             lines.push('      """');
         }
 
@@ -873,7 +898,7 @@ export class ApiBugHunterService {
     private redactHeaderRecord(headers: Record<string, unknown>, authHeader?: string): Record<string, string> {
         const redacted: Record<string, string> = {};
         for (const [key, value] of Object.entries(headers)) {
-            redacted[key] = key.toLowerCase() === 'authorization'
+            redacted[key] = /authorization|cookie|api[-_]?key|token|password|secret/i.test(key)
                 ? '<redacted>'
                 : ApiBugHunterService.redactSecrets(String(value), authHeader);
         }

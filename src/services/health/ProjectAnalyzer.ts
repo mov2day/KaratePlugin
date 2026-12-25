@@ -1,7 +1,8 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
-import { ProjectHealthStats, FileStats, DependencyEdge } from './types';
+import { Index } from '../language/Index';
+import { ProjectHealthStats, FileStats } from './types';
 
 export class ProjectAnalyzer {
 
@@ -23,22 +24,27 @@ export class ProjectAnalyzer {
             : await vscode.workspace.findFiles('**/*.feature', '**/{node_modules,.git,.karate-test-management}/**');
         stats.totalFiles = files.length;
 
-        // Pass 1: Parse all files
+        const index = new Index();
         for (const file of files) {
             const content = await fs.promises.readFile(file.fsPath, 'utf-8');
-            const fileStats = this.parseFile(file.fsPath, content);
+            const root = workspaceFolder ?? vscode.workspace.getWorkspaceFolder(file);
+            index.update(file.fsPath, root?.uri.fsPath ?? path.dirname(file.fsPath), content);
+            const unit = index.units.get(file.fsPath)!;
+            const fileStats: FileStats = {
+                path: file.fsPath, name: path.basename(file.fsPath), importedBy: [],
+                scenarioCount: unit.symbols.filter(sym => sym.kind === 'scenario' || sym.kind === 'outline').length,
+                readCalls: unit.links.filter(link => !link.dynamic).map(link => link.name)
+            };
             stats.files.set(file.fsPath, fileStats);
             stats.totalScenarios += fileStats.scenarioCount;
         }
 
         // Pass 2: Resolve Dependencies
         for (const [filePath, fileStats] of stats.files) {
-            for (const readCall of fileStats.readCalls) {
-                // readCall is likely relative (e.g., 'classpath:common.feature' or './utils.feature')
-                // We need to try to resolve it to an absolute path to find the target FileStats
-                const resolvedPath = this.resolvePath(filePath, readCall);
-
-                if (resolvedPath && stats.files.has(resolvedPath)) {
+            for (const link of index.units.get(filePath)?.links ?? []) {
+                const matches = index.resolve(link);
+                const resolvedPath = matches[0];
+                if (matches.length === 1 && stats.files.has(resolvedPath)) {
                     // It's a valid link in our workspace
                     stats.files.get(resolvedPath)!.importedBy.push(filePath);
                     stats.dependencies.push({ source: filePath, target: resolvedPath });
@@ -71,59 +77,4 @@ export class ProjectAnalyzer {
         return stats;
     }
 
-    private parseFile(filePath: string, content: string): FileStats {
-        const stats: FileStats = {
-            path: filePath,
-            name: path.basename(filePath),
-            scenarioCount: 0,
-            readCalls: [],
-            importedBy: []
-        };
-
-        const lines = content.split('\n');
-        for (const line of lines) {
-            const trimmed = line.trim();
-            if (trimmed.startsWith('Scenario:') || trimmed.startsWith('Scenario Outline:')) {
-                stats.scenarioCount++;
-            }
-
-            // Detect read() or call
-            // call read('foo.feature')
-            // def result = call read('classpath:utils.feature')
-            const readMatch = line.match(/read\s*\(\s*['"]([^'"]+)['"]\s*\)/);
-            if (readMatch) {
-                stats.readCalls.push(readMatch[1]);
-            }
-        }
-
-        return stats;
-    }
-
-    private resolvePath(sourceFile: string, importPath: string): string | null {
-        // Handle 'classpath:'
-        if (importPath.startsWith('classpath:')) {
-            // Need to search workspace for this file. 
-            // Simplified: treat as relative from root or assume standard maven layout?
-            // Let's try to find a file with that name in the file map (Keys)
-            const targetName = path.basename(importPath.replace('classpath:', ''));
-            // This is O(N) but N is small
-            // Ideally we need the workspace root.
-            const workspaceFolders = vscode.workspace.workspaceFolders;
-            if (workspaceFolders) {
-                // Try to locate it in standard paths src/test/java, src/test/resources
-                // For now, let's look for any file ending with this relative path
-                // Doing a simplified check matching filename
-            }
-            return null; // TODO: Better classpath resolution
-        }
-
-        // Relative path
-        try {
-            const dir = path.dirname(sourceFile);
-            const absolute = path.resolve(dir, importPath);
-            return absolute;
-        } catch (e) {
-            return null;
-        }
-    }
 }

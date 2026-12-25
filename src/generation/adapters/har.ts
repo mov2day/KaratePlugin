@@ -122,7 +122,7 @@ function schemaOf(v: unknown, depth: number, expr: string, ctx: SchemaCtx): unkn
         const kind = [...kinds][0];
         if (kind === 'other') {return '#array';}
         if (kind !== 'object') {return `#[] ${kind}`;}
-        const sig = (o: unknown): string => Object.keys(o as Record<string, unknown>).sort().join('\u0000');
+        const sig = (o: unknown): string => JSON.stringify(Object.entries(o as Record<string, unknown>).map(([key, child]) => [key, kindOf(child)]).sort());
         if (depth <= 2 && ctx.each.length < 3 && v.length <= 50 && v.every(x => sig(x) === sig(v[0]))) {
             ctx.each.push({ expr, schema: undefined });
             const slot = ctx.each[ctx.each.length - 1];
@@ -253,7 +253,7 @@ export function buildHarModel(entries: CapturedRequest[], opts: HarModelOptions)
         const status = req.response.status;
         if (status >= 300 && status < 400) {dropped.redirect++; continue;}
         if (method === 'GET' || method === 'HEAD') {
-            const key = `${method} ${url.href} ${req.body ?? ''}`;
+            const key = JSON.stringify([method, url.href, req.body, Object.entries(req.headers ?? {}).sort()]);
             const prev = seen.get(key);
             // Collapse only when nothing was written since; a re-read after any write verifies that write and is kept.
             if (prev !== undefined && lastMutation < prev) {dropped.duplicate++; continue;}
@@ -371,6 +371,7 @@ export function buildHarModel(entries: CapturedRequest[], opts: HarModelOptions)
             const candFor = (value: string | number, kindMatters: boolean, segName?: string): Candidate | undefined => {
                 const c = byValue.get(String(value));
                 if (!c) {return undefined;}
+                if (segName && /^(?:id|_id|uuid|guid)$/i.test(c.key) && singular(c.resource).toLowerCase() !== singular(segName).toLowerCase()) {return undefined;}
                 if (typeof c.value === 'number' && String(c.value).length < 2 && !(segName !== undefined && singular(c.resource).toLowerCase() === singular(segName).toLowerCase())) {return undefined;}
                 return kindMatters && typeof c.value !== typeof value ? undefined : c;
             };
@@ -411,7 +412,13 @@ export function buildHarModel(entries: CapturedRequest[], opts: HarModelOptions)
                 const l = hName.toLowerCase();
                 const hValue = String(hValueRaw ?? '');
                 if (hName.startsWith(':') || l === 'authorization' || l === 'cookie' || l === 'content-type' || l === 'content-length') {continue;}
-                if (KEY_HEADER.test(hName) && hValue !== '') {continue;} // applied by common/auth.feature
+                if (KEY_HEADER.test(hName) && hValue !== '') {
+                    const credential = authPlan.apiKeyVars.get(keySchemeName(hName));
+                    if (authPlan.headerKeys.length > 1 && credential) {
+                        hdrs.push(st('And', `header ${q(hName)} = ${credential.variable}`));
+                    }
+                    continue;
+                }
                 const hn = /^[\w-]+$/.test(hName) ? hName : q(hName);
                 if (isSecretKey(hName) || (l.startsWith('x-') && (looksLikeCredentialValue(hValue) || containsCredentialValue(hValue)))) {
                     hdrs.push(st('And', `header ${hn} = ${hValue === '' ? q('') : secretVar(hName)}`));
@@ -457,7 +464,11 @@ export function buildHarModel(entries: CapturedRequest[], opts: HarModelOptions)
                             subs.push({ acc, expr });
                             return externalize ? null : `#(${expr})`;
                         };
-                        if (isBig(v)) {return v.slice(BIG.length);}
+                        if (isBig(v)) {
+                            if (isSecretKey(key)) {return replace(secretVar(key));}
+                            reasons.push('Request contains a large integer. Supply a lossless numeric payload before running.');
+                            return v.slice(BIG.length);
+                        }
                         if (typeof v === 'string' || typeof v === 'number') {
                             if (isSecretKey(key) && v !== '') {return replace(secretVar(key));}
                             if (typeof v === 'string' && (looksLikeCredentialValue(v) || containsCredentialValue(v))) {return replace(secretVar(key, true));}
@@ -477,7 +488,7 @@ export function buildHarModel(entries: CapturedRequest[], opts: HarModelOptions)
                     } else {
                         const file = `data/${nameSlug}-${n}.json`;
                         files.push({ path: file, content: `${JSON.stringify(converted, null, 2)}\n`, owner: 'user' });
-                        pre.push(st('*', `def ${bodyVar} = karate.copy(read('classpath:${file}'))`));
+                        pre.push(st('*', `copy ${bodyVar} = read('classpath:${file}')`));
                         for (const s of subs) {sets.push(st('*', `set ${bodyVar}${s.acc} = ${s.expr}`));}
                         bodySteps.push(st('And', `request ${bodyVar}`));
                     }
@@ -648,7 +659,7 @@ function walkInline(value: unknown, subs: { acc: string; expr: string }[]): unkn
     const go = (v: unknown, acc: string): unknown => {
         if (Array.isArray(v)) {return v.map((x, i) => go(x, `${acc}[${i}]`));}
         if (isObj(v)) {return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, go(x, `${acc}${accessor(k)}`)]));}
-        if (isBig(v)) {return v.slice(BIG.length);}
+        if (isBig(v) && !byAcc.has(acc)) {return v.slice(BIG.length);}
         const e = byAcc.get(acc);
         return e !== undefined ? `#(${e})` : v;
     };
@@ -664,7 +675,7 @@ function redactedBody(text: string | undefined, limit: number): string {
         const go = (v: unknown, key: string): unknown => {
             if (Array.isArray(v)) {return v.slice(0, 5).map(x => go(x, key));}
             if (isObj(v)) {return Object.fromEntries(Object.entries(v).slice(0, MAX_PROPS).map(([k, x]) => [k, go(x, k)]));}
-            if (isBig(v)) {return v.slice(BIG.length);}
+            if (isBig(v)) {return isSecretKey(key) ? REDACTED : v.slice(BIG.length);}
             if ((typeof v === 'string' || typeof v === 'number') && (isSecretKey(key) || (typeof v === 'string' && (looksLikeCredentialValue(v) || containsCredentialValue(v))))) {return REDACTED;}
             return v;
         };

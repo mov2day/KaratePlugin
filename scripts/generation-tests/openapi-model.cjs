@@ -131,15 +131,15 @@ module.exports = [
         }
     },
     {
-        name: 'openapi-model: oneOf takes first branch with note',
+        name: 'openapi-model: oneOf responses retain every branch',
         run() {
             const m = build({
                 openapi: '3.0.0',
                 paths: { '/o': { get: { operationId: 'o', responses: { '200': { description: 'x', content: { 'application/json': { schema: { oneOf: [{ type: 'string' }, { type: 'integer' }] } } } } } } } }
             });
             const s = op(m, 'o').responses[0].schema;
-            assert.strictEqual(s.type, 'string');
-            assert.strictEqual(s['x-note'], 'oneOf: first branch used');
+            assert.equal(s.type, undefined);
+            assert.deepEqual(s.oneOf, [{type: 'string'}, {type: 'integer'}]);
         }
     },
     {

@@ -140,7 +140,7 @@ export class WorkspaceEntityStore {
             const journalPath = path.join(this.migrationDirectory(), 'history-v1.json');
             if (fs.existsSync(journalPath)) {
                 const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8')) as MigrationJournal;
-                return { migrated: journal.migratedRunIds.length, corrupted: journal.corruptedFiles };
+                if (!journal.corruptedFiles.length) {return { migrated: journal.migratedRunIds.length, corrupted: [] };}
             }
 
             const backupTarget = path.join(this.backupDirectory(), 'history-v1');
@@ -159,6 +159,10 @@ export class WorkspaceEntityStore {
                 if (previouslyMigrated.has(file)) return;
                 try {
                     const value = JSON.parse(fs.readFileSync(path.join(legacyDirectory, file), 'utf8')) as Record<string, unknown>;
+                    if (!value || typeof value !== 'object' || !Number.isFinite(value.timestamp) ||
+                        !value.summary || typeof value.summary !== 'object' || Array.isArray(value.summary)) {
+                        throw new Error('Invalid run history record');
+                    }
                     const legacyId = typeof value.id === 'string' && value.id ? value.id : undefined;
                     const preferredId = legacyId && isUuid(legacyId) ? legacyId : undefined;
                     const id = preferredId && !fs.existsSync(this.entityPath('runs', preferredId)) ? preferredId : this.createId('runs');
@@ -215,6 +219,7 @@ export class WorkspaceEntityStore {
         for (let attempt = 0; attempt < 20; attempt++) {
             try {
                 descriptor = fs.openSync(lockPath, 'wx');
+                fs.writeFileSync(descriptor, String(process.pid));
                 break;
             } catch (error: unknown) {
                 if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
@@ -222,6 +227,11 @@ export class WorkspaceEntityStore {
                 // abandoned so an interrupted migration can recover on the next activation.
                 try {
                     if (Date.now() - fs.statSync(lockPath).mtimeMs > 30_000) {
+                        const owner = Number(fs.readFileSync(lockPath, 'utf8'));
+                        if (Number.isSafeInteger(owner) && owner > 0) {
+                            try { process.kill(owner, 0); break; }
+                            catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {break;} }
+                        }
                         fs.unlinkSync(lockPath);
                         continue;
                     }

@@ -1,3 +1,5 @@
+import { Contract, compare } from './language/Contracts';
+import type { SpecMetadata } from './specHashManager';
 import { OpenAPIParser } from './openApiParser';
 import { logger } from '../utils/logger';
 import * as path from 'path';
@@ -47,6 +49,16 @@ export interface SpecDiff {
  * Analyzes differences between two versions of an OpenAPI spec
  */
 export class SpecDiffAnalyzer {
+    compareTracked(metadata: SpecMetadata, current: Contract): SpecDiff {
+        if (current.hash === 'sha256:' + metadata.specHash.replace(/^sha256:/, '')) {
+            return { added: [], removed: [], modified: [], breaking: [], summary: 'No contract changes' };
+        }
+        if (!metadata.operations) {
+            return { added: [], removed: [], modified: [], breaking: [], summary: 'Unknown changes: legacy generation may have tracked only selected endpoints. Review and accept a complete baseline.' };
+        }
+        return compare(metadata.operations, current);
+    }
+
 
     /**
      * Analyze differences between old and new spec

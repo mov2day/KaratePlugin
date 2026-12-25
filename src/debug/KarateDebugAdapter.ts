@@ -1,3 +1,4 @@
+import { parseFeature } from '../services/workbench/GherkinSteps';
 import { ChildProcess, spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -98,14 +99,20 @@ export class KarateDebugAdapter {
             }
             case 'setBreakpoints': {
                 const source = (args.source ?? {}) as { path?: string };
-                const lines = ((args.breakpoints ?? []) as Array<{ line: number }>).map(b => b.line);
+                const requested = ((args.breakpoints ?? []) as Array<{ line: number }>).map(b => b.line);
+                const executable = new Set<number>();
+                if (source.path && fs.existsSync(source.path)) {
+                    const parsed = parseFeature(fs.readFileSync(source.path, 'utf8'));
+                    for (const step of [...parsed.background, ...parsed.scenarios.flatMap(s => s.steps)]) {executable.add(step.line + 1);}
+                }
+                const lines = requested.filter(line => executable.has(line));
                 if (source.path) {
                     this.breakpoints.set(path.resolve(source.path), lines);
                     if (this.child && !this.launchArgs?.noDebug) {
                         await this.host('breakpoints', { breakpoints: { [path.resolve(source.path)]: lines } });
                     }
                 }
-                this.respond(request, true, { breakpoints: lines.map(line => ({ verified: true, line })) });
+                this.respond(request, true, { breakpoints: requested.map(line => ({ verified: executable.has(line), line })) });
                 return;
             }
             case 'setExceptionBreakpoints':
@@ -194,6 +201,7 @@ export class KarateDebugAdapter {
             this.finish();
             return;
         }
+        if (this.ended || this.child) {return;}
         const child = spawn(prepared.javaPath, ['-Dfile.encoding=UTF-8', '-cp', [prepared.hostDir, ...prepared.classpath].join(path.delimiter), 'KarateDebugHost'], {
             cwd: prepared.workDir || undefined, shell: false, windowsHide: true
         });
@@ -276,6 +284,7 @@ export class KarateDebugAdapter {
     }
 
     private end(): void {
+        this.ended = true;
         const child = this.child;
         this.child = undefined;
         for (const resolve of this.pending.values()) { resolve({ ok: false, error: 'Session ended.' }); }

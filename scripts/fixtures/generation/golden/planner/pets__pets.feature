@@ -12,30 +12,33 @@ Feature: Pets API
     And param limit = 10
     When method get
     Then status 200
-    And match each response == read('classpath:schemas/pets.json')
+    And match each response contains deep read('classpath:schemas/pets.json')
+    And assert response.every(item0 => (item0["id"] == null || (Number.isInteger(item0["id"]))) && (item0["name"] == null || (typeof item0["name"] === "string")) && (!Object.keys(item0).includes("tag") || item0["tag"] !== null) && (item0["tag"] == null || (typeof item0["tag"] === "string")) && (!Object.keys(item0).includes("status") || item0["status"] !== null) && (item0["status"] == null || (typeof item0["status"] === "string")) && Object.keys(item0).includes("id") && item0["id"] !== null && Object.keys(item0).includes("name") && item0["name"] !== null)
 
   @positive @op=createPet @domain=pets
   Scenario: Create a pet - returns 201
     # source: POST /pets
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets'
     And request payload
     When method post
     Then status 201
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null)
 
   @edge @op=createPet @domain=pets
   Scenario Outline: Create a pet - accepts every allowed value of 'status'
     # source: POST /pets
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Buddy-' + karate.uuid()
     * set payload.status = statusValue
     Given path 'pets'
     And request payload
     When method post
     Then status 201
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null)
 
     Examples:
       | statusValue |
@@ -51,7 +54,8 @@ Feature: Pets API
     Given path 'pets', petId
     When method get
     Then status 200
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null)
 
   @negative @op=getPetById @domain=pets
   Scenario: Get pet by ID - returns 404 for an unknown id
@@ -66,27 +70,29 @@ Feature: Pets API
     # source: PUT /pets/{petId}
     # Assumes a resource with this id exists in the target environment
     * def petId = 1
-    * def payload = karate.copy(read('classpath:data/pets.json')['updatePet'])
+    * copy payload = read('classpath:data/pets.json')['updatePet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets', petId
     And request payload
     When method put
     Then status 200
-    And match response == read('classpath:schemas/pets-update-pet.json')
+    And match response contains deep read('classpath:schemas/pets-update-pet.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null) && (!Object.keys(response).includes("ownerEmail") || response["ownerEmail"] !== null)
 
   @edge @op=updatePet @domain=pets
   Scenario Outline: Update a pet - accepts every allowed value of 'status'
     # source: PUT /pets/{petId}
     # Assumes a resource with this id exists in the target environment
     * def petId = 1
-    * def payload = karate.copy(read('classpath:data/pets.json')['updatePet'])
+    * copy payload = read('classpath:data/pets.json')['updatePet']
     * set payload.name = 'Buddy-' + karate.uuid()
     * set payload.status = statusValue
     Given path 'pets', petId
     And request payload
     When method put
     Then status 200
-    And match response == read('classpath:schemas/pets-update-pet.json')
+    And match response contains deep read('classpath:schemas/pets-update-pet.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null) && (!Object.keys(response).includes("ownerEmail") || response["ownerEmail"] !== null)
 
     Examples:
       | statusValue |

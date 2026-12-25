@@ -115,25 +115,25 @@ module.exports = [
         const planned = planner().planOpenApi(model(), cfg);
         const text = dump(planned, cfg);
         golden('contract/petstore-contract.txt', text);
-        assert.ok(text.includes("match header Content-Type contains 'application/json'"));
+        assert.ok(text.includes("match header Content-Type == '#regex (?i)application/json *(;.*)?'"));
         assert.ok(text.includes("match header Location == '#string'"));
-        assert.ok(text.includes("match header X-Total-Count == '##regex [0-9]+'"));
+        assert.ok(text.includes("match header X-Total-Count == '##string? /^-?[0-9]+$/.test(_)'"));
         assert.ok(text.includes("match header ETag == '#string'"));
-        assert.ok(text.includes('assert response.length <= 10'), 'limit param bounds the list');
+        assert.ok(!text.includes('assert response.length <= 10\n'), 'a query name cannot imply pagination');
         assert.ok(text.includes('assert response.length <= 100'));
         assert.ok(text.includes('new Set(response.map'));
-        assert.ok(text.includes('#regex [^@]+@[^@]+[.][^@]+'));
-        assert.ok(text.includes('#[_ >= 1 && _ <= 5] #string'));
+        assert.ok(text.includes('assert validateResponse(response)'));
+        assert.ok(text.includes('minItems') && text.includes('maxItems'));
         assert.ok(text.includes("match response.kind == 'pet'"));
         // order: status, then content type, then headers, then the schema match
         const block = text.slice(text.indexOf('Create a pet - returns 201'));
-        assert.ok(/status 201\n\s+And match header Content-Type[^\n]*\n\s+And match header Location[^\n]*\n\s+And match response\.kind[^\n]*\n\s+And match response ==/.test(block), block.slice(0, 500));
+        assert.ok(/status 201\n\s+And match header Content-Type[^\n]*\n\s+And match header Location[^\n]*\n\s+And match response\.kind[^\n]*\n\s+\* def validateResponse = read/.test(block), block.slice(0, 500));
     } },
     { name: 'contract: error responses get the Content-Type check and keep the schema match', run() {
         const cfg = config({ responseChecks: 'contract' });
         const text = dump(planner().planOpenApi(model(), cfg), cfg);
         const block = text.slice(text.indexOf('returns 404'));
-        assert.ok(/status 404\n\s+And match header Content-Type contains 'application\/json'\n\s+And match response ==/.test(block), block.slice(0, 400));
+        assert.ok(/status 404\n\s+And match header Content-Type == '#regex \(\?i\)application\/json \*\(;\.\*\)\?'\n\s+And match response contains deep/.test(block), block.slice(0, 400));
     } },
     { name: 'contract: responseTimeMs adds a budget in both modes and is off by default', run() {
         for (const mode of ['basic', 'contract']) {
@@ -148,13 +148,13 @@ module.exports = [
         const o = { id: 'x', method: 'GET', path: '/x', tags: [], pathParams: [], queryParams: [], headerParams: [], responses: [], security: 'none', sourceRef: 'GET /x' };
         const r = { status: '201', contentType: 'application/json; charset=utf-8', schema: { type: 'object' }, headers: [{ name: 'Location', required: false }, { name: 'Date', required: true }] };
         assert.deepEqual(checks().responseChecksFor(o, r, { mode: 'contract', responseTimeMs: 5 }), [
-            "match header Content-Type contains 'application/json'", "match header Location == '#string'", 'assert responseTime < 5'
+            "match header Content-Type == '#regex (?i)application/json *(;.*)?'", "match header Location == '##string'", "match header Date == '#string'", 'assert responseTime < 5'
         ]);
-        assert.deepEqual(checks().responseChecksFor(o, { ...r, status: '200' }, { mode: 'contract', responseTimeMs: 0 }), ["match header Content-Type contains 'application/json'"]);
+        assert.deepEqual(checks().responseChecksFor(o, { ...r, status: '200' }, { mode: 'contract', responseTimeMs: 0 }), ["match header Content-Type == '#regex (?i)application/json *(;.*)?'", "match header Location == '##string'", "match header Date == '#string'"]);
         assert.deepEqual(checks().responseChecksFor(o, r, { mode: 'basic', responseTimeMs: 0 }), []);
-        assert.deepEqual(checks().responseChecksFor({ ...o, method: 'HEAD' }, r, { mode: 'contract', responseTimeMs: 0 }), ["match header Location == '#string'"]);
+        assert.deepEqual(checks().responseChecksFor({ ...o, method: 'HEAD' }, r, { mode: 'contract', responseTimeMs: 0 }), ["match header Location == '##string'", "match header Date == '#string'"]);
         const list = { status: '200', schema: { type: 'object', required: ['items'], properties: { items: { type: 'array' } } } };
-        assert.deepEqual(checks().responseChecksFor(o, list, { mode: 'contract', responseTimeMs: 0, requestParams: { limit: 3, page: 2 } }), ['assert response.items.length <= 3']);
+        assert.deepEqual(checks().responseChecksFor(o, list, { mode: 'contract', responseTimeMs: 0, requestParams: { limit: 3, page: 2 } }), []);
         assert.deepEqual(checks().responseChecksFor(o, list, { mode: 'contract', responseTimeMs: 0, requestParams: { limit: 'x' } }), []);
         // example values are never asserted, only const/single-value enums
         const ex = { status: '200', schema: { type: 'object', properties: { id: { type: 'integer' }, kind: { const: 'pet' } } }, example: { id: 7, kind: 'pet' } };
@@ -163,9 +163,9 @@ module.exports = [
     { name: 'contract: format markers apply only in contract mode', run() {
         const sm = out('generation/plan/schemaMatch');
         const schema = { type: 'object', properties: { a: { type: 'string', format: 'email' }, b: { type: 'string', format: 'date' }, c: { type: 'array', minItems: 2, items: { type: 'integer' } } } };
-        assert.deepEqual(sm.toKarateSchema(schema, { optionalAsDoubleHash: false }), { a: '#string', b: '#string', c: '#[] #number' });
+        assert.deepEqual(sm.toKarateSchema(schema, { optionalAsDoubleHash: false }), { a: '#string', b: '#string', c: '#[] #number? _ % 1 == 0' });
         const c = sm.toKarateSchema(schema, { optionalAsDoubleHash: false, contract: true });
-        assert.ok(c.a.startsWith('#regex ') && c.b.startsWith('#regex ')); assert.equal(c.c, '#[_ >= 2] #number');
+        assert.ok(c.a.startsWith('#regex ') && c.b.startsWith('#regex ')); assert.equal(c.c, '#[_ >= 2] #number? _ % 1 == 0');
     } },
     { name: 'contract: Postman saved examples are captured and checked in contract mode only', run() {
         const collection = {
@@ -187,7 +187,7 @@ module.exports = [
         const text = b => b.features.map(f => renderer().renderFeature(f.feature, { style: config().style })).join('\n');
         assert.ok(!/match header/.test(text(basic)));
         const contract = build(config({ responseChecks: 'contract' }));
-        assert.ok(/status 201\n\s+And match header Content-Type contains 'application\/json'\n\s+And match header Location == '#string'/.test(text(contract)), text(contract));
+        assert.ok(/status 201\n\s+And match header Content-Type == '#regex \(\?i\)application\/json \*\(;\.\*\)\?'\n\s+And match header Location == '##string'/.test(text(contract)), text(contract));
     } },
     { name: 'contract: HAR observed headers and body are captured; checks only in contract mode', run() {
         const entries = [{
@@ -203,6 +203,6 @@ module.exports = [
         const text = b => b.features.map(f => renderer().renderFeature(f.feature, { style: config().style })).join('\n');
         assert.ok(!/match header/.test(text(basic)));
         const t = text(build(config({ responseChecks: 'contract' })));
-        assert.ok(t.includes("match header Content-Type contains 'application/json'") && t.includes("match header Location == '#string'"), t);
+        assert.ok(t.includes("match header Content-Type == '#regex (?i)application/json *(;.*)?'") && t.includes("match header Location == '##string'"), t);
     } }
 ];

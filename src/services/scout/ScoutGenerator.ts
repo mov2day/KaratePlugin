@@ -62,6 +62,8 @@ export function generateScoutSuite(journey: ScoutJourney): ScoutSuite {
         if (expectation) {
             lines.push(`  Then assert ${quote(expectation.statuses)}.indexOf(responseStatus) !== -1`);
             for (const assertion of expectation.assertions) lines.push(...assertionLines(assertion));
+        } else {
+            lines.push('  Then assert responseStatus >= 200 && responseStatus < 400');
         }
         lines.push(`  * def ${requestNames.get(request.id)} = response`, '');
     };
@@ -103,7 +105,10 @@ export function generateScoutSuite(journey: ScoutJourney): ScoutSuite {
         if (!origin) throw new Error('The reset URL must use an origin present in the captured API requests.');
         reset.push('  * if (resetFixture) karate.call(resetFixture)', '  * if (resetFixture) karate.abort()',
             `  Given url scoutSetup.origins[${quote(origin)}]`, `  And path ${quote(resetUrl.pathname.split('/').slice(1))}`,
-            `  And params ${quote(Object.fromEntries(resetUrl.searchParams))}`, '  And cookies scoutSetup.cookies', '  When method get', '  Then status 200');
+            `  And params ${quote(Object.fromEntries([...new Set(resetUrl.searchParams.keys())].map(key => {
+                const values = resetUrl.searchParams.getAll(key);
+                return [key, values.length === 1 ? values[0] : values];
+            })))}`, '  And cookies scoutSetup.cookies', '  When method get', '  Then status 200');
     } else reset.push('  * if (resetFixture) karate.call(resetFixture)', ...(unsafeWrites ? ["  * if (!resetFixture) karate.fail('Configure a reset fixture or fresh data before running this journey')"] : []));
 
     return { runnableScenarios, draftReasons, files: {

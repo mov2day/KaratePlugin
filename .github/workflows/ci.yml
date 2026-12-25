@@ -45,3 +45,34 @@ jobs:
 
       - name: Verify
         run: npm run verify
+
+      - name: Package the verified extension
+        run: npm run package -- --out candidate.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: karate-candidate
+          path: candidate.vsix
+          retention-days: 7
+
+  installed-editor:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: karate-candidate
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a node scripts/test-installed.cjs
+      - if: runner.os != 'Linux'
+        run: node scripts/test-installed.cjs

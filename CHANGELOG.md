@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0] - Release candidate
+
+### Added
+
+- **Karate formatting** — Format documents, selections and files on save with configurable table alignment, blank lines and optional formatting for embedded JSON and XML.
+- **Workspace navigation** — Find definitions, references and symbols, inspect declarations on hover and preview supported renames across files.
+- **Live diagnostics** — Review unresolved references, variable usage and OpenAPI mismatches with targeted Quick Fixes.
+- **Dependency exploration** — Trace callers, linked files, API operations and circular references across features.
+- **OpenAPI editor tools** — Select a contract per workspace folder, navigate to an operation and preview response assertions in a separate editor.
+
+### Changed
+
+- **Smart suggestions** — Local completion now uses paths and response fields from the selected contract and field names and types from evaluated recordings.
+- **Contract review** — Compare operations against a tracked baseline, inspect affected scenarios and indirect callers, then accept the reviewed version as the next baseline.
+- **Runtime coverage** — Distinguish current, stale, unknown and uncovered operations using contract and operation fingerprints.
+
+### Improved
+
+- **Test generation** — Improved request handling and response checks across OpenAPI, GraphQL and Postman, with better preservation of edited files during regeneration.
+- **Execution and reporting** — Improved run verification, scenario coverage and mutation comparisons across matching workloads.
+- **Privacy** — Expanded credential masking across imports, recordings and exported evidence.
+
 ## [2.4.0] - 2026-12-16
 
 ### Added

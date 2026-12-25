@@ -47,7 +47,7 @@ export function scenarioKeys(bundle: RunBundle): Map<string, RecordedRuntime> {
     const seen = new Map<string, number>();
     const out = new Map<string, RecordedRuntime>();
     for (const runtime of bundle.runtimes.filter(r => !r.called && !r.parent)) {
-        const base = `${baseName(runtime.file)}:${runtime.line ?? ''}:${runtime.name}`;
+        const base = `${runtime.file.replace(/\\/g, '/')}:${runtime.line ?? ''}:${runtime.name}`;
         const n = seen.get(base) ?? 0;
         seen.set(base, n + 1);
         out.set(`${base}#${n}`, runtime);
@@ -90,7 +90,7 @@ function show(value: unknown): string {
 function diffValues(before: unknown, after: unknown, path: string, key: string, out: Difference[], masked: { count: number }): void {
     if (out.length >= MAX_DIFFERENCES) { return; }
     if (before === MASK || after === MASK) {
-        if (before === after) { masked.count++; return; }
+        masked.count++; return;
     }
     const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
     const volatile = key && isVolatileKey(key) ? true : undefined;
@@ -121,7 +121,10 @@ function compareBodies(label: string, before: { body?: string; bodyState?: strin
         if (states[0] !== states[1]) { differences.push({ path: label, kind: states[0] === 'empty' ? 'added' : 'removed', before: states[0] === 'empty' ? undefined : show(before.body), after: states[1] === 'empty' ? undefined : show(after.body) }); }
         return;
     }
-    const parse = (text = ''): { ok: boolean; value?: unknown } => { try { return { ok: true, value: JSON.parse(text) }; } catch { return { ok: false }; } };
+    const parse = (text = ''): { ok: boolean; value?: unknown } => { try {
+        if (/(?:^|[^\d])\d{16,}/.test(text)) {return {ok:false};}
+        return { ok: true, value: JSON.parse(text) };
+    } catch { return { ok: false }; } };
     const a = parse(before.body);
     const b = parse(after.body);
     const masked = { count: 0 };

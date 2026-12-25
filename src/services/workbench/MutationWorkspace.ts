@@ -46,6 +46,8 @@ export function readMutationConfig(root: string): Config {
         || (config.include !== undefined && (!Array.isArray(config.include) || config.include.some(f => typeof f !== 'string')))
         || (config.rules !== undefined && !Array.isArray(config.rules))
         || (config.dependencies !== undefined && typeof config.dependencies !== 'boolean')
+        || config.gates === null || typeof gates !== 'object' || Array.isArray(gates)
+        || (gates.categories !== undefined && (!gates.categories || typeof gates.categories !== 'object' || Array.isArray(gates.categories)))
         || Object.keys(gates).some(k => !['minimum', 'categories', 'maxInconclusive', 'maxDrop', 'failOnPartial'].includes(k))
         || (gates.minimum !== undefined && !percent(gates.minimum)) || (gates.maxDrop !== undefined && !percent(gates.maxDrop))
         || (gates.failOnPartial !== undefined && typeof gates.failOnPartial !== 'boolean')
@@ -93,6 +95,7 @@ export async function runWorkspace(folder: string, options: Options) {
     const spec = config.spec && fs.readFileSync(local(root, config.spec), 'utf8');
     const entries: RunEntry[] = [];
     const targets: string[] = [];
+    let comparable = true;
     for (const feature of files) {
         const file = path.relative(root, feature).split(path.sep).join('/');
         options.progress?.(file);
@@ -104,6 +107,7 @@ export async function runWorkspace(folder: string, options: Options) {
         }
         if (!parsed.scenarios.length) { entries.push({ file, line: 1, error: 'No scenarios' }); }
         for (const scenario of parsed.scenarios) {
+            if (scenario.ignored) {continue;}
             let line = scenario.line + 1;
             let session: WorkbenchSession | undefined;
             let issue = 'Cannot initialize mutation runtime';
@@ -150,17 +154,41 @@ export async function runWorkspace(folder: string, options: Options) {
                         let contract;
                         if (spec) {
                             issue = 'No unambiguous schema for this capture. Check operations in karate-mutation.json';
-                            const choices = responseSchemas(spec, methodVerb(scenario.steps[frame.index].text)!, frame.response.status);
+                            const choices = responseSchemas(spec, methodVerb(scenario.steps[frame.index].text)!, frame.response.status, frame.response.headers);
                             const name = config.operations?.[file + ':' + line];
                             contract = name ? choices.find(c => c.name === name) : choices.length === 1 ? choices[0] : undefined;
                             if (!contract) { throw new Error(issue); }
                         }
                         issue = 'Baseline, schema or mutation replay failed';
                         const report = await testMutations(input, replay, contract, config.rules);
+                        if (options.live && !frame.response.requestId) {
+                            issue = 'Cannot verify the live HTTP request identity';
+                            throw new Error(issue);
+                        }
+                        const setup = [...parsed.background, ...scenario.steps.slice(0, frame.index)];
+                        const savedInputs: Record<string, unknown> = Object.create(null);
+                        if (!options.live && !frame.response.requestId) {
+                            // Permit literals and captured bindings. A missing input or an expression
+                            // requiring external data cannot establish a comparable saved baseline.
+                            for (const step of setup.filter(isRequestSetup)) {
+                                const expression = step.text.replace(/^\s*(?:\*|Given|When|Then|And|But)\s+/i, '')
+                                    .replace(/^(?:url|path|params|headers|cookies|request|form fields|multipart fields)\s+/i, '')
+                                    .replace(/^(?:param|header|cookie|form field|multipart field)\s+[^=]+=\s*/i, '')
+                                    .replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, '');
+                                for (const token of expression.match(/[a-z_$][\w$]*/gi) ?? []) {
+                                    if (/^(true|false|null)$/.test(token)) {continue;}
+                                    if (Object.prototype.hasOwnProperty.call(frame.variables, token)) {
+                                        savedInputs[token] = frame.variables[token];
+                                    } else {comparable = false;}
+                                }
+                            }
+                        }
                         targets.push(fingerprint({
+                            requestId: frame.response.requestId,
+                            savedInputs,
                             file, scenario: scenario.name, method: i, verb: methodVerb(scenario.steps[frame.index].text),
                             request: [...parsed.background, ...scenario.steps.slice(i ? frames[i - 1].index + 1 : 0, frame.index)]
-                                .filter(isRequestSetup).map(step => step.text),
+                                .filter(step => isRequestSetup(step) || /^(?:def|copy|text|json|set)\s/i.test(step.text.replace(/^\s*(?:\*|Given|When|Then|And|But)\s+/i, ''))).map(step => step.text),
                             environment: options.live ? launch.env ?? '' : undefined,
                             contract,
                             // Preserve duplicate mutations but ignore traversal order, values and replay outcomes.
@@ -178,8 +206,8 @@ export async function runWorkspace(folder: string, options: Options) {
     const dir = path.join(root, '.karate-mutations');
     if (fs.existsSync(dir)) { local(root, dir); }
     const scopeId = fingerprint({
-        version: 2, mode: options.live ? 'live' : 'saved', targets: targets.sort(),
+        version: 6, mode: options.live ? 'live' : 'saved', targets: targets.sort(),
         dependencies: config.dependencies ?? false, rules: config.rules ?? [], limit: SAMPLE_LIMIT
     });
-    return writeReports(dir, entries, scopeId, config.gates);
+    return writeReports(dir, entries, scopeId, config.gates, comparable);
 }

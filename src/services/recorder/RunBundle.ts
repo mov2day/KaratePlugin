@@ -177,8 +177,15 @@ function toRuntime(value: unknown): RecordedRuntime | undefined {
 export function parseRunBundle(text: string): RunBundle | undefined {
     let raw: unknown;
     try { raw = JSON.parse(text); } catch { return undefined; }
-    if (!isRecord(raw) || typeof raw.schema !== 'string' || !raw.schema.startsWith('karate-run-bundle/1') || !Array.isArray(raw.runtimes)) {
+    if (!isRecord(raw) || typeof raw.schema !== 'string' || raw.schema !== 'karate-run-bundle/1' || !Array.isArray(raw.runtimes)) {
         return undefined;
+    }
+    for (const runtime of raw.complete === false ? [] : raw.runtimes) {
+        if (!isRecord(runtime) || !Array.isArray(runtime.steps)) {return undefined;}
+        for (const step of runtime.steps) {
+            if (!isRecord(step) || (step.exchanges !== undefined && (!Array.isArray(step.exchanges) ||
+                step.exchanges.some((e: unknown) => !toExchange(e))))) {return undefined;}
+        }
     }
     const summary = isRecord(raw.summary) ? raw.summary : {};
     return {

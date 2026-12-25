@@ -1,3 +1,5 @@
+import { indexUnit } from './language/Index';
+import { matchingRoutes } from './routeMatch';
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -171,7 +173,7 @@ export class CoverageAnalyzer {
         };
 
         for (const featureFile of featureFiles) {
-            const scenarios = await this.findMatchingScenarios(endpoint, featureFile, useAI);
+            const scenarios = await this.findMatchingScenarios(endpoint, featureFile);
             if (scenarios.length > 0) {
                 coverage.covered = true;
                 coverage.testFiles.push(featureFile);
@@ -286,134 +288,67 @@ Focus on:
      * Find scenarios in a feature file that test the given endpoint
      * Enhanced with better matching logic
      */
-    private async findMatchingScenarios(endpoint: any, featureFile: string, useAI: boolean): Promise<string[]> {
+    private async findMatchingScenarios(endpoint: any, featureFile: string): Promise<string[]> {
         try {
             const content = fs.readFileSync(featureFile, 'utf-8');
-            const scenarios: string[] = [];
-
-            // Extract path segments for matching
-            const pathSegments = endpoint.path.split('/').filter((s: string) => s && !s.startsWith('{'));
-            const method = endpoint.method.toUpperCase();
-
-            // Split content into scenarios
-            const scenarioMatches = content.matchAll(/Scenario:\s*(.+)/g);
-
-            for (const match of scenarioMatches) {
-                const scenarioName = match[1];
-                const scenarioIndex = match.index!;
-
-                // Get scenario content (from this scenario to next or end)
-                const nextScenario = content.indexOf('Scenario:', scenarioIndex + 1);
-                const scenarioContent = nextScenario > 0
-                    ? content.substring(scenarioIndex, nextScenario)
-                    : content.substring(scenarioIndex);
-
-                // Check if scenario tests this endpoint
-                if (await this.scenarioMatchesEndpoint(scenarioContent, endpoint, pathSegments, method, useAI)) {
-                    scenarios.push(scenarioName);
+            const unit = indexUnit(featureFile, content);
+            // Only literal Examples rows prove a concrete outline path.
+            for (const outline of unit.symbols.filter(sym => sym.kind === 'outline')) {
+                let inDoc = false;
+                const lines = content.split(/\r?\n/).slice(outline.line + 1).map(line => {
+                    if (line.trim().startsWith('"""')) {inDoc = !inDoc; return line;}
+                    return inDoc ? '' : line;
+                });
+                const end = lines.findIndex(line => /^\s*(?:Scenario(?: Outline)?|Background|Rule):/i.test(line));
+                const block = end < 0 ? lines : lines.slice(0, end);
+                const start = block.findIndex(line => /^\s*Examples:/i.test(line));
+                if (start < 0) {continue;}
+                let keys: string[] | undefined;
+                let ignoredRows = true;
+                let fenced = false;
+                let tags: string[] = [];
+                for (const raw of block) {
+                    const line = raw.trim();
+                    if (line.startsWith('"""')) {fenced = !fenced; continue;}
+                    if (fenced) {continue;}
+                    if (line.startsWith('@')) {tags.push(...line.split(/\s+/));continue;}
+                    if (/^Examples:/i.test(line)) {
+                        ignoredRows = tags.includes('@ignore');
+                        tags = [];
+                        keys = undefined;
+                        continue;
+                    }
+                    if (ignoredRows || !/^\|.*\|$/.test(line)) {continue;}
+                    const row = line.slice(1,-1).split(/(?<!\\)\|/).map(v => v.trim());
+                    if (!keys) {keys = row; continue;}
+                    if (row.length !== keys.length) {continue;}
+                    const columns = keys;
+                    const body = block.slice(0, start).join('\n').replace(/<([\w-]+)>/g, (original, name) => {
+                        const value = row[columns.indexOf(name)];
+                        return value && /^[\w./-]+$/.test(value) ? value : original;
+                    });
+                    const concrete = body.replace(/^(\s*(?:Given|And|When|\*)\s+path\s+)([^\n]+)/gmi, (_, prefix, args: string) =>
+                        prefix + args.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|(?:^|,)\s*\w+\s*(?=,|$)/g, part => {
+                            const name = part.replace(/^,/, '').trim();
+                            const typed = row[columns.indexOf(name + '!')];
+                            if (!typed) {return part;}
+                            const value = /^(['"])[\w./-]+\1$/.test(typed) ? typed : /^-?\d+(?:\.\d+)?$/.test(typed) ? "'" + typed + "'" : undefined;
+                            return value ? part.replace(name, value) : part;
+                        }));
+                    const expanded = indexUnit(featureFile, 'Feature: examples\nScenario: row\n' + concrete);
+                    for (const request of expanded.requests) {unit.requests.push({...request, scope: outline.line});}
                 }
             }
-
-            return scenarios;
+            const ignored = new Set(unit.symbols.filter(sym => sym.kind === 'tag' && sym.name === '@ignore').map(sym => sym.target));
+            if (unit.symbols.some(sym => sym.kind === 'feature' && ignored.has(sym.line))) {return [];}
+            const parts = endpoint.path.split('/').filter(Boolean);
+            return unit.symbols.filter(sym => (sym.kind === 'scenario' || sym.kind === 'outline') && !ignored.has(sym.line) &&
+                unit.requests.some(req => req.scope === sym.line && req.method === endpoint.method.toUpperCase() &&
+                    matchingRoutes([parts], req.parts, route => route).length > 0)).map(sym => sym.name);
         } catch (error) {
             logger.error(`Failed to analyze feature file: ${featureFile}`, error as Error);
             return [];
         }
-    }
-
-    /**
-     * Check if a scenario tests the given endpoint — 3-tier matching strategy.
-     *
-     * Tier 1: operationId match in scenario name or comments
-     * Tier 2: method + ALL non-parameter path segments match
-     * Tier 3: AI-assisted match (gated on AI availability, cached per session)
-     */
-    private aiMatchCache = new Map<string, boolean>();
-
-    private async scenarioMatchesEndpoint(
-        scenarioContent: string,
-        endpoint: any,
-        pathSegments: string[],
-        method: string,
-        useAI: boolean
-    ): Promise<boolean> {
-        // Tier 1 — operationId match (highest confidence)
-        if (endpoint.operationId) {
-            const opIdRegex = new RegExp(endpoint.operationId, 'i');
-            if (opIdRegex.test(scenarioContent)) {
-                return true;
-            }
-        }
-
-        // Check for method match (required for Tier 2)
-        const methodMatch = new RegExp(`method\\s+${method}`, 'i').test(scenarioContent);
-
-        // Tier 2 — method + ALL non-parameter path segments
-        if (methodMatch && pathSegments.length > 0) {
-            let allMatch = true;
-            for (const segment of pathSegments) {
-                const segmentRegex = new RegExp(segment, 'i');
-                if (!segmentRegex.test(scenarioContent)) {
-                    allMatch = false;
-                    break;
-                }
-            }
-            if (allMatch) {
-                return true;
-            }
-        }
-
-        // Also check path parameter names as partial evidence
-        if (methodMatch) {
-            const pathParamMatches = endpoint.path.match(/\{([^}]+)\}/g);
-            if (pathParamMatches) {
-                for (const param of pathParamMatches) {
-                    const paramName = param.replace(/[{}]/g, '');
-                    if (scenarioContent.includes(paramName)) {
-                        return true;
-                    }
-                }
-            }
-        }
-
-        // Tier 3 — AI-assisted match (optional, cached)
-        if (!useAI) {
-            return false;
-        }
-
-        const cacheKey = `${method}:${endpoint.path}:${scenarioContent.substring(0, 100)}`;
-        if (this.aiMatchCache.has(cacheKey)) {
-            return this.aiMatchCache.get(cacheKey)!;
-        }
-
-        try {
-            const { AIProviderRegistry } = await import('./ai/AIProviderRegistry');
-            const registry = AIProviderRegistry.getInstance();
-            const isAvailable = await registry.isConfiguredProviderAvailable();
-
-            if (isAvailable) {
-                const prompt = `Does this Karate test scenario test the endpoint ${method} ${endpoint.path}?
-
-Scenario content (first 300 chars):
-${scenarioContent.substring(0, 300)}
-
-Answer ONLY "yes" or "no".`;
-
-                const response = await registry.complete(prompt, {
-                    maxTokens: 10,
-                    temperature: 0,
-                    task: 'analyze-coverage'
-                });
-
-                const isMatch = response.trim().toLowerCase().startsWith('yes');
-                this.aiMatchCache.set(cacheKey, isMatch);
-                return isMatch;
-            }
-        } catch {
-            // AI unavailable — fall through
-        }
-
-        return false;
     }
 
     /**

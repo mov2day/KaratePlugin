@@ -92,21 +92,51 @@ export const OutputWriter = {
                 if (!isSafeWorkspacePath(file.path) && !(options.workspaceRoot && isWithinRoot(file.path, options.workspaceRoot))) {
                     throw new Error(`Refusing to write path outside the workspace: ${file.path}`);
                 }
-                const out = render(file, options.generatorVersion);
+                let content = file.content;
+                if (file.path.endsWith('.feature')) {
+                    for (const support of report.sideBySide) {
+                        if (support.path.endsWith('.feature')) {continue;}
+                        content = content.replace(/"""[\s\S]*?"""|#[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|(\bread\(\s*['"]classpath:)([^'"]+)(['"]\s*\))/g, (original, prefix, ref, suffix, offset: number) => {
+                            if (!prefix) {
+                                if (original.startsWith('"""') && /^"""\s*[{[]/.test(original)) {
+                                    const previous = content.slice(0, offset).trimEnd().split(/\r?\n/).pop() ?? '';
+                                    if (!/^\s*(?:\*|Given|And|When|Then|But)\s+(?:request|(?:def|json)\s+\w+\s*=)\s*$/i.test(previous)) {return original;}
+                                    // JSON strings with an embedded expression are executable. Plain text stays literal.
+                                    return original.replace(/"##?\(\s*read\(\s*'classpath:([^']+)'\s*\)[^"\n]*\)"/g,
+                                        (expression: string, target: string) => support.path === target || support.path.endsWith('/' + target)
+                                            ? expression.replace('classpath:' + target, 'classpath:' + support.generatedPath.slice(support.path.length - target.length))
+                                            : expression);
+                                }
+                                // Only an entire quoted Karate expression is executable.
+                                if (!/^(['"])##?\(\s*read\([\s\S]*\)\1$/.test(original)) {return original;}
+                                return original.replace(/^(["']##?\(\s*read\(\s*['"]classpath:)([^'"]+)(['"]\s*\))/,
+                                    (match: string, before: string, target: string, after: string) =>
+                                        support.path === target || support.path.endsWith('/' + target)
+                                            ? before + support.generatedPath.slice(support.path.length - target.length) + after : match);
+                            }
+                            if (support.path !== ref && !support.path.endsWith('/' + ref)) {return original;}
+                            return prefix + support.generatedPath.slice(support.path.length - ref.length) + suffix;
+                        });
+                    }
+                }
+                const out = render({...file, content}, options.generatorVersion);
+                // Review siblings remain visible in editors but must never execute in a folder run.
+                const review = file.path.endsWith('.feature')
+                    ? render({ ...file, content: '@ignore\n' + content }, options.generatorVersion) : out;
                 if (file.forceSideBySide) {
                     const generatedPath = siblingPath(file.path, fsApi, history);
-                    fsApi.write(generatedPath, out.text);
-                    history.set(generatedPath, out.hash);
+                    fsApi.write(generatedPath, review.text);
+                    history.set(generatedPath, review.hash);
                     report.sideBySide.push({ path: file.path, generatedPath });
                     continue;
                 }
                 if (!fsApi.exists(file.path)) {
                     fsApi.write(file.path, out.text);
-                    history.set(file.path, out.hash);
+                    history.set(file.path, file.owner === 'user' ? 'user' : out.hash);
                     report.created.push(file.path);
                     continue;
                 }
-                if (file.owner === 'user') {
+                if (file.owner === 'user' || history.get(file.path) === 'user') {
                     report.skippedExisting.push(file.path);
                     continue;
                 }
@@ -118,8 +148,8 @@ export const OutputWriter = {
                     report.updated.push(file.path);
                 } else {
                     const generatedPath = siblingPath(file.path, fsApi, history);
-                    fsApi.write(generatedPath, out.text);
-                    history.set(generatedPath, out.hash);
+                    fsApi.write(generatedPath, review.text);
+                    history.set(generatedPath, review.hash);
                     report.sideBySide.push({ path: file.path, generatedPath });
                 }
             } catch (e) {

@@ -19,6 +19,7 @@ public class KarateRecorderListener implements RunListener {
     private volatile boolean written;
 
     public KarateRecorderListener() {
+        KarateRecorder.beginRun();
         String max = System.getProperty("karateRecorder.maxBody", "");
         if (!max.isEmpty()) {
             try {

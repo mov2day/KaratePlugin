@@ -135,15 +135,15 @@ module.exports = [
         }
     },
     {
-        name: 'ai-refine: same invented segment in jira mode is not rejected; later segments never flagged',
+        name: 'ai-refine: same invented segment in jira mode is not rejected; contract route changes require review',
         async run() {
             const out = FEATURE.replace("Given path 'orders'", "Given path 'analytics'");
             const r = await refiner().refine(input(async () => out, { mode: 'jira', task: 'generate-jira' }));
             assert.equal(r.status, 'refined');
             const later = FEATURE.replace("Given path 'orders'", "Given path 'orders', 'nonexistent'");
-            assert.equal((await refiner().refine(input(async () => later))).status, 'refined');
+            assert.equal((await refiner().refine(input(async () => later))).status, 'rejected');
             const slash = FEATURE.replace("Given path 'orders'", "Given path 'orders/does-not-exist'");
-            assert.equal((await refiner().refine(input(async () => slash))).status, 'refined');
+            assert.equal((await refiner().refine(input(async () => slash))).status, 'rejected');
         }
     },
     {
@@ -247,12 +247,11 @@ module.exports = [
         }
     },
     {
-        name: 'ai-refine: singular evidence accepts plural path but still rejects an invented sibling',
+        name: 'ai-refine: contract refinement refuses changed plural and sibling routes',
         async run() {
             const ev = [{ label: 'o', text: 'GET /order returns an order' }];
             const ok = await refiner().refine(input(async () => FEATURE.replace('list again', 'list again 2'), { evidence: ev, feature: FEATURE.replace("path 'orders'", "path 'order'") }));
-            assert.equal(ok.status, 'refined', JSON.stringify(ok.findings));
-            assert.ok(ok.text.includes("path 'orders'"), 'plural form accepted via stem');
+            assert.equal(ok.status, 'rejected');
             const bad = await refiner().refine(input(async () => FEATURE.replace("Given path 'orders'\n  When method get\n  Then status 200\n  And match response == []\n\nScenario: list again", "Given path 'invoices'\n  When method get\n  Then status 200\n  And match response == []\n\nScenario: list again"), { evidence: ev }));
             assert.equal(bad.status, 'rejected');
             assert.ok(bad.findings.some(f => /invoices/.test(f.message)));
@@ -270,11 +269,11 @@ module.exports = [
         }
     },
     {
-        name: 'ai-refine: path ids and endpoints present in evidence are not flagged',
+        name: 'ai-refine: adding path ids to a collection route requires review',
         async run() {
             const ok = FEATURE.replace("Given path 'orders'\n  When method get\n  Then status 200\n  And match response == []", "Given path 'orders', 123\n  When method get\n  Then status 200\n  And match response == []");
             const r = await refiner().refine(input(async () => ok));
-            assert.equal(r.status, 'refined');
+            assert.equal(r.status, 'rejected');
         }
     },
     {

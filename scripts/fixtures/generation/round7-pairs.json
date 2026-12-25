@@ -1,0 +1,958 @@
+[
+  {
+    "id": "string-root-number",
+    "schema": {
+      "type": "string"
+    },
+    "body": "parcel",
+    "oracle": true
+  },
+  {
+    "id": "string-root-number",
+    "schema": {
+      "type": "string"
+    },
+    "body": 42,
+    "oracle": false
+  },
+  {
+    "id": "string-root-bool",
+    "schema": {
+      "type": "string"
+    },
+    "body": "parcel",
+    "oracle": true
+  },
+  {
+    "id": "string-root-bool",
+    "schema": {
+      "type": "string"
+    },
+    "body": true,
+    "oracle": false
+  },
+  {
+    "id": "string-root-null",
+    "schema": {
+      "type": "string"
+    },
+    "body": "parcel",
+    "oracle": true
+  },
+  {
+    "id": "string-root-null",
+    "schema": {
+      "type": "string"
+    },
+    "body": null,
+    "oracle": false
+  },
+  {
+    "id": "string-root-quoted-number",
+    "schema": {
+      "type": "string"
+    },
+    "body": "42",
+    "oracle": true
+  },
+  {
+    "id": "string-root-quoted-number",
+    "schema": {
+      "type": "string"
+    },
+    "body": 42,
+    "oracle": false
+  },
+  {
+    "id": "number-root-string",
+    "schema": {
+      "type": "number"
+    },
+    "body": 42,
+    "oracle": true
+  },
+  {
+    "id": "number-root-string",
+    "schema": {
+      "type": "number"
+    },
+    "body": "42",
+    "oracle": false
+  },
+  {
+    "id": "integer-root-string",
+    "schema": {
+      "type": "integer"
+    },
+    "body": 42,
+    "oracle": true
+  },
+  {
+    "id": "integer-root-string",
+    "schema": {
+      "type": "integer"
+    },
+    "body": "42",
+    "oracle": false
+  },
+  {
+    "id": "integer-root-fraction",
+    "schema": {
+      "type": "integer"
+    },
+    "body": 42,
+    "oracle": true
+  },
+  {
+    "id": "integer-root-fraction",
+    "schema": {
+      "type": "integer"
+    },
+    "body": 4.2,
+    "oracle": false
+  },
+  {
+    "id": "boolean-root-string",
+    "schema": {
+      "type": "boolean"
+    },
+    "body": true,
+    "oracle": true
+  },
+  {
+    "id": "boolean-root-string",
+    "schema": {
+      "type": "boolean"
+    },
+    "body": "true",
+    "oracle": false
+  },
+  {
+    "id": "boolean-root-false",
+    "schema": {
+      "type": "boolean"
+    },
+    "body": false,
+    "oracle": true
+  },
+  {
+    "id": "boolean-root-false",
+    "schema": {
+      "type": "boolean"
+    },
+    "body": "false",
+    "oracle": false
+  },
+  {
+    "id": "null-root-string",
+    "schema": {
+      "type": "null"
+    },
+    "body": null,
+    "oracle": true
+  },
+  {
+    "id": "null-root-string",
+    "schema": {
+      "type": "null"
+    },
+    "body": "null",
+    "oracle": false
+  },
+  {
+    "id": "nullable-number-root",
+    "schema": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "body": null,
+    "oracle": true
+  },
+  {
+    "id": "nullable-number-root",
+    "schema": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "body": "42",
+    "oracle": false
+  },
+  {
+    "id": "nullable-bool-root",
+    "schema": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "body": null,
+    "oracle": true
+  },
+  {
+    "id": "nullable-bool-root",
+    "schema": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "body": "true",
+    "oracle": false
+  },
+  {
+    "id": "nullable-string-root",
+    "schema": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "body": null,
+    "oracle": true
+  },
+  {
+    "id": "nullable-string-root",
+    "schema": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "body": 42,
+    "oracle": false
+  },
+  {
+    "id": "number-object-control",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": 42
+    },
+    "oracle": true
+  },
+  {
+    "id": "number-object-control",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "42"
+    },
+    "oracle": false
+  },
+  {
+    "id": "boolean-object-control",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": true
+    },
+    "oracle": true
+  },
+  {
+    "id": "boolean-object-control",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "true"
+    },
+    "oracle": false
+  },
+  {
+    "id": "string-object-control",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "42"
+    },
+    "oracle": true
+  },
+  {
+    "id": "string-object-control",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": 42
+    },
+    "oracle": false
+  },
+  {
+    "id": "null-object-control",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": [
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": null
+    },
+    "oracle": true
+  },
+  {
+    "id": "null-object-control",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": [
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "null"
+    },
+    "oracle": false
+  },
+  {
+    "id": "array-object-control",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": [
+        "parcel"
+      ]
+    },
+    "oracle": true
+  },
+  {
+    "id": "array-object-control",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": [
+        42
+      ]
+    },
+    "oracle": false
+  },
+  {
+    "id": "nullable-array-null",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": false
+    },
+    "body": null,
+    "oracle": true
+  },
+  {
+    "id": "nullable-array-null",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": false
+    },
+    "body": [
+      2
+    ],
+    "oracle": false
+  },
+  {
+    "id": "nullable-array-empty",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": false
+    },
+    "body": [],
+    "oracle": true
+  },
+  {
+    "id": "nullable-array-empty",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": false
+    },
+    "body": [
+      2
+    ],
+    "oracle": false
+  },
+  {
+    "id": "nullable-array-quoted-null",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": false
+    },
+    "body": null,
+    "oracle": true
+  },
+  {
+    "id": "nullable-array-quoted-null",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": false
+    },
+    "body": "null",
+    "oracle": false
+  },
+  {
+    "id": "nullable-array-whitespace",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": false
+    },
+    "body": null,
+    "oracle": true
+  },
+  {
+    "id": "nullable-array-whitespace",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": false
+    },
+    "body": "null",
+    "oracle": false
+  },
+  {
+    "id": "nullable-array-crlf",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": false
+    },
+    "body": null,
+    "oracle": true
+  },
+  {
+    "id": "nullable-array-crlf",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": false
+    },
+    "body": "null",
+    "oracle": false
+  },
+  {
+    "id": "nullable-array-with-items",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "body": null,
+    "oracle": true
+  },
+  {
+    "id": "nullable-array-with-items",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "body": [
+      2
+    ],
+    "oracle": false
+  },
+  {
+    "id": "nullable-typed-empty",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "body": [],
+    "oracle": true
+  },
+  {
+    "id": "nullable-typed-empty",
+    "schema": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "body": [
+      2
+    ],
+    "oracle": false
+  },
+  {
+    "id": "typed-array-empty",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": []
+    },
+    "oracle": true
+  },
+  {
+    "id": "typed-array-empty",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": [
+        2
+      ]
+    },
+    "oracle": false
+  },
+  {
+    "id": "typed-array-max-zero",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 0
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": []
+    },
+    "oracle": true
+  },
+  {
+    "id": "typed-array-max-zero",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 0
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": [
+        "x"
+      ]
+    },
+    "oracle": false
+  },
+  {
+    "id": "typed-array-optional",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "body": {
+      "value": []
+    },
+    "oracle": true
+  },
+  {
+    "id": "typed-array-optional",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "body": {
+      "value": [
+        "x"
+      ]
+    },
+    "oracle": false
+  },
+  {
+    "id": "array-any-items",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": []
+    },
+    "oracle": true
+  },
+  {
+    "id": "array-any-items",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "not-array"
+    },
+    "oracle": false
+  },
+  {
+    "id": "array-any-items-nonempty",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": [
+        1,
+        null,
+        "x"
+      ]
+    },
+    "oracle": true
+  },
+  {
+    "id": "array-any-items-nonempty",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": 42
+    },
+    "oracle": false
+  },
+  {
+    "id": "nullable-object-root",
+    "schema": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "value": {
+          "type": "integer"
+        }
+      }
+    },
+    "body": null,
+    "oracle": true
+  },
+  {
+    "id": "nullable-object-root",
+    "schema": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "value": {
+          "type": "integer"
+        }
+      }
+    },
+    "body": "null",
+    "oracle": false
+  },
+  {
+    "id": "nullable-string-root",
+    "schema": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "body": null,
+    "oracle": true
+  },
+  {
+    "id": "nullable-string-root",
+    "schema": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "body": 2,
+    "oracle": false
+  },
+  {
+    "id": "nullable-bool-root",
+    "schema": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "body": null,
+    "oracle": true
+  },
+  {
+    "id": "nullable-bool-root",
+    "schema": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "body": "null",
+    "oracle": false
+  },
+  {
+    "id": "root-array-typed-empty",
+    "schema": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "body": [],
+    "oracle": true
+  },
+  {
+    "id": "root-array-typed-empty",
+    "schema": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "body": [
+      true
+    ],
+    "oracle": false
+  },
+  {
+    "id": "array-contains-min-zero",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "contains": {
+            "type": "integer"
+          },
+          "minContains": 0
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": []
+    },
+    "oracle": true
+  },
+  {
+    "id": "array-contains-min-zero",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "array",
+          "contains": {
+            "type": "integer"
+          },
+          "minContains": 0
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "body": {
+      "value": "bad"
+    },
+    "oracle": false
+  }
+]

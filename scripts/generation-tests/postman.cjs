@@ -184,7 +184,7 @@ module.exports = [
             ]);
             const b = build(coll, null);
             const text = render(b).map(f => f.text).join('\n');
-            assert.match(text, /Then status 201\n\s+And match response\.id == '#present'\n\s+\* def thingId = response\.id/);
+            assert.match(text, /Then status 201\n\s+And match response\.id == '#notnull'\n\s+\* def thingId = response\.id/);
             const [create, missing] = b.features[0].feature.scenarios;
             assert.deepEqual(create.tags, ['@positive']);
             assert.deepEqual(missing.tags, ['@negative']);

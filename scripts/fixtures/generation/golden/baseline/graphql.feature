@@ -25,6 +25,8 @@ Feature: GraphQL API
     Then status 200
     And match response.errors == '#notpresent'
     And match response.data.book == '#present'
+    And match response.data.book == '#present'
+    And assert response.data.book == null || karate.match(response.data.book, {"id":"#string","title":"#string","author":"#string","genre":"##string"}).pass && Object.keys(response.data.book).includes('id') && Object.keys(response.data.book).includes('title') && Object.keys(response.data.book).includes('author') && Object.keys(response.data.book).includes('genre')
 
   @negative @op=book
   Scenario: Query book - missing required variable id
@@ -67,7 +69,9 @@ Feature: GraphQL API
     When method post
     Then status 200
     And match response.errors == '#notpresent'
+    And match response.data.books == '#present'
     And match response.data.books == '##[]'
+    And assert response.data.books == null || (response.data.books == null || (Array.isArray(response.data.books) && response.data.books.every(element0 => (element0 == null || (karate.match(element0, {"id":"#string","title":"#string","author":"#string","genre":"##string"}).pass && Object.keys(element0).includes('id') && Object.keys(element0).includes('title') && Object.keys(element0).includes('author') && Object.keys(element0).includes('genre'))))))
 
   @positive @op=addBook
   Scenario: Mutation addBook - success
@@ -90,6 +94,8 @@ Feature: GraphQL API
     Then status 200
     And match response.errors == '#notpresent'
     And match response.data.addBook == '#present'
+    And match response.data.addBook == '#present'
+    And assert response.data.addBook == null || karate.match(response.data.addBook, {"id":"#string","title":"#string","author":"#string","genre":"##string"}).pass && Object.keys(response.data.addBook).includes('id') && Object.keys(response.data.addBook).includes('title') && Object.keys(response.data.addBook).includes('author') && Object.keys(response.data.addBook).includes('genre')
 
   @negative @op=addBook
   Scenario: Mutation addBook - missing required variable title
@@ -128,6 +134,7 @@ Feature: GraphQL API
     When method post
     Then status 200
     And match response.errors == '#notpresent'
+    And match response.data.deleteBook == '#present'
     And match response.data.deleteBook == '##boolean'
 
   @negative @op=deleteBook

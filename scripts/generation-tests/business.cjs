@@ -86,7 +86,7 @@ module.exports = [
         api.paths['/pets'].post.responses['201'].headers = { Location: { required: true, schema: { type: 'string', format: 'uri' } } };
         const cfg = on({ responseChecks: 'contract' });
         const t = text(find(plan(cfg, api), /lifecycle/), cfg);
-        assert.ok(/status 201\n\s+And match header Content-Type contains 'application\/json'\n\s+And match header Location == '#string'/.test(t), t.slice(0, 900));
+        assert.ok(/status 201\n\s+And match header Content-Type == '#regex \(\?i\)application\/json \*\(;\.\*\)\?'\n\s+And match header Location == '#string'/.test(t), t.slice(0, 900));
         const basic = on();
         assert.ok(!/match header/.test(text(find(plan(basic, api), /lifecycle/), basic)));
     } },
@@ -149,7 +149,7 @@ module.exports = [
         assert.ok(s); assert.equal(s.category, 'negative');
         const t = text(s, cfg);
         assert.equal((t.match(/method post/g) || []).length, 2);
-        assert.equal((t.match(/def payload =/g) || []).length, 1, 'payload built once and sent twice');
+        assert.equal((t.match(/(?:def|copy) payload =/g) || []).length, 1, 'payload built once and sent twice');
         assert.equal((t.match(/request payload/g) || []).length, 2);
         assert.ok(/status 409/.test(t)); assert.ok(/match response\.message == '#string'/.test(t));
         assert.ok(/@negative/.test(t));
@@ -163,7 +163,7 @@ module.exports = [
         const t = text(s, cfg);
         assert.equal((t.match(/method put/g) || []).length, 2);
         assert.equal((t.match(/status 200/g) || []).length, 2);
-        assert.equal((t.match(/def updatePayload =/g) || []).length, 1);
+        assert.equal((t.match(/(?:def|copy) updatePayload =/g) || []).length, 1);
         assert.ok((t.match(/match response\.name == updatePayload\.name/g) || []).length === 2);
         const api = load(); api.paths['/pets/{petId}'].patch = api.paths['/pets/{petId}'].put; delete api.paths['/pets/{petId}'].put;
         assert.ok(!find(plan(cfg, api), /repeating PUT/), 'PATCH is not retried');
@@ -200,7 +200,7 @@ module.exports = [
             const s = find(p, re); assert.ok(s, String(re));
             const t = text(s, cfg);
             assert.ok(!/def petId = 1\b/.test(t), `${s.name} must not hardcode 1`);
-            assert.ok(/def createPayload =/.test(t) && /def petId = response\.id/.test(t), s.name);
+            assert.ok(/(?:def|copy) createPayload =/.test(t) && /def petId = response\.id/.test(t), s.name);
             assert.ok(!/Assumes a resource with this id exists/.test(t), s.name);
             assert.ok(/path 'pets', petId/.test(t));
             assert.equal(/method delete/.test(t), true);

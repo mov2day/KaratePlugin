@@ -17,7 +17,7 @@ const escape = (text: string) => [...text].filter(c => c >= ' ' || '\t\n\r'.incl
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
-export function writeReports(dir: string, entries: RunEntry[], scopeId: string, gates: Gates = {}) {
+export function writeReports(dir: string, entries: RunEntry[], scopeId: string, gates: Gates = {}, comparable = true) {
     const rows = entries.flatMap(e => e.report?.rows ?? []);
     const killed = rows.filter(r => r.outcome === 'Killed').length;
     const inconclusive = rows.filter(r => r.outcome === 'Inconclusive').length;
@@ -29,8 +29,8 @@ export function writeReports(dir: string, entries: RunEntry[], scopeId: string, 
     // A passing A → B → A sequence must compare the two A runs. Ignore legacy
     // entries that predate scope IDs and never use an incomplete execution as a score.
     const previous = [...history].reverse().find(item => item.scopeId === scopeId)?.score;
-    const delta = typeof previous === 'number' && score !== null && !entries.some(e => e.error) ? score - previous : null;
-    const comparison = delta === null ? 'No comparable baseline' : delta.toFixed(1) + ' pp vs last comparable pass';
+    const delta = comparable && typeof previous === 'number' && score !== null && !entries.some(e => e.error) ? score - previous : null;
+    const comparison = !comparable ? 'No comparable baseline (unverified saved request inputs)' : delta === null ? 'No comparable baseline' : delta.toFixed(1) + ' pp vs last comparable pass';
     const failures: string[] = [];
     if (!total) { failures.push('No conclusive mutations'); }
     if (score !== null && score < (gates.minimum ?? 0)) { failures.push('Below minimum score'); }
@@ -70,12 +70,12 @@ export function writeReports(dir: string, entries: RunEntry[], scopeId: string, 
     fs.mkdirSync(dir, { recursive: true });
     const write = (file: string, data: string) => {
         const dest = path.join(dir, file);
-        if (fs.existsSync(dest) && fs.lstatSync(dest).isSymbolicLink()) { throw new Error('Refusing report symlink'); }
+        if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isSymbolicLink()) { throw new Error('Refusing report symlink'); }
         fs.writeFileSync(dest, data, { mode: 0o600 });
     };
     write('mutations.json', JSON.stringify(payload, null, 2));
     write('mutations.xml', xml);
     write('index.html', html);
-    if (passed) { write('history.json', JSON.stringify([...history, summary].slice(-50), null, 2)); }
+    if (passed && comparable) { write('history.json', JSON.stringify([...history, summary].slice(-50), null, 2)); }
     return payload;
 }

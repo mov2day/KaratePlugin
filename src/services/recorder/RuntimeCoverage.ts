@@ -1,3 +1,5 @@
+import { matchingRoutes, routeParameter as variable } from '../routeMatch';
+import { contract, digest, Evidence, recordedShape, Shape } from '../language/Contracts';
 import { createHash } from 'crypto';
 import { load, JSON_SCHEMA } from 'js-yaml';
 import { RunBundle } from './RunBundle';
@@ -10,11 +12,11 @@ type Operation = {
     unexpected: Set<number>;
     /** A call could belong to this operation or to another with a colliding path template. */
     ambiguous: boolean;
+    fields?: Shape;
 };
 type Route = { parts: string[]; operations: Operation[] };
 const object = (v: unknown): v is Record<string, unknown> =>
     !!v && typeof v === 'object' && !Array.isArray(v);
-const variable = /^\{[a-zA-Z0-9_.-]+\}$/;
 const literal = /^[a-zA-Z0-9._~-]+$/;
 const methods = /^(get|post|put|delete|patch|head|options|trace)$/;
 
@@ -53,6 +55,7 @@ export function serviceBase(input: string): URL {
 }
 
 /** One selected service only. Never copy recorded URLs, payloads or scenario names into the report. */
+const bindings = new Map<string, Record<string, Evidence>>();
 export function runtimeCoverage(source: string, bundle: RunBundle, base: URL) {
     const routes = routesOf(source);
     const prefix = base.pathname.replace(/\/$/, '');
@@ -74,12 +77,9 @@ export function runtimeCoverage(source: string, bundle: RunBundle, base: URL) {
                     continue;
                 }
                 const segments = url.pathname.slice(prefix.length + 1).split('/');
-                const matching = routes.filter(r => r.parts.length === segments.length &&
-                    r.parts.every((p, i) => variable.test(p) ? !!segments[i] : p === segments[i]));
-                // Choose a literal path before looking up its method, so /me cannot fall through to /{id}.
-                const exact = matching.find(r => !r.parts.some(p => variable.test(p)));
+                const matching = matchingRoutes(routes, segments, r => r.parts);
                 const method = exchange.request.method.toUpperCase();
-                const candidates = (exact ? [exact] : matching).flatMap(r => r.operations.filter(o => o.method === method));
+                const candidates = matching.flatMap(r => r.operations.filter(o => o.method === method));
                 if (!candidates.length) { unmatched++; continue; }
                 // Only the colliding operations become unknown; other operations can still be classified.
                 if (candidates.length > 1) {
@@ -89,6 +89,10 @@ export function runtimeCoverage(source: string, bundle: RunBundle, base: URL) {
                 }
                 const op = candidates[0];
                 const status = exchange.response?.status;
+                if (status && status >= 200 && status < 300 && exchange.response?.body &&
+                    (!exchange.response.bodyState || exchange.response.bodyState === 'ok')) {
+                    op.fields = recordedShape(exchange.response.body);
+                }
                 if (status && status >= 100 && status <= 599 &&
                     !op.statuses.includes(String(status)) && !op.statuses.includes(String(status)[0] + 'XX') &&
                     !op.statuses.includes('default')) {
@@ -124,7 +128,38 @@ export function runtimeCoverage(source: string, bundle: RunBundle, base: URL) {
             ([...o.hits, ...(o.ambiguous ? ['Unknown: ambiguous call'] : [])].join('<br>') ||
                 (partial ? 'Unknown' : 'Not observed')) + ' |')
     ].join('\n');
-    return { report, gaps: partial ? [] : missing.filter(o => o.method !== 'TRACE' && !o.ambiguous) };
+    // A structural analysis limit must never suppress the independently matched HTTP report.
+    let spec;
+    try { spec = contract(source); }
+    catch {
+        return { evidence: {} as Record<string,Evidence>,
+            report: report + '\n\nContract analysis unavailable. Freshness is unknown.',
+            gaps: partial ? [] : missing.filter(o => o.method !== 'TRACE' && !o.ambiguous) };
+    }
+    const byKey = new Map(spec.operations.map(o=>[o.key,o]));
+    const recordingId = digest(JSON.stringify([2, base.origin, prefix, bundle]));
+    const evidence: Record<string,Evidence> = {};
+    for (const op of operations) {
+        const key = op.method+' '+op.route;
+        const info = byKey.get(key);
+        evidence[key] = {schemaVersion:1, recordingId, contractFingerprint:spec.hash, operationId:info?.id || key,
+            operationFingerprint:info?.fingerprint, observedAt:bundle.startedAt, evaluatedAt:Date.now(),
+            evidenceStatus:partial || !bundle.startedAt || op.ambiguous || !info?.fingerprint ? 'unknown' :
+                op.hits.size ? 'current' : 'uncovered', fields:op.fields ?? {}};
+    }
+    const original = bindings.get(recordingId);
+    if (!original) {
+        if (bindings.size >= 128) {bindings.delete([...bindings.keys()][0]);}
+        bindings.set(recordingId, JSON.parse(JSON.stringify(evidence)));
+    } else {
+        for (const [key, current] of Object.entries(evidence)) {
+            if (!original[key]) {current.evidenceStatus = 'unknown';}
+            else if (original[key].operationFingerprint !== current.operationFingerprint) {
+                evidence[key] = {...original[key], evidenceStatus: 'stale'};
+            }
+        }
+    }
+    return { evidence, report, gaps: partial ? [] : missing.filter(o => o.method !== 'TRACE' && !o.ambiguous) };
 }
 
 export function gapDraft(operations: Operation[]): string {

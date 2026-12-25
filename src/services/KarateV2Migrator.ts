@@ -11,23 +11,27 @@ export class KarateV2Migrator {
         const changes: string[] = [];
         const warnings: string[] = [];
         const lockName = this.lockName(content, filePath);
-        let migrated = content;
-
-        migrated = migrated.replace(/@parallel\s*=\s*false\b/g, () => {
-            if (!changes.includes('@parallel=false -> @lock')) {
-                changes.push('@parallel=false -> @lock');
+        let fence = '';
+        const migrated = content.split(/(\r?\n)/).map(line => {
+            const trimmed = line.trim();
+            if (fence) {
+                if (trimmed === fence) {fence = '';}
+                return line;
             }
-            return `@lock=${lockName}`;
-        });
-
-        const withoutCallerScope = migrated
-            .replace(/,\s*scope\s*:\s*['"]caller['"]/g, '')
-            .replace(/scope\s*:\s*['"]caller['"]\s*,\s*/g, '')
-            .replace(/scope\s*:\s*['"]caller['"]\s*/g, '');
-        if (withoutCallerScope !== migrated) {
-            changes.push("removed driver scope: 'caller'");
-            migrated = withoutCallerScope;
-        }
+            if (trimmed === '"""' || trimmed === "'".repeat(3)) {fence = trimmed; return line;}
+            if (trimmed.startsWith('@')) {
+                return line.replace(/(^|\s)@parallel\s*=\s*false(?=\s|$)/g, (original, space, index) => {
+                    if (line.slice(0, index).includes('#')) {return original;}
+                    if (!changes.includes('@parallel=false -> @lock')) {changes.push('@parallel=false -> @lock');}
+                    return space + '@lock=' + lockName;
+                });
+            }
+            if (!/^(?:\*|Given|And|When|Then|But)\s+configure\s+driver\s*=\s*\{[^{}]*\}$/.test(trimmed)) {return line;}
+            const updated = line.replace(/,\s*scope\s*:\s*['"]caller['"](?=\s*[,}])/, '')
+                .replace(/(\{\s*)scope\s*:\s*['"]caller['"]\s*,?\s*/, '$1');
+            if (updated !== line) {changes.push("removed driver scope: 'caller'");}
+            return updated;
+        }).join('');
 
         if (/\bdelay\s*\(/.test(migrated)) {
             warnings.push('delay() before driver init may need karate.pause() in Karate v2');

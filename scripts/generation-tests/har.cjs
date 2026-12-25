@@ -172,12 +172,12 @@ module.exports = [
         }
     },
     {
-        name: 'har: request JSON bodies are data files read with karate.copy; inline when externalize is false',
+        name: 'har: request JSON bodies are data files read with native copy; inline when externalize is false',
         run() {
             const b = build();
             assert.ok(b.files.every(f => f.owner === 'user' && f.path.startsWith('data/order-journey-')));
             assert.ok(b.files.length >= 2);
-            assert.match(featureText(b), /karate\.copy\(read\('classpath:data\/order-journey-\d+\.json'\)\)/);
+            assert.match(featureText(b), /copy body\d+ = read\('classpath:data\/order-journey-\d+\.json'\)/);
             const inline = build(journey(), opts({ config: config({ data: { smart: true, externalize: false } }) }));
             assert.equal(inline.files.length, 0);
             const t = featureText(inline, config({ data: { smart: true, externalize: false } }));
@@ -190,7 +190,7 @@ module.exports = [
         name: 'har: repeated identical GETs collapse to the first; distinct requests are kept',
         run() {
             const t = featureText(build());
-            assert.equal((t.match(/method get/g) ?? []).length, 1);
+            assert.equal((t.match(/method get/g) ?? []).length, 2, 'distinct cookie contexts must be retained');
             const dup = build([
                 entry('GET', `${H}/api/a`, { json: { n: 1 } }), entry('GET', `${H}/api/a`, { json: { n: 1 } }),
                 entry('GET', `${H}/api/b`, { json: { n: 1 } }), entry('GET', `${H}/api/a?x=1`, { json: { n: 1 } })
@@ -390,12 +390,12 @@ module.exports = [
         }
     },
     {
-        name: 'har fix: small numeric ids are linked only when the resource name matches; longer ids are linked',
+        name: 'har fix: numeric ids require a resource match regardless of length',
         run() {
             const t = featureText(build([entry('POST', `${H}/api/orders`, { status: 201, json: { id: 7 } }), entry('GET', `${H}/api/users/7`, { json: { ok: true } })]));
             assert.ok(!/def \w+ = response\.id/.test(t) && t.includes("'users', '7'"), t);
             const t2 = featureText(build([entry('POST', `${H}/api/orders`, { status: 201, json: { id: 5512 } }), entry('GET', `${H}/api/users/5512`, { json: { ok: true } })]));
-            assert.match(t2, /path 'api', 'users', orderId/);
+            assert.match(t2, /path 'api', 'users', '5512'/);
             const t3 = featureText(build([entry('POST', `${H}/api/orders`, { status: 201, json: { id: 7 } }), entry('GET', `${H}/api/orders/7`, { json: { ok: true } })]));
             assert.match(t3, /path 'api', 'orders', orderId/);
         }

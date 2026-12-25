@@ -43,6 +43,7 @@ const firstExample = (node: any): unknown => {
 };
 
 interface Ctx {
+    response?: boolean;
     root: any;
     nodes: number;
     memo: Map<object, { schema: JsonSchema; size: number }>;
@@ -78,6 +79,7 @@ function follow(node: any, ctx: Ctx): any {
 }
 
 function resolveSchema(node: any, ctx: Ctx, refStack: string[], objStack: any[], depth: number): JsonSchema {
+    if (node === false) {return { not: {} };}
     if (!isObject(node)) {
         return {};
     }
@@ -93,7 +95,14 @@ function resolveSchema(node: any, ctx: Ctx, refStack: string[], objStack: any[],
         if (!isObject(target)) {
             return truncated();
         }
-        return resolveSchema(target, ctx, [...refStack, ref], objStack, depth);
+        const resolved = resolveSchema(target, ctx, [...refStack, ref], objStack, depth);
+        if (/^3\.1/.test(ctx.root.openapi) && Object.keys(node).length > 1) {
+            const siblings = { ...node };
+            delete siblings.$ref;
+            const parts = [resolved, resolveSchema(siblings, ctx, [...refStack, ref], objStack, depth + 1)];
+            return ctx.response ? {allOf: parts} : mergeAllOf(parts);
+        }
+        return resolved;
     }
     if (objStack.includes(node)) {
         return truncated();
@@ -124,7 +133,7 @@ function resolveNode(node: any, ctx: Ctx, refStack: string[], objStack: any[], d
             result.properties = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, sub(v)]));
         } else if (key === 'patternProperties' && isObject(value)) {
             result.patternProperties = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, sub(v)]));
-        } else if ((key === 'items' || key === 'not') && isObject(value)) {
+        } else if (['items','not','if','then','else','contains','propertyNames'].includes(key) && isObject(value)) {
             result[key] = sub(value);
         } else if (key === 'additionalProperties' && isObject(value)) {
             result[key] = sub(value);
@@ -133,25 +142,47 @@ function resolveNode(node: any, ctx: Ctx, refStack: string[], objStack: any[], d
         }
     }
 
-    if (Array.isArray(result.type)) {
+    if (ctx.response && Array.isArray(result.type) && result.type.filter(t => t !== 'null').length > 1) {
+        result['x-union-types'] = result.type;
+    } else if (Array.isArray(result.type)) {
         const types: string[] = result.type;
         const nonNull = types.find(t => t !== 'null');
         if (types.includes('null')) {
             result.nullable = true;
         }
+        if (types.filter(t => t !== 'null').length > 1) {result['x-union-types'] = types;}
         if (nonNull) {
             result.type = nonNull;
         } else {
-            delete result.type;
+            result.type = 'null';
+            delete result.nullable;
         }
     }
     if (Array.isArray(allOf) && allOf.length > 0) {
-        result = mergeAllOf([...allOf.map(sub), result]);
+        const parts = allOf.map(sub);
+        // Only disjoint, open object shapes can safely share a single properties map.
+        const keys = new Set<string>();
+        const plain = [...parts, result].every(part => (!part.type || part.type === 'object')
+            && Object.keys(part).every(key => ['type','properties','required','title','description','example'].includes(key))
+            && Object.keys(part.properties ?? {}).every(key => {
+                if (keys.has(key)) {return false;}
+                keys.add(key);
+                return true;
+            }));
+        if (ctx.response && !plain) {result.allOf = parts;}
+        else {result = mergeAllOf([...parts, result]);}
+    }
+    if (ctx.response) {
+        if (Array.isArray(oneOf)) {result.oneOf = oneOf.map(sub);}
+        if (Array.isArray(anyOf)) {result.anyOf = anyOf.map(sub);}
+        return result;
     }
     const choice = Array.isArray(oneOf) && oneOf.length ? 'oneOf' : Array.isArray(anyOf) && anyOf.length ? 'anyOf' : undefined;
     if (choice) {
-        const first = sub((choice === 'oneOf' ? oneOf : anyOf)[0]);
+        const alternatives = (choice === 'oneOf' ? oneOf : anyOf).map(sub);
+        const first = alternatives[0];
         result = mergeAllOf([first, result]);
+        result[choice] = alternatives;
         result['x-note'] = `${choice}: first branch used`;
     }
     return result;
@@ -169,13 +200,19 @@ function mergeAllOf(parts: JsonSchema[]): JsonSchema {
     for (const part of parts) {
         for (const [key, value] of Object.entries(part)) {
             if (key === 'properties' && isObject(value)) {
-                Object.assign(properties, value);
+                for (const [name, child] of Object.entries(value)) {
+                    const prior = Object.prototype.hasOwnProperty.call(properties, name) ? properties[name] : undefined;
+                    Object.defineProperty(properties, name, { value: prior && isObject(child) ? mergeAllOf([prior, child]) : child,
+                        enumerable: true, writable: true, configurable: true });
+                }
             } else if (key === 'required' && Array.isArray(value)) {
                 for (const r of value) {
                     if (!required.includes(r)) {
                         required.push(r);
                     }
                 }
+             } else if (typeof value === 'number' && typeof merged[key] === 'number' && /^(?:min|max|exclusiveM)/.test(key)) {
+                merged[key] = /^(?:min|exclusiveMin)/.test(key) ? Math.max(value, merged[key]) : Math.min(value, merged[key]);
             } else if (!(key in merged)) {
                 merged[key] = value;
             }
@@ -376,13 +413,13 @@ function buildResponses(operation: any, api: any, ctx: Ctx): ResponseModel[] {
                     if (rex !== undefined) {
                         model.example = rex;
                     }
-                    if (isObject(resp.content[ct]?.schema)) {
-                        model.schema = resolveTop(resp.content[ct].schema, ctx);
+                    if (isObject(resp.content[ct]?.schema) || resp.content[ct]?.schema === false) {
+                        model.schema = resolveTop(resp.content[ct].schema, {...ctx, response: true, memo: new Map()});
                     }
                 }
             } else if (isObject(resp.schema)) {
                 model.contentType = produces.find(isJsonType) ?? 'application/json';
-                model.schema = resolveTop(resp.schema, ctx);
+                model.schema = resolveTop(resp.schema, {...ctx, response: true, memo: new Map()});
                 if (isObject(resp.examples) && resp.examples[model.contentType] !== undefined) {
                     model.example = resp.examples[model.contentType];
                 }
@@ -449,6 +486,7 @@ export function buildOpenApiModel(api: any, sourceName: string): GenerationModel
             const pathParams: ParamModel[] = [];
             const queryParams: ParamModel[] = [];
             const headerParams: ParamModel[] = [];
+            const cookieParams: ParamModel[] = [];
             for (const p of merged.values()) {
                 if (p.in === 'body') {
                     oas2Body = p;
@@ -463,10 +501,14 @@ export function buildOpenApiModel(api: any, sourceName: string): GenerationModel
                 if (pex !== undefined) {
                     pm.example = pex;
                 }
+                if (typeof p.style === 'string') {pm.style = p.style;}
+                if (typeof p.explode === 'boolean') {pm.explode = p.explode;}
                 if (p.in === 'path') {
                     pathParams.push(pm);
                 } else if (p.in === 'query') {
                     queryParams.push(pm);
+                } else if (p.in === 'cookie') {
+                    cookieParams.push(pm);
                 } else if (p.in === 'header') {
                     headerParams.push(pm);
                 }
@@ -481,7 +523,7 @@ export function buildOpenApiModel(api: any, sourceName: string): GenerationModel
                 if (ct) {
                     const media = rb.content[ct] ?? {};
                     body = { contentType: ct };
-                    if (isObject(media.schema)) {
+                    if (isObject(media.schema) || media.schema === false) {
                         body.schema = resolveTop(media.schema, ctx);
                     }
                     const example = media.example ?? (isObject(media.examples) ? (Object.values(media.examples)[0] as any)?.value : undefined);
@@ -542,7 +584,10 @@ export function buildOpenApiModel(api: any, sourceName: string): GenerationModel
             }
             usedIds.add(id);
 
+            const server = (operation.servers ?? item.servers)?.[0]?.url;
             const op: OperationModel = {
+                ...(cookieParams.length ? { cookieParams } : {}),
+                ...(typeof server === 'string' && !/[{}]/.test(server) ? {serverUrl: server} : {}),
                 id,
                 method: method.toUpperCase(),
                 path,

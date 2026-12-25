@@ -9,26 +9,29 @@ Feature: Pets API - CRUD lifecycle
   Scenario: Pets lifecycle - create, read, update, delete
     # source: POST /pets
     # Covers: GET /pets/{petId}, PUT /pets/{petId}, DELETE /pets/{petId}
-    * def payload = karate.copy(read('classpath:data/pets.json')['createPet'])
+    * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Buddy-' + karate.uuid()
     Given path 'pets'
     And request payload
     When method post
     Then status 201
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null)
     * def petId = response.id
     Given path 'pets', petId
     When method get
     Then status 200
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null)
     And match response.name == payload.name
-    * def updatePayload = karate.copy(read('classpath:data/pets.json')['updatePet'])
+    * copy updatePayload = read('classpath:data/pets.json')['updatePet']
     * set updatePayload.name = 'Buddy-' + karate.uuid()
     Given path 'pets', petId
     And request updatePayload
     When method put
     Then status 200
-    And match response == read('classpath:schemas/pets-update-pet.json')
+    And match response contains deep read('classpath:schemas/pets-update-pet.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("status") || response["status"] !== null) && (!Object.keys(response).includes("ownerEmail") || response["ownerEmail"] !== null)
     And match response.name == updatePayload.name
     Given path 'pets', petId
     When method delete

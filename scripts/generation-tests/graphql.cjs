@@ -82,6 +82,24 @@ const memFs = () => {
 
 module.exports = [
     {
+        name: 'graphql: explicit root, oneOf inputs and block string indentation (E59–61)',
+        run() {
+            const api = parser().parseSDL(`schema { query: Root }
+                type Mutation { unused: String }
+                input Choice @oneOf { id: ID, label: String }
+                type Root { find(choice: Choice!, note: String = """
+                    first
+                    second
+                """): String }`);
+            assert.equal(api.mutations.length, 0);
+            const p = adapter().buildGraphQLPlan(api, {config: config(), name: 'Choices'});
+            const step = byName(p, 'Query find - success').steps.find(x => x.text.startsWith('def variables ='));
+            const vars = new Function('return (' + (step.text.replace(/^def variables = /, '') || step.docString) + ')')();
+            assert.deepEqual(Object.keys(vars.choice), ['id']);
+            assert.equal(vars.note, 'first\nsecond');
+        }
+    },
+    {
         name: 'graphql parser: SDL types, enums, unions, descriptions, multi-line args and subscriptions are read',
         run() {
             const s = parser().parseSDL(`
@@ -204,11 +222,11 @@ type Item { id: ID! n: Int }`);
         run() {
             const p = plan();
             const t = text(p);
-            assert.match(t, /match response\.data\.total == '#number'/);
+            assert.match(t, /match response\.data\.total == '#number\? _ % 1 == 0 && _ >= -2147483648 && _ <= 2147483647'/);
             assert.match(t, /match response\.data\.book == '#present'/);
             assert.match(t, /match response\.data\.deleteBook == '##boolean'/);
             assert.match(t, /match response\.data\.books == '#\[\] #object'/);
-            assert.match(t, /match each response\.data\.books ==\s*(?:"""\s*)?\{[^}]*id: '#string'[^}]*title: '#string'[^}]*genre: '##string'[^}]*tags: '#\[\] #string'[^}]*author: '#object'[^}]*\}/s);
+            assert.match(t, /match each response\.data\.books ==\s*(?:"""\s*)?\{[^}]*id: '#string'[^}]*title: '#string'[^}]*genre: '##string\? \["FICTION","NONFICTION"\]\.indexOf\(_\) >= 0'[^}]*tags: '#\[\] #string'[^}]*author: '#object'[^}]*\}/s);
             assert.match(t, /match response\.data\.search == '##\[\]'/);
             assert.match(t, /match response\.data\.addBook ==\s*(?:"""\s*)?\{/);
             const books = byName(p, 'Query books - success').steps.find(x => x.text === 'text query =').docString;

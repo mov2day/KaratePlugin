@@ -39,7 +39,6 @@ function baseConfigJs(urlVar: string, baseUrl: string, envJson: boolean): string
         ...head,
         "  karate.configure('connectTimeout', 5000);",
         "  karate.configure('readTimeout', 30000);",
-        "  karate.configure('logging', { console: { level: 'info' }, report: { level: 'info' } });",
         '  return config;',
         '}',
         ''
@@ -134,7 +133,7 @@ function authFeature(plan: AuthPlan): string {
         const v = plan.apiKeyVars.get(k.name)!;
         steps.push(`* def ${v.variable} = karate.sysenv('${v.env}', '')`);
     }
-    if (plan.headerKeys.length > 0) {
+    if (plan.headerKeys.length === 1) {
         const entries = plan.headerKeys.map(k => `${q(k.paramName ?? 'X-API-Key')}: '#(${plan.apiKeyVars.get(k.name)!.variable})'`);
         steps.push(`* configure headers = { ${entries.join(', ')} }`);
     }

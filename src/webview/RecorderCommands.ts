@@ -1,3 +1,4 @@
+import { digest } from '../services/language/Contracts';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -183,6 +184,30 @@ export class RecorderCommands implements vscode.Disposable {
         } catch {
             throw new Error('Use an OpenAPI 3.0 or 3.1 file with inline paths and simple whole-segment parameters.');
         }
+        const key = 'karate.evidence:' + selected[0].fsPath;
+        const id = Object.values(result.evidence)[0]?.recordingId;
+        if (id) {
+            const legacy = digest(JSON.stringify(bundle));
+            const binding = 'karate.recordingEvidence:v2:' + id;
+            const original = this.context.workspaceState.get<typeof result.evidence>(binding)
+                ?? this.context.workspaceState.get<typeof result.evidence>(key + ':' + id)
+                ?? this.context.workspaceState.get<typeof result.evidence>('karate.recordingEvidence:' + legacy)
+                ?? this.context.workspaceState.get<typeof result.evidence>(key + ':' + legacy);
+            if (!original) {await this.context.workspaceState.update(binding, result.evidence);}
+            else {
+                for (const [operation, evidence] of Object.entries(result.evidence)) {
+                    const prior = original[operation];
+                    if (!prior) {evidence.evidenceStatus = 'unknown';}
+                    else if (prior.operationFingerprint !== evidence.operationFingerprint) {
+                        result.evidence[operation] = { ...prior, evidenceStatus: 'stale' };
+                    }
+                }
+            }
+        }
+        if (Object.keys(result.evidence).length) {await this.context.workspaceState.update(key, result.evidence);}
+        result.report += '\n\n## Contract evaluation (this recording only)\n\n' +
+            Object.entries(result.evidence).map(([key,e])=>'    '+key+' — '+e.evidenceStatus).join('\n') +
+            '\n\nFreshness is relative to the selected spec at evaluation. It does not establish the contract used during execution.';
         const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: result.report });
         await vscode.window.showTextDocument(doc, { preview: false });
         if (!result.gaps.length) { return; }

@@ -177,3 +177,89 @@ test('maxDrop tracks sampled mutation identities across saved fixture revisions'
   assert.equal(renamed.delta, null);
   assert.equal((await capture({ id: 42, lines: [] })).delta, 0);
 });
+
+test('endpoint defined in a variable changes workload scope (E97)', { skip }, async t => {
+  const { write, run } = fixture(t);
+  write('suite/a.feature.captures.json', { 5: { body: { id: 1 }, status: 200, headers: {}, timeMs: 1 } });
+  const result = async endpoint => {
+    write('suite/a.feature', ["Feature: route", "Scenario: read", "* def endpoint = '" + endpoint + "'",
+      "Given path endpoint", "When method get", "Then status 200"].join('\n'));
+    return JSON.parse(await run(0));
+  };
+  const first = await result('orders');
+  const next = await result('shipments');
+  assert.notEqual(first.scopeId, next.scopeId);
+  assert.equal(next.delta, null);
+});
+
+test('D13 resolved endpoint from a file scopes live comparisons A→B→A', { skip }, async t => {
+  const { write, run } = fixture(t);
+  const hits=[];
+  const server=http.createServer((req,res)=>{
+    hits.push(req.url);
+    res.setHeader('content-type','application/json');
+    res.end('{"id":42}');
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  write('karate-mutation.json',{include:['suite'],gates:{maxDrop:0}});
+  const trial=async path=>{
+    write('suite/route.json',{path});
+    write('suite/route.txt',path);
+    write('route.txt',path);
+    return JSON.parse(await run(0,'--live','--trust'));
+  };
+  for (const expression of ["endpoint","read('route.json').path","read('classpath:route.txt')","read('this:route.txt')","read(filename)", "read(files.route)", "read('route.' + ext)", "read(getFile())"]) {
+  write('suite/live.feature',["Feature: variable route","Scenario: request","* def filename = 'route.txt'", "* def files = { route: 'route.txt' }", "* def ext = 'txt'", "* def getFile = function(){ return 'route.txt' }","* def endpoint = read('route.json').path",
+    "Given url 'http://127.0.0.1:"+server.address().port+"' + "+expression,"When method get","Then status 200","And match response.id == 42"].join('\n'));
+  hits.length=0;
+  const a=await trial('/orders'), b=await trial('/shipments'), again=await trial('/orders');
+  assert.deepEqual(hits,['/orders','/shipments','/orders']);
+  assert.notEqual(a.scopeId,b.scopeId);
+  assert.equal(b.delta,null);
+  assert.equal(again.scopeId,a.scopeId);
+  assert.equal(again.delta,0);
+  }
+});
+
+test('U02 saved variables and D13 live routing inputs scope comparisons', {skip}, async t => {
+  const {write,run}=fixture(t);
+  const hits=[];
+  const server=http.createServer((req,res)=>{
+    let body='';
+    req.on('data',chunk=>body+=chunk);
+    req.on('end',()=>{
+      hits.push([body,req.headers['x-tenant'],req.headers.cookie].join(' '));
+      res.setHeader('content-type','application/json');
+      res.end('{"id":42}');
+    });
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  write('karate-mutation.json',{include:['suite'],gates:{maxDrop:0}});
+  for(const setup of ['path route','param key = route',"request read('payload.json')","header X-Tenant = read('route.txt')","cookie tenant = read('route.txt')"]){
+    const live=setup.includes('read(');
+    const verb=setup.startsWith('request')?'post':'get';
+    write('suite/run.feature',['Feature: identity','Scenario: route',"Given url 'http://127.0.0.1:"+server.address().port+"/orders'",'And '+setup,'When method '+verb,'Then status 200','And match response.id == 42'].join('\n'));
+    const trial=async route=>{
+      write('suite/route.txt',route);
+      write('suite/payload.json',{operation:route});
+      write('suite/run.feature.captures.json',{5:{status:200,body:{id:42},headers:{},timeMs:1,variables:{route}}});
+      return JSON.parse(await run(0,...(live?['--live','--trust']:[])));
+    };
+    hits.length=0;
+    const a=await trial('alpha'),b=await trial('beta'),again=await trial('alpha');
+    assert.deepEqual(hits.map(hit=>hit.includes('alpha')),live?[true,false,true]:[],setup);
+    assert.notEqual(a.scopeId,b.scopeId,setup);
+    assert.equal(b.delta,null,setup);
+    assert.equal(a.scopeId,again.scopeId,setup);
+    assert.equal(again.delta,0,setup);
+  }
+});
+
+test('U02 missing saved route never establishes a comparable baseline',{skip},async t=>{
+  const {write,run}=fixture(t);
+  write('suite/missing.feature',"Feature: saved\nScenario: route\nGiven path endpoint\nWhen method get\nThen status 200\nAnd match response.id == 42");
+  write('suite/missing.feature.captures.json',{4:{status:200,body:{id:42},headers:{},timeMs:1}});
+  for(let i=0;i<2;i++) assert.equal(JSON.parse(await run(0)).delta,null);
+});

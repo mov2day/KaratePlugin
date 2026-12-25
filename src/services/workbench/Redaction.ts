@@ -25,7 +25,8 @@ export function maskDeep(value: unknown, keyIsSecret = false, depth = 0): unknow
     if (isSecretValue(value)) {
         return MASK;
     }
-    if (depth > 20 || value === null || typeof value !== 'object') {
+    if (depth > 20) {return MASK;}
+    if (value === null || typeof value !== 'object') {
         return value;
     }
     if (Array.isArray(value)) {

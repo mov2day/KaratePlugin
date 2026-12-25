@@ -13,22 +13,22 @@ export interface ResponseCheckOptions {
 
 const isObj = (v: unknown): v is JsonSchema => typeof v === 'object' && v !== null && !Array.isArray(v);
 const IDENT = /^[A-Za-z_$][\w$]*$/;
-const LIMIT_PARAM = /^(?:limit|size|page_?size|per_?page|max_?results|top)$/i;
-const NUMERIC_HEADER = /^x-(?:total(?:-count)?|total-pages|page-count|per-page|limit)$/i;
 const MAX_EXAMPLE_FIELDS = 8;
 
 const baseType = (contentType: string): string => contentType.split(';')[0].trim().toLowerCase();
 
-function headerCheck(h: HeaderModel, status: string): string | undefined {
-    const name = h.name.toLowerCase();
-    const target = /^[\w-]+$/.test(h.name) ? h.name : undefined;
-    if (!target) {return undefined;}
-    // A declared-but-optional header is only type-checked when present (`##`).
-    const mark = (marker: string): string => (h.required ? `#${marker}` : `##${marker}`);
-    if (name === 'location') {return status === '201' ? `match header ${target} == '#string'` : undefined;}
-    if (name === 'etag' || name === 'retry-after' || name === 'link') {return `match header ${target} == '${mark('string')}'`;}
-    if (NUMERIC_HEADER.test(name)) {return `match header ${target} == '${mark('regex [0-9]+')}'`;}
-    return undefined;
+function headerCheck(h: HeaderModel): string | undefined {
+    if (!/^[\w-]+$/.test(h.name)) {return undefined;}
+    const schema = h.schema ?? {};
+    const checks: string[] = [];
+    if (schema.type === 'integer' || schema.type === 'number') {
+        checks.push(schema.type === 'integer' ? '/^-?[0-9]+$/.test(_)' : '_.trim() != "" && isFinite(Number(_))');
+        if (typeof schema.minimum === 'number') {checks.push('Number(_) >= ' + schema.minimum);}
+        if (typeof schema.maximum === 'number') {checks.push('Number(_) <= ' + schema.maximum);}
+    }
+    if (Array.isArray(schema.enum)) {checks.push(JSON.stringify(schema.enum.map(String)) + '.includes(_)');}
+    const marker = (h.required ? '#string' : '##string') + (checks.length ? '? ' + checks.join(' && ') : '');
+    return 'match header ' + h.name + ' == ' + jsLiteral(marker);
 }
 
 /** The property of an object response that holds the list, when it is the only array property and is required. */
@@ -42,7 +42,7 @@ function listAccessor(schema: JsonSchema): { accessor: string; items: JsonSchema
     return IDENT.test(name) && required.includes(name) ? { accessor: `response.${name}`, items } : undefined;
 }
 
-function arrayChecks(schema: JsonSchema, opts: ResponseCheckOptions): string[] {
+function arrayChecks(schema: JsonSchema): string[] {
     const out: string[] = [];
     const list = listAccessor(schema);
     if (!list || schema['x-truncated'] === true) {return out;}
@@ -51,12 +51,6 @@ function arrayChecks(schema: JsonSchema, opts: ResponseCheckOptions): string[] {
         if (typeof schema.minItems === 'number' && schema.minItems > 0) {out.push(`assert response.length >= ${schema.minItems}`);}
         if (typeof schema.maxItems === 'number') {out.push(`assert response.length <= ${schema.maxItems}`);}
         if (schema.uniqueItems === true) {out.push('assert new Set(response.map(x => JSON.stringify(x))).size == response.length');}
-    }
-    for (const [name, value] of Object.entries(opts.requestParams ?? {})) {
-        if (LIMIT_PARAM.test(name) && typeof value === 'number' && Number.isInteger(value) && value > 0) {
-            out.push(`assert ${list.accessor}.length <= ${value}`);
-            break;
-        }
     }
     return out;
 }
@@ -88,14 +82,15 @@ export function responseChecksFor(op: OperationModel, response: ResponseModel, o
     const hasBody = op.method !== 'HEAD';
     if (opts.mode === 'contract') {
         if (hasBody && response.contentType) {
-            out.push(`match header Content-Type contains ${jsLiteral(baseType(response.contentType))}`);
+            const media = baseType(response.contentType).replace(/[.+^$|(){}?]/g, '[$&]').replace(/\*/g, '[^;]*');
+            out.push(`match header Content-Type == ${jsLiteral('#regex (?i)' + media + ' *(;.*)?')}`);
         }
         for (const h of response.headers ?? []) {
-            const check = headerCheck(h, response.status);
+            const check = headerCheck(h);
             if (check) {out.push(check);}
         }
         if (hasBody && /^2\d\d$/.test(response.status) && isObj(response.schema)) {
-            out.push(...arrayChecks(response.schema, opts));
+            out.push(...arrayChecks(response.schema));
             out.push(...exampleChecks(response.schema, response.example));
         }
     }

@@ -47,8 +47,11 @@ public class KarateRecorder {
     private static final long MAX_TOTAL_BODY_CHARS = 48L * 1024 * 1024;
     private static final java.util.concurrent.atomic.AtomicLong BODY_CHARS = new java.util.concurrent.atomic.AtomicLong();
     private static volatile boolean bodiesOmitted;
+    private static final Pattern NUMERIC_SECRET = Pattern.compile(
+        "((?:authorization|token|secret|passw(?:or)?d|api[-_]?key|credential|signature)[\\\"']?(?:\\])?\\s*(?::|[!<>=]=?=?)\\s*)-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?",
+        Pattern.CASE_INSENSITIVE);
     private static final Pattern SECRET_ELEMENT = Pattern.compile(
-        "<((?:[\\w-]+:)?[\\w.-]*(?:authorization|cookie|token|secret|passw(?:or)?d|api[-_]?key|credential|signature|private[-_]?key)[\\w.-]*)(\\s[^<>]*)?>([^<]+)</\\1>",
+        "<((?:[\\w-]+:)?[\\w.-]*(?:authorization|cookie|token|secret|passw(?:or)?d|api[-_]?key|credential|signature|private[-_]?key)[\\w.-]*)(\\s[^<>]*)?>(<!\\[CDATA\\[[\\s\\S]*?\\]\\]>|[^<]+)</\\1>",
         Pattern.CASE_INSENSITIVE);
     /** Fields that describe the recording itself; remembered secret values are never replaced inside them. */
     private static final Set<String> STRUCTURAL = Set.of(
@@ -64,6 +67,18 @@ public class KarateRecorder {
 
 
     // ---- public API -----------------------------------------------------------------------------------------
+
+    static void beginRun() {
+        synchronized (LOCK) {
+            RUNTIMES.clear();
+            CURRENT_STEP.clear();
+            ORDERED.clear();
+            SEEN_SECRETS.clear();
+            BODY_CHARS.set(0);
+            bodiesOmitted = false;
+            maxBody = 64 * 1024;
+        }
+    }
 
     static void configure(int maxBodyChars) {
         maxBody = Math.max(1024, maxBodyChars);
@@ -131,7 +146,17 @@ public class KarateRecorder {
             String text = (String) value;
             for (String[] forms : secrets) {
                 // Bodies are JSON text, so a secret can also appear in its escaped form.
-                text = text.replace(forms[0], MASK).replace(forms[1], MASK);
+                if (forms[0].length() < MIN_REMEMBERED_SECRET) {
+                    if (text.equals(forms[0])) {return MASK;}
+                    // Short values must not destroy keys, path components or ordinary words.
+                    if (forms[0].length() > 1) {
+                        text = text.replaceAll("(?<![\\p{L}\\p{N}_/])" + Pattern.quote(forms[0])
+                            + "(?![\\p{L}\\p{N}_/]|\\\"\\s*:)", MASK);
+                    }
+                    text = text.replaceAll("\"" + Pattern.quote(forms[1]) + "\"(?=\\s*[,}\\]])", "\"" + MASK + "\"");
+                } else {
+                    text = text.replace(forms[0], MASK).replace(forms[1], MASK);
+                }
             }
             return text;
         }
@@ -139,7 +164,18 @@ public class KarateRecorder {
             Map<String, Object> out = new LinkedHashMap<>();
             for (Map.Entry<?, ?> e : ((Map<?, ?>) value).entrySet()) {
                 String key = String.valueOf(e.getKey());
-                out.put(key, STRUCTURAL.contains(key) ? e.getValue() : scrub(e.getValue(), secrets));
+                Object clean = STRUCTURAL.contains(key) ? e.getValue() : scrub(e.getValue(), secrets);
+                if ("body".equals(key) && clean instanceof String body) {
+                    // Body echoes include URL and XML text. Do not apply these boundaries to request metadata.
+                    for (String[] forms : secrets) {
+                        if (forms[0].length() < MIN_REMEMBERED_SECRET) {
+                            body = body.replaceAll("(?<![\\p{L}\\p{N}_])" + Pattern.quote(forms[0])
+                                + "(?![\\p{L}\\p{N}_]|\\\"\\s*:)", MASK);
+                        }
+                    }
+                    clean = body;
+                }
+                out.put(key, clean);
             }
             return out;
         }
@@ -438,7 +474,21 @@ public class KarateRecorder {
                 String name = String.valueOf(e.getKey());
                 Object value = e.getValue();
                 String joined = value instanceof Iterable ? String.join(", ", toStrings((Iterable<?>) value)) : String.valueOf(value);
-                out.put(name, SECRET_KEY.matcher(name).find() || SECRET_VALUE.matcher(joined.trim()).find() ? MASK : joined);
+                boolean sensitive = SECRET_KEY.matcher(name).find() || SECRET_VALUE.matcher(joined.trim()).find();
+                if (sensitive) { remember(value, 0); }
+                if ("Set-Cookie".equalsIgnoreCase(name) || "Cookie".equalsIgnoreCase(name)) {
+                    for (String part : joined.split("[;,]")) {
+                        int equals = part.indexOf('=');
+                        if (equals < 1) {continue;}
+                        String key = part.substring(0, equals).trim();
+                        if (key.matches("(?i)path|domain|max-age|expires|samesite")) {continue;}
+                        String secret = part.substring(equals + 1).trim().replaceAll("^\"|\"$", "");
+                        for (String form : List.of(secret, decode(secret))) {
+                            if (!form.isEmpty() && SEEN_SECRETS.size() < MAX_REMEMBERED_SECRETS) { SEEN_SECRETS.add(form); }
+                        }
+                    }
+                }
+                out.put(name, sensitive ? MASK : joined);
             }
         }
         return out;
@@ -500,14 +550,17 @@ public class KarateRecorder {
         BODY_CHARS.addAndGet(Math.min(text.length(), maxBody));
         boolean truncated = text.length() > maxBody;
         if (truncated) {
-            text = text.substring(0, maxBody);
+            // An incomplete JSON string or XML element cannot be redacted reliably.
+            target.put("body", MASK);
+            target.put("bodyState", "truncated");
+            return;
         }
         if (contentType.toLowerCase(Locale.ROOT).contains("x-www-form-urlencoded")) {
             target.put("body", maskText(maskPairs(text, false)));
         } else {
-            target.put("body", truncated ? maskStep(text) : maskBody(text, contentType));
+            target.put("body", maskBody(text, contentType));
         }
-        target.put("bodyState", truncated ? "truncated" : "ok");
+        target.put("bodyState", "ok");
     }
 
     private static boolean isBinary(String contentType, byte[] bytes) {
@@ -551,7 +604,9 @@ public class KarateRecorder {
         java.util.regex.Matcher m = SECRET_ELEMENT.matcher(text);
         StringBuilder out = new StringBuilder();
         while (m.find()) {
-            remember(m.group(3).trim(), 0);
+            String secret = m.group(3).trim();
+            if (secret.startsWith("<![CDATA[")) { secret = secret.substring(9, secret.length() - 3); }
+            remember(secret, 0);
             String attributes = m.group(2) == null ? "" : m.group(2);
             m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement("<" + m.group(1) + attributes + ">" + MASK + "</" + m.group(1) + ">"));
         }
@@ -561,7 +616,9 @@ public class KarateRecorder {
 
     /** Step source can hold literal secrets (def password = '...', header Authorization = 'Bearer ...'). */
     private static String maskStep(String text) {
-        return SECRET_ASSIGNMENT.matcher(maskText(text)).replaceAll("$1$2" + MASK + "$2");
+        if (SECRET_KEY.matcher(text).find() && text.matches("(?s).*[0-9`].*")) { return MASK; }
+        String masked = SECRET_ASSIGNMENT.matcher(maskText(text)).replaceAll("$1$2" + MASK + "$2");
+        return NUMERIC_SECRET.matcher(masked).replaceAll("$1" + MASK);
     }
 
     private static String mask(String text) {
@@ -577,7 +634,7 @@ public class KarateRecorder {
             return MASK;
         }
         if (depth > 20) {
-            return value;
+            return MASK;
         }
         if (value instanceof Map) {
             Map<String, Object> out = new LinkedHashMap<>();
