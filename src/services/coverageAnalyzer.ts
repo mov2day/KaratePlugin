@@ -299,12 +299,25 @@ Focus on:
                 const block = end < 0 ? lines : lines.slice(0, end);
                 const start = block.findIndex(line => /^\s*Examples:/i.test(line));
                 if (start < 0) {continue;}
-                const [keys, ...rows] = block.slice(start + 1).filter(line => /^\s*\|.*\|\s*$/.test(line))
-                    .map(line => line.trim().slice(1, -1).split('|').map(v => v.trim()));
-                for (const row of rows) {
+                let keys: string[] | undefined;
+                let ignoredRows = false;
+                let tags: string[] = [];
+                for (const raw of block) {
+                    const line = raw.trim();
+                    if (line.startsWith('@')) {tags.push(...line.split(/\s+/));continue;}
+                    if (/^Examples:/i.test(line)) {
+                        ignoredRows = tags.includes('@ignore');
+                        tags = [];
+                        keys = undefined;
+                        continue;
+                    }
+                    if (ignoredRows || !/^\|.*\|$/.test(line)) {continue;}
+                    const row = line.slice(1,-1).split('|').map(v => v.trim());
+                    if (!keys) {keys = row; continue;}
                     if (row.length !== keys.length) {continue;}
+                    const columns = keys;
                     const body = block.slice(0, start).join('\n').replace(/<(\w+)>/g, (original, name) => {
-                        const value = row[keys.indexOf(name)];
+                        const value = row[columns.indexOf(name)];
                         return value && /^[\w./-]+$/.test(value) ? value : original;
                     });
                     const expanded = indexUnit(featureFile, 'Feature: examples\nScenario: row\n' + body);

@@ -421,7 +421,12 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                     const defName = /^\* def ([^ ]+) =/.exec(l)?.[1];
                     if (defName) {local.add(idn(defName));}
                 }
-                if (m.pre) {bits.push(...m.pre.unsupported);}
+                if (m.pre) {
+                    bits.push(...m.pre.unsupported);
+                    if (m.pre.unsupported.some(line => /(?:\.set\s*\(|\.unset\s*\(|setEnvironmentVariable|setGlobalVariable)/i.test(line))) {
+                        reasons.push('A pre-request assignment requires manual conversion');
+                    }
+                }
 
                 // url / path / params / headers
                 const split = splitUrl(rawUrl(r));
@@ -563,6 +568,13 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                 } else if (body) {
                     const guarded = guardBody(body, guardSecret);
                     const subst = (text: string): string => text.replace(VAR_RE, (_x, n: string) => `#(${ref(n)})`);
+                    if (guarded.urlencoded) {
+                        guarded.urlencoded = guarded.urlencoded.map(pair => ({ ...pair, key: pair.key.replace(VAR_RE, (literal, n: string) => {
+                            const value = secret.has(n.trim()) ? undefined : vars.get(n.trim());
+                            if (value === undefined) {reasons.push('Resolve the dynamic form key before running');}
+                            return value ?? literal;
+                        }) }));
+                    }
                     bodyLines = convertBody(guarded, subst);
                 }
 

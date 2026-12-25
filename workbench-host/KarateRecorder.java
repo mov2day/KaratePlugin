@@ -48,7 +48,7 @@ public class KarateRecorder {
     private static final java.util.concurrent.atomic.AtomicLong BODY_CHARS = new java.util.concurrent.atomic.AtomicLong();
     private static volatile boolean bodiesOmitted;
     private static final Pattern NUMERIC_SECRET = Pattern.compile(
-        "((?:authorization|token|secret|passw(?:or)?d|api[-_]?key|credential|signature)[\\\"']?\\s*(?::|[!=]=?=?)\\s*)-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?",
+        "((?:authorization|token|secret|passw(?:or)?d|api[-_]?key|credential|signature)[\\\"']?(?:\\])?\\s*(?::|[!<>=]=?=?)\\s*)-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?",
         Pattern.CASE_INSENSITIVE);
     private static final Pattern SECRET_ELEMENT = Pattern.compile(
         "<((?:[\\w-]+:)?[\\w.-]*(?:authorization|cookie|token|secret|passw(?:or)?d|api[-_]?key|credential|signature|private[-_]?key)[\\w.-]*)(\\s[^<>]*)?>(<!\\[CDATA\\[[\\s\\S]*?\\]\\]>|[^<]+)</\\1>",
@@ -455,6 +455,17 @@ public class KarateRecorder {
                 String joined = value instanceof Iterable ? String.join(", ", toStrings((Iterable<?>) value)) : String.valueOf(value);
                 boolean sensitive = SECRET_KEY.matcher(name).find() || SECRET_VALUE.matcher(joined.trim()).find();
                 if (sensitive) { remember(value, 0); }
+                if ("Set-Cookie".equalsIgnoreCase(name) || "Cookie".equalsIgnoreCase(name)) {
+                    for (String part : joined.split("[;,]")) {
+                        int equals = part.indexOf('=');
+                        if (equals < 1) {continue;}
+                        String key = part.substring(0, equals).trim();
+                        if (key.matches("(?i)path|domain|max-age|expires|samesite")) {continue;}
+                        String secret = part.substring(equals + 1).trim().replaceAll("^\"|\"$", "");
+                        remember(secret, 0);
+                        remember(decode(secret), 0);
+                    }
+                }
                 out.put(name, sensitive ? MASK : joined);
             }
         }

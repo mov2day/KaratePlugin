@@ -92,10 +92,20 @@ export const OutputWriter = {
                 if (!isSafeWorkspacePath(file.path) && !(options.workspaceRoot && isWithinRoot(file.path, options.workspaceRoot))) {
                     throw new Error(`Refusing to write path outside the workspace: ${file.path}`);
                 }
-                const out = render(file, options.generatorVersion);
+                let content = file.content;
+                if (file.path.endsWith('.feature')) {
+                    for (const support of report.sideBySide) {
+                        if (support.path.endsWith('.feature')) {continue;}
+                        content = content.replace(/(\bread\(\s*['"]classpath:)([^'"]+)(['"]\s*\))/g, (original, prefix, ref, suffix) => {
+                            if (support.path !== ref && !support.path.endsWith('/' + ref)) {return original;}
+                            return prefix + support.generatedPath.slice(support.path.length - ref.length) + suffix;
+                        });
+                    }
+                }
+                const out = render({...file, content}, options.generatorVersion);
                 // Review siblings remain visible in editors but must never execute in a folder run.
                 const review = file.path.endsWith('.feature')
-                    ? render({ ...file, content: '@ignore\n' + file.content }, options.generatorVersion) : out;
+                    ? render({ ...file, content: '@ignore\n' + content }, options.generatorVersion) : out;
                 if (file.forceSideBySide) {
                     const generatedPath = siblingPath(file.path, fsApi, history);
                     fsApi.write(generatedPath, review.text);

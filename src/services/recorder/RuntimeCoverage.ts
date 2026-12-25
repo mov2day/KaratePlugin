@@ -137,7 +137,7 @@ export function runtimeCoverage(source: string, bundle: RunBundle, base: URL) {
             gaps: partial ? [] : missing.filter(o => o.method !== 'TRACE' && !o.ambiguous) };
     }
     const byKey = new Map(spec.operations.map(o=>[o.key,o]));
-    const recordingId = digest(JSON.stringify(bundle));
+    const recordingId = digest(JSON.stringify([2, base.origin, prefix, bundle]));
     const evidence: Record<string,Evidence> = {};
     for (const op of operations) {
         const key = op.method+' '+op.route;

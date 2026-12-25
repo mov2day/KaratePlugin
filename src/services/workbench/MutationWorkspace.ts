@@ -160,7 +160,12 @@ export async function runWorkspace(folder: string, options: Options) {
                         }
                         issue = 'Baseline, schema or mutation replay failed';
                         const report = await testMutations(input, replay, contract, config.rules);
+                        const setup = [...parsed.background, ...scenario.steps.slice(0, frame.index)];
+                        const routes = setup.filter(step => /^(?:\*|Given|When|Then|And|But)\s+(?:url|path|params?)\s/i.test(step.text));
+                        const names = new Set(routes.flatMap(step => step.text.replace(/(['"]).*?\1/g, '').match(/[a-z_$][\w$]*/gi) ?? []));
+                        const resolved = Object.fromEntries(Object.entries(frame.variables).filter(([key]) => names.has(key)));
                         targets.push(fingerprint({
+                            resolved,
                             file, scenario: scenario.name, method: i, verb: methodVerb(scenario.steps[frame.index].text),
                             request: [...parsed.background, ...scenario.steps.slice(i ? frames[i - 1].index + 1 : 0, frame.index)]
                                 .filter(step => isRequestSetup(step) || /^(?:def|copy|text|json|set)\s/i.test(step.text.replace(/^\s*(?:\*|Given|When|Then|And|But)\s+/i, ''))).map(step => step.text),
@@ -181,7 +186,7 @@ export async function runWorkspace(folder: string, options: Options) {
     const dir = path.join(root, '.karate-mutations');
     if (fs.existsSync(dir)) { local(root, dir); }
     const scopeId = fingerprint({
-        version: 3, mode: options.live ? 'live' : 'saved', targets: targets.sort(),
+        version: 4, mode: options.live ? 'live' : 'saved', targets: targets.sort(),
         dependencies: config.dependencies ?? false, rules: config.rules ?? [], limit: SAMPLE_LIMIT
     });
     return writeReports(dir, entries, scopeId, config.gates);

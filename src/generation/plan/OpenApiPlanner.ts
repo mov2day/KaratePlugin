@@ -118,6 +118,19 @@ function varName(name: string, style: KarateStyle): string {
     return /^\d/.test(joined) ? `v${joined[0].toUpperCase()}${joined.slice(1)}` : joined;
 }
 
+function serializeParam(value: unknown, name: string, style = 'simple', explode = false): unknown {
+    if (!Array.isArray(value) && !isObj(value)) {return value;}
+    const matrix = style === 'matrix';
+    const prefix = matrix ? ';' + name + '=' : style === 'label' ? '.' : '';
+    const separator = !explode ? ',' : matrix ? ';' : style === 'label' ? '.' : ',';
+    if (Array.isArray(value)) {
+        return prefix + value.join(matrix && explode ? ';' + name + '=' : separator);
+    }
+    const pairs = Object.entries(value as Record<string, unknown>);
+    if (!explode) {return prefix + pairs.flat().join(',');}
+    return (matrix ? ';' : prefix) + pairs.map(([key, item]) => key + '=' + item).join(separator);
+}
+
 const fieldAccess = (key: string) => /^[a-zA-Z_$][\w$]*$/.test(key) ? '.' + key : '[' + jsLiteral(key) + ']';
 
 /** Candidate missing IDs. Keep numeric probes inside the declared domain. */
@@ -575,7 +588,7 @@ class Planner {
             for (let i = 2; reserved.has(v); i++) {v = base + i;}
             vars.set(name, v);
             reserved.add(v);
-            const expr = o.pathExprs?.[name] ?? jsLiteral(param?.example ?? valueFor(param?.schema ?? { type: 'integer' }, name));
+            const expr = o.pathExprs?.[name] ?? jsLiteral(serializeParam(param?.example ?? valueFor(param?.schema ?? { type: 'integer' }, name), name, param?.style, param?.explode));
             if (expr !== v) {defs.push(st('*', `def ${v} = ${expr}`));}
         }
         const hasBody = !o.noBody && op.body !== undefined;
@@ -594,7 +607,9 @@ class Planner {
                 if (o.query[q.name] !== null) {request.push([`param ${quote(q.name)} = ${o.query[q.name]}`]);}
             } else if (q.required || q.schema.default !== undefined || q.example !== undefined) {
                 const value = q.example ?? valueFor(q.schema, q.name);
-                if (q.style === 'deepObject' && isObj(value)) {
+                if (isObj(value) && (!q.style || q.style === 'form')) {
+                    request.push([q.explode === false ? `params ${JSON.stringify({[q.name]: serializeParam(value, q.name)})}` : `params ${JSON.stringify(value)}`]);
+                } else if (q.style === 'deepObject' && isObj(value)) {
                     for (const [key, child] of Object.entries(value)) {
                         request.push([`params ${JSON.stringify({ [q.name + '[' + key + ']']: child })}`]);
                     }
@@ -615,7 +630,7 @@ class Planner {
         for (const h of op.headerParams) {
             if (!h.required || authHeader(h.name)) {continue;}
             const generated = !h.schema.enum && h.example === undefined && h.schema.const === undefined && (h.schema.format === 'uuid' || /request-?id|correlation|trace/i.test(h.name));
-            request.push([`header ${h.name} = ${generated ? 'karate.uuid()' : jsLiteral(h.example ?? valueFor(h.schema, h.name))}`]);
+            request.push([`header ${h.name} = ${generated ? 'karate.uuid()' : jsLiteral(serializeParam(h.example ?? valueFor(h.schema, h.name), h.name, h.style, h.explode))}`]);
         }
         if (o.auth !== false && this.secured(op)) {
             if (this.auth.headerKeys.length > 1) {

@@ -104,6 +104,7 @@ export class GraphQLParser {
         const sc = new Scanner(sdl);
         const types: Record<string, GraphQLTypeDef> = {};
         const roots: Record<RootKind, string> = { Query: 'Query', Mutation: 'Mutation', Subscription: 'Subscription' };
+        const extensions: Partial<Record<RootKind, string>> = {};
         let pending: string | undefined;
         const ensure = (name: string, kind: GraphQLTypeDef['kind']): GraphQLTypeDef => {
             types[name] ??= { kind, fields: [], enumValues: [], possibleTypes: [] };
@@ -179,7 +180,7 @@ export class GraphQLParser {
                     if (sc.peekAfterIgnored() === '{') {
                         for (const f of sc.readFieldBlock(false, true)) {
                             const op = f.name === 'query' ? 'Query' : f.name === 'mutation' ? 'Mutation' : f.name === 'subscription' ? 'Subscription' : undefined;
-                            if (op) {roots[op] = f.type;}
+                            if (op) {(extension ? extensions : roots)[op] = f.type;}
                         }
                     }
                     break;
@@ -203,7 +204,7 @@ export class GraphQLParser {
             }
         }
 
-        return this.assemble(types, roots);
+        return this.assemble(types, {...roots, ...extensions});
     }
 
     /** Parse from introspection JSON (__schema format). */

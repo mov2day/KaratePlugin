@@ -99,7 +99,8 @@ function resolveSchema(node: any, ctx: Ctx, refStack: string[], objStack: any[],
         if (/^3\.1/.test(ctx.root.openapi) && Object.keys(node).length > 1) {
             const siblings = { ...node };
             delete siblings.$ref;
-            return mergeAllOf([resolved, resolveSchema(siblings, ctx, [...refStack, ref], objStack, depth + 1)]);
+            const parts = [resolved, resolveSchema(siblings, ctx, [...refStack, ref], objStack, depth + 1)];
+            return ctx.response ? {allOf: parts} : mergeAllOf(parts);
         }
         return resolved;
     }
@@ -141,7 +142,9 @@ function resolveNode(node: any, ctx: Ctx, refStack: string[], objStack: any[], d
         }
     }
 
-    if (Array.isArray(result.type)) {
+    if (ctx.response && Array.isArray(result.type) && result.type.filter(t => t !== 'null').length > 1) {
+        result['x-union-types'] = result.type;
+    } else if (Array.isArray(result.type)) {
         const types: string[] = result.type;
         const nonNull = types.find(t => t !== 'null');
         if (types.includes('null')) {
@@ -155,16 +158,31 @@ function resolveNode(node: any, ctx: Ctx, refStack: string[], objStack: any[], d
         }
     }
     if (Array.isArray(allOf) && allOf.length > 0) {
-        if (ctx.response && result.unevaluatedProperties !== undefined) {result.allOf = allOf.map(sub);}
-        else {result = mergeAllOf([...allOf.map(sub), result]);}
+        const parts = allOf.map(sub);
+        // Only disjoint, open object shapes can safely share a single properties map.
+        const keys = new Set<string>();
+        const plain = [...parts, result].every(part => (!part.type || part.type === 'object')
+            && Object.keys(part).every(key => ['type','properties','required','title','description','example'].includes(key))
+            && Object.keys(part.properties ?? {}).every(key => {
+                if (keys.has(key)) {return false;}
+                keys.add(key);
+                return true;
+            }));
+        if (ctx.response && !plain) {result.allOf = parts;}
+        else {result = mergeAllOf([...parts, result]);}
+    }
+    if (ctx.response) {
+        if (Array.isArray(oneOf)) {result.oneOf = oneOf.map(sub);}
+        if (Array.isArray(anyOf)) {result.anyOf = anyOf.map(sub);}
+        return result;
     }
     const choice = Array.isArray(oneOf) && oneOf.length ? 'oneOf' : Array.isArray(anyOf) && anyOf.length ? 'anyOf' : undefined;
     if (choice) {
         const alternatives = (choice === 'oneOf' ? oneOf : anyOf).map(sub);
         const first = alternatives[0];
-        if (!ctx.response) {result = mergeAllOf([first, result]);}
+        result = mergeAllOf([first, result]);
         result[choice] = alternatives;
-        if (!ctx.response) {result['x-note'] = `${choice}: first branch used`;}
+        result['x-note'] = `${choice}: first branch used`;
     }
     return result;
 }
@@ -482,11 +500,11 @@ export function buildOpenApiModel(api: any, sourceName: string): GenerationModel
                 if (pex !== undefined) {
                     pm.example = pex;
                 }
+                if (typeof p.style === 'string') {pm.style = p.style;}
+                if (typeof p.explode === 'boolean') {pm.explode = p.explode;}
                 if (p.in === 'path') {
                     pathParams.push(pm);
                 } else if (p.in === 'query') {
-                    if (typeof p.style === 'string') {pm.style = p.style;}
-                    if (typeof p.explode === 'boolean') {pm.explode = p.explode;}
                     queryParams.push(pm);
                 } else if (p.in === 'cookie') {
                     cookieParams.push(pm);

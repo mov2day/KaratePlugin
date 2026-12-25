@@ -71,6 +71,12 @@ export function suggestMode(key: PathSegment | undefined, value: unknown): Match
     return 'value';
 }
 
+// Compare JSON literals as data, outside Karate's marker interpreter.
+export function literalComparison(target: string, value: unknown): string {
+    const encoded = encodeURIComponent(JSON.stringify(value)).replace(/'/g, '%27');
+    return `(function eq(a,b){if(a===b)return true;if(!a||!b||typeof a!='object'||typeof b!='object'||Array.isArray(a)!=Array.isArray(b))return false;var keys=Object.keys(a);return keys.length==Object.keys(b).length && keys.every(k=>Object.keys(b).includes(k)&&eq(a[k],b[k]))})(${target},JSON.parse(decodeURIComponent('${encoded}')))`;
+}
+
 /** The assertion step text, without keyword. */
 export function matchStep(path: PathSegment[], value: unknown, mode: MatchMode): string {
     const target = jsPath('response', path);
@@ -82,6 +88,9 @@ export function matchStep(path: PathSegment[], value: unknown, mode: MatchMode):
     }
     if (typeof value === 'string' && value.startsWith('#')) {
         return `assert ${target} === ('#' + ${quoteString(value.slice(1))})`;
+    }
+    if (value && typeof value === 'object' && JSON.stringify(value).includes('"#')) {
+        return 'assert ' + literalComparison(target, maskDeep(value));
     }
     return `match ${target} == ${literal(value)}`;
 }

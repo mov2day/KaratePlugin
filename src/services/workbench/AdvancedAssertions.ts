@@ -1,4 +1,4 @@
-import { jsPath, literal, PathSegment, quoteString, suggestMode, typeMarker } from './AssertionBuilder';
+import { jsPath, literalComparison, literal, PathSegment, quoteString, suggestMode, typeMarker } from './AssertionBuilder';
 import { isSecretKey, isSecretValue, maskDeep } from './Redaction';
 
 /**
@@ -297,7 +297,7 @@ export function advancedStep(id: string, path: PathSegment[], value: unknown, pa
         case 'ignoreCase': guarded(true); return `match ${target} == ${marker(`#? _.toLowerCase() == ${jsString(param.toLowerCase())}`)}`;
         case 'oneOf': {
             guarded(true);
-            const allowed = param === value && param.includes(',') ? [param] : param.trimStart().startsWith('[') ? JSON.parse(param) : param.split(',').map(item => item.trim()).filter(item => item.length > 0);
+            const allowed = param === value ? [param] : param.trimStart().startsWith('[') ? JSON.parse(param) : param.split(',').map(item => item.trim()).filter(item => item.length > 0);
             if (!Array.isArray(allowed) || !allowed.length || !allowed.every(item => typeof item === 'string')) {
                 throw new Error('List at least one allowed value.');
             }
@@ -362,8 +362,7 @@ export function advancedStepFor(id: string, path: PathSegment[], value: unknown,
         const target = jsPath('response', path);
         const expected = parseJson(param);
         if (JSON.stringify(expected).includes('"#')) {
-            const encoded = encodeURIComponent(JSON.stringify(expected)).replace(/'/g, '%27');
-            return `assert ${target}.some(item => JSON.stringify(item) === decodeURIComponent('${encoded}'))`;
+            return `assert ${target}.some(item => ${literalComparison('item', expected)})`;
         }
         return `match ${target} contains ${literal(expected)}`;
     }

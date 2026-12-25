@@ -191,3 +191,28 @@ test('endpoint defined in a variable changes workload scope (E97)', { skip }, as
   assert.notEqual(first.scopeId, next.scopeId);
   assert.equal(next.delta, null);
 });
+
+test('D13 resolved endpoint from a file scopes live comparisons A→B→A', { skip }, async t => {
+  const { write, run } = fixture(t);
+  const hits=[];
+  const server=http.createServer((req,res)=>{
+    hits.push(req.url);
+    res.setHeader('content-type','application/json');
+    res.end('{"id":42}');
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  write('karate-mutation.json',{include:['suite'],gates:{maxDrop:0}});
+  write('suite/live.feature',["Feature: variable route","Scenario: request","* def endpoint = read('route.json').path",
+    "Given url 'http://127.0.0.1:"+server.address().port+"' + endpoint","When method get","Then status 200","And match response.id == 42"].join('\n'));
+  const trial=async path=>{
+    write('suite/route.json',{path});
+    return JSON.parse(await run(0,'--live','--trust'));
+  };
+  const a=await trial('/orders'), b=await trial('/shipments'), again=await trial('/orders');
+  assert.deepEqual(hits,['/orders','/shipments','/orders']);
+  assert.notEqual(a.scopeId,b.scopeId);
+  assert.equal(b.delta,null);
+  assert.equal(again.scopeId,a.scopeId);
+  assert.equal(again.delta,0);
+});

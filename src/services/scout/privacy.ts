@@ -37,7 +37,13 @@ export function allowedUrl(value: string, connection: Pick<ScoutConnection, 'all
 }
 
 export function redactText(value: string): string {
-    return value.replace(/<(password|passwd|credential|token|secret|api[-_]?key)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, REDACTED)
+    return value.replace(/((?:^|[?&;])([^?&;=\s]+)=)[^&;]*/g, (pair, prefix, key) => {
+        let name = key;
+        try { name = decodeURIComponent(key); } catch {return prefix + REDACTED;}
+        return SENSITIVE_KEY.test(name) ? prefix + REDACTED : pair;
+    }).replace(/<([\w.:-]+)\b[^>]*>[^<]*<\/\1\s*>/gi, (whole, name) => SENSITIVE_KEY.test(name) ? REDACTED : whole)
+        .replace(/([\w.:-]+)\s*=\s*(["'])(.*?)\2/gs, (whole, name) => SENSITIVE_KEY.test(name) ? REDACTED : whole)
+        .replace(/<(password|passwd|credential|token|secret|api[-_]?key)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, REDACTED)
         .replace(/((?:^|[?&;])(?:password|passwd|credential|token|secret|api[-_]?key|access_token)=)[^&;]*/gi, '$1' + REDACTED)
         .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, REDACTED)
         .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, REDACTED)

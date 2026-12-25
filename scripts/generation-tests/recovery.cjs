@@ -175,7 +175,7 @@ check('N07–09 GraphQL extensions, code points and path suffixes',()=>{
     assert.equal(endpointPath,'api/');
     const plan=gql.buildGraphQLPlan(api,{endpointPath,config:require('../../out/generation/config/GeneratorConfig').DEFAULT_GENERATOR_CONFIG});
     assert.match(JSON.stringify(plan.features), /🙂/);
-    assert.match(JSON.stringify(plan.features), /path 'api\/'/);
+    assert.match(JSON.stringify(plan.features), /url baseUrl \+ '\/api\/'/);
 });
 check('E133 a second evaluation of a recording cannot silently reset its baseline',()=>{
     const {runtimeCoverage,serviceBase}=service('recorder/RuntimeCoverage');
