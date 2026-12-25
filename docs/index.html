@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Karate Runner &amp; Workbench 2.5.1: free Karate for Cursor and VS Code</title>
-<meta name="description" content="Format Karate tests, complete response fields from OpenAPI and find tests affected by API changes. Free for VS Code, Cursor, Windsurf and VSCodium.">
+<title>Karate Runner &amp; Workbench 2.5.0: free Karate for Cursor and VS Code</title>
+<meta name="description" content="Format Karate features, preview OpenAPI assertions and trace contract changes to affected tests. Free for VS Code, Cursor, Windsurf and VSCodium.">
 <meta name="theme-color" content="#faf9f5">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Karate Runner &amp; Workbench 2.5.1">
-<meta property="og:description" content="Format Karate tests, complete response fields from OpenAPI and find tests affected by API changes. Free for VS Code, Cursor, Windsurf and VSCodium.">
+<meta property="og:title" content="Karate Runner &amp; Workbench 2.5.0">
+<meta property="og:description" content="Format Karate features, preview OpenAPI assertions and trace contract changes to affected tests. Free for VS Code, Cursor, Windsurf and VSCodium.">
 <meta property="og:image" content="https://mov2day.github.io/KaratePlugin/og.png">
 <meta property="og:url" content="https://mov2day.github.io/KaratePlugin/">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Karate Runner &amp; Workbench 2.5.1">
-<meta name="twitter:description" content="Format Karate tests, complete response fields from OpenAPI and find tests affected by API changes. Free for VS Code, Cursor, Windsurf and VSCodium.">
+<meta name="twitter:title" content="Karate Runner &amp; Workbench 2.5.0">
+<meta name="twitter:description" content="Format Karate features, preview OpenAPI assertions and trace contract changes to affected tests. Free for VS Code, Cursor, Windsurf and VSCodium.">
 <meta name="twitter:image" content="https://mov2day.github.io/KaratePlugin/og.png">
 <link rel="icon" href="icon.png">
 <style>
@@ -231,11 +231,11 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
 .mutate .caught{color:#a7e8cb}
 .extra,.caught,.remove,#presence:checked~.miss,#presence:checked+label .add{display:none}
 #presence:checked~.extra,#presence:checked~.caught,#presence:checked+label .remove{display:block}
-#roadmap .stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px;margin:32px 0}
+:is(#roadmap, #whats-new) .stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px;margin:32px 0}
 .stages article{border-top:2px solid var(--accent);padding-top:16px}
 .stages h3{margin:6px 0;font-size:21px;letter-spacing:-.03em}
 .stages p{color:var(--soft);margin:0}
-@media(max-width:800px){#roadmap .stages{grid-template-columns:1fr}}
+@media(max-width:800px){:is(#roadmap, #whats-new) .stages{grid-template-columns:1fr}}
 @media(max-width:420px){.sample>label{margin-left:10px;font-size:12px}}
 </style>
 </head>
@@ -252,7 +252,7 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
   <section class="intro">
     <div class="shell spread">
       <div>
-        <a class="version" href="#releases">Preview 2.5.1 &nbsp; ↓</a>
+        <a class="version" href="#whats-new">Preview 2.5.0 &nbsp; ↓</a>
         <h1>Write smarter. <span>Test deeper.</span></h1>
         <p>Format Karate tests and jump to shared features. Use OpenAPI to complete response fields and find the scenarios to review when your API changes.</p>
         <div class="actions">
@@ -310,6 +310,29 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
         </div>
       </div>
     </div>
+  </section>
+
+  <section class="block shell" id="whats-new">
+    <span class="kicker">What’s new in 2.5.0</span>
+    <h2>Which tests need to change?</h2>
+    <div class="stages">
+      <article>
+        <span class="kicker">Karate editor</span>
+        <h3>Follow a shared step</h3>
+        <p>Press F12 to open a called feature or Shift+F12 to find its callers. Review Quick Fixes as you type, preview renames and align tables on save.</p>
+      </article>
+      <article>
+        <span class="kicker">OpenAPI</span>
+        <h3>Write a response check</h3>
+        <p>Type <code>response.</code> to see fields from your contract and evaluated recordings. Preview assertions in a separate editor before adding them to a scenario.</p>
+      </article>
+      <article>
+        <span class="kicker">Contract impact</span>
+        <h3>Trace a changed operation</h3>
+        <p>Find affected scenarios, follow dependencies to their callers and see which recordings need a fresh coverage check. Accept the new baseline after review.</p>
+      </article>
+    </div>
+    <p><a href="https://github.com/mov2day/KaratePlugin#navigate-features-and-review-contract-changes">Set up OpenAPI in the editor →</a></p>
   </section>
 
   <section class="shell" id="record">
@@ -491,7 +514,7 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
     <h2>What’s next for Karate Runner &amp; Workbench?</h2>
     <div class="stages">
       <article><span class="kicker">Next</span><h3>Advanced refactoring</h3><p>Extract reusable setup and convert repeated scenarios to outlines.</p></article>
-      <article><span class="kicker">Next</span><h3>Inline diagnostics</h3><p>Catch errors in <code>match</code> expressions and embedded JavaScript as you type.</p></article>
+      <article><span class="kicker">Next</span><h3>Deeper expression diagnostics</h3><p>Catch errors in <code>match</code> expressions and embedded JavaScript as you type.</p></article>
       <article><span class="kicker">Later</span><h3>Debug across languages</h3><p>Set breakpoints inside embedded JavaScript. Step from a Karate scenario into a Java helper, or start in a Java runner and stop inside the feature.</p></article>
     </div>
     <p>Which workflow would save you the most time? <a href="https://github.com/mov2day/KaratePlugin/issues/new">Suggest a feature on GitHub</a></p>
@@ -500,7 +523,7 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
   <section class="block shell" id="releases">
     <h2>Recent releases</h2>
     <ul class="log">
-      <li><b>2.5.1</b><p>Format features, follow dependencies and review OpenAPI changes in your editor. Get more reliable generated tests, clearer coverage and mutation reports, and improved credential masking.</p><span>Release candidate</span></li>
+      <li><b>2.5.0</b><p><a href="#whats-new">Explore the new editor and OpenAPI tools</a> for formatting, navigation, assertion previews and contract impact review. This version also improves generation, mutation comparisons, reporting and credential masking.</p><span>Release candidate</span></li>
       <li><b>2.4.0</b><p>Replay up to 100 changes per capture across JSON, HTTP metadata, OpenAPI and business rules. Trace catches to assertion lines, test dependencies and compare matching mutation sets in CI. <a href="https://github.com/mov2day/KaratePlugin/blob/main/docs/workbench.md#run-the-included-example">Try a saved fixture ↗</a></p><time datetime="2026-12-16">16 December 2026</time></li>
       <li><b>2.3.0</b><p>Import cURL from Chrome or Postman, choose assertions from JSON and compare recorded calls with OpenAPI. Ambiguous routes stay unknown while unrelated gaps remain available to draft.</p><time datetime="2026-12-12">12 December 2026</time></li>
       <li><b>2.2.0</b><p>Run recording and the Run Inspector, comparison with the last passing run, mocks from runs, Gradle and CI support.</p><time datetime="2026-12-02">December 2026</time></li>
