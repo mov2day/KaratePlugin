@@ -32,14 +32,16 @@ test('D01–08 compare both generated modes to expanded schema oracle', async ()
                 const expected=id==='multi-of-floating' ? true : oracle;
                 assert.equal(new Function('return ('+fn+')')()(body),expected,id);
                 const i=evaluated++;
-                fs.writeFileSync(path.join(cwd,i+'.json'),JSON.stringify(body));
+                // Reading .json through Karate evaluates embedded expressions such as #(1+1).
+                // Parse raw text so the validator receives the same data as an HTTP response.
+                fs.writeFileSync(path.join(cwd,i+'.txt'),JSON.stringify(body));
                 lines.push('Scenario: '+id+' '+i);
                 if (inlineSchemas) {lines.push('* def validateResponse =','"""',fn,'"""');}
                 else {
                     fs.writeFileSync(path.join(cwd,i+'.js'),fn);
                     lines.push("* def validateResponse = read('"+i+".js')");
                 }
-                lines.push("* def sample = read('"+i+".json')","* assert validateResponse(sample) == "+expected);
+                lines.push("* def sample = JSON.parse(read('"+i+".txt'))","* assert validateResponse(sample) == "+expected);
             }
         }
         assert.equal(evaluated,272);
