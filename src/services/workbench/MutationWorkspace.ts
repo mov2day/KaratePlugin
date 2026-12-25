@@ -165,9 +165,13 @@ export async function runWorkspace(folder: string, options: Options) {
                         const names = new Set(routes.flatMap(step => step.text.replace(/(['"]).*?\1/g, '').match(/[a-z_$][\w$]*/gi) ?? []));
                         const inputs: string[] = [];
                         for (const route of routes) {
-                            for (const [, fn, arg] of route.text.matchAll(/\b(read|karate\.get)\(\s*['"]([^'"]+)['"]/g)) {
+                            for (const [, fn, literal, variable] of route.text.matchAll(/\b(read|karate\.get)\(\s*(?:['"]([^'"]+)['"]|([\w$]+)\s*\))/g)) {
+                                const arg = literal ?? frame.variables[variable];
+                                if (typeof arg !== 'string') {throw new Error('Unresolved route dependency');}
                                 if (fn === 'karate.get') {names.add(arg.split('.')[0]); continue;}
-                                const source = path.resolve(path.dirname(feature), arg);
+                                const source = arg.startsWith('classpath:')
+                                    ? path.resolve(root, arg.slice(10).replace(/^\/+/, ''))
+                                    : path.resolve(path.dirname(feature), arg.replace(/^this:/, ''));
                                 inputs.push(fingerprint(fs.readFileSync(local(root, source), 'utf8')));
                             }
                         }

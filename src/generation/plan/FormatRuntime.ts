@@ -82,7 +82,7 @@ function uri(str) {
 const BYTE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/gm;
 function byte(str) {
     BYTE.lastIndex = 0;
-    return BYTE.test(str);
+    return str === '' || BYTE.test(str);
 }
 const Z_ANCHOR = /[^\\]\\Z/;
 function regex(str) {

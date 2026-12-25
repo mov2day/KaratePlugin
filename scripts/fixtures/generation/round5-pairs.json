@@ -1,0 +1,1057 @@
+[
+    {
+        "id": "byte-multiline-prefix",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "byte"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "cGFyY2Vs"
+        },
+        "oracle": true
+    },
+    {
+        "id": "byte-multiline-prefix",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "byte"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "cGFyY2Vs\n!bad!"
+        },
+        "oracle": true
+    },
+    {
+        "id": "byte-multiline-suffix",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "byte"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "YQ=="
+        },
+        "oracle": true
+    },
+    {
+        "id": "byte-multiline-suffix",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "byte"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "!bad!\nYQ=="
+        },
+        "oracle": true
+    },
+    {
+        "id": "byte-invalid-padding",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "byte"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "YQ=="
+        },
+        "oracle": true
+    },
+    {
+        "id": "byte-invalid-padding",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "byte"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "YQ==="
+        },
+        "oracle": false
+    },
+    {
+        "id": "byte-illegal-linebreak",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "byte"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "YWJjZA=="
+        },
+        "oracle": true
+    },
+    {
+        "id": "byte-illegal-linebreak",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "byte"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "YWJj\nZA=="
+        },
+        "oracle": true
+    },
+    {
+        "id": "byte-empty",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "byte"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": ""
+        },
+        "oracle": true
+    },
+    {
+        "id": "byte-empty",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "byte"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "!"
+        },
+        "oracle": false
+    },
+    {
+        "id": "date-time-offset",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "2024-12-01T10:00:00-03:30"
+        },
+        "oracle": true
+    },
+    {
+        "id": "date-time-offset",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "2024-12-01T10:00:00+99:99"
+        },
+        "oracle": false
+    },
+    {
+        "id": "date-time-leap-zone",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "2016-12-31T23:59:60Z"
+        },
+        "oracle": true
+    },
+    {
+        "id": "date-time-leap-zone",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "2017-01-01T23:59:61Z"
+        },
+        "oracle": false
+    },
+    {
+        "id": "hostname-length",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "hostname"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "a.example"
+        },
+        "oracle": true
+    },
+    {
+        "id": "hostname-length",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "hostname"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.test"
+        },
+        "oracle": false
+    },
+    {
+        "id": "hostname-invalid-label",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "hostname"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "xn--bcher-kva.example"
+        },
+        "oracle": true
+    },
+    {
+        "id": "hostname-invalid-label",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "hostname"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "foo-.example"
+        },
+        "oracle": false
+    },
+    {
+        "id": "email-format",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "email"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "parcel@example.test"
+        },
+        "oracle": true
+    },
+    {
+        "id": "email-format",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "email"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "no-at-sign"
+        },
+        "oracle": false
+    },
+    {
+        "id": "uuid-format",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "123e4567-e89b-12d3-a456-426614174000"
+        },
+        "oracle": true
+    },
+    {
+        "id": "uuid-format",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "not-a-uuid"
+        },
+        "oracle": false
+    },
+    {
+        "id": "nested-uuid",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
+                    }
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": [
+                "123e4567-e89b-12d3-a456-426614174000"
+            ]
+        },
+        "oracle": true
+    },
+    {
+        "id": "nested-uuid",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
+                    }
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": [
+                "not-a-uuid"
+            ]
+        },
+        "oracle": false
+    },
+    {
+        "id": "nested-marker-enum",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "array",
+                    "items": {
+                        "enum": [
+                            "plain",
+                            "#number"
+                        ]
+                    }
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": [
+                "#number"
+            ]
+        },
+        "oracle": true
+    },
+    {
+        "id": "nested-marker-enum",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "array",
+                    "items": {
+                        "enum": [
+                            "plain",
+                            "#number"
+                        ]
+                    }
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": [
+                42
+            ]
+        },
+        "oracle": false
+    },
+    {
+        "id": "union-marker-object",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "anyOf": [
+                        {
+                            "enum": [
+                                {
+                                    "a": "#number"
+                                },
+                                "plain"
+                            ]
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": {
+                "a": "#number"
+            }
+        },
+        "oracle": true
+    },
+    {
+        "id": "union-marker-object",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "anyOf": [
+                        {
+                            "enum": [
+                                {
+                                    "a": "#number"
+                                },
+                                "plain"
+                            ]
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": {
+                "a": 42
+            }
+        },
+        "oracle": false
+    },
+    {
+        "id": "pattern-child-marker",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "object",
+                    "patternProperties": {
+                        "^x": {
+                            "enum": [
+                                "#number",
+                                "plain"
+                            ]
+                        }
+                    }
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": {
+                "x1": "#number"
+            }
+        },
+        "oracle": true
+    },
+    {
+        "id": "pattern-child-marker",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "object",
+                    "patternProperties": {
+                        "^x": {
+                            "enum": [
+                                "#number",
+                                "plain"
+                            ]
+                        }
+                    }
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": {
+                "x1": 42
+            }
+        },
+        "oracle": false
+    },
+    {
+        "id": "false-nested-array",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "array",
+                    "items": false
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": []
+        },
+        "oracle": true
+    },
+    {
+        "id": "false-nested-array",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "array",
+                    "items": false
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": [
+                1
+            ]
+        },
+        "oracle": false
+    },
+    {
+        "id": "false-nested-additional",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "object",
+                    "additionalProperties": false
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": {}
+        },
+        "oracle": true
+    },
+    {
+        "id": "false-nested-additional",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "object",
+                    "additionalProperties": false
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": {
+                "x": 1
+            }
+        },
+        "oracle": false
+    },
+    {
+        "id": "type-null-list",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": [
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": null
+        },
+        "oracle": true
+    },
+    {
+        "id": "type-null-list",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": [
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "null"
+        },
+        "oracle": false
+    },
+    {
+        "id": "format-unsupported-mixed",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uri-template"
+                    }
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": [
+                "/parcel/{id}"
+            ]
+        },
+        "oracle": true
+    },
+    {
+        "id": "format-unsupported-mixed",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uri-template"
+                    }
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": [
+                "/parcel/{"
+            ]
+        },
+        "oracle": false
+    },
+    {
+        "id": "root-false",
+        "schema": false,
+        "body": null,
+        "oracle": false
+    },
+    {
+        "id": "root-false",
+        "schema": false,
+        "body": {},
+        "oracle": false
+    },
+    {
+        "id": "root-true",
+        "schema": true,
+        "body": 1,
+        "oracle": true
+    },
+    {
+        "id": "root-true",
+        "schema": true,
+        "body": {},
+        "oracle": true
+    },
+    {
+        "id": "regex-z",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "regex"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "^abc$"
+        },
+        "oracle": true
+    },
+    {
+        "id": "regex-z",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "regex"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "a\\Z"
+        },
+        "oracle": false
+    },
+    {
+        "id": "regex-parenthesis",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "regex"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "(?:abc)"
+        },
+        "oracle": true
+    },
+    {
+        "id": "regex-parenthesis",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "format": "regex"
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "("
+        },
+        "oracle": false
+    },
+    {
+        "id": "maxLength-unicode",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "maxLength": 1
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "\ud83d\ude00"
+        },
+        "oracle": true
+    },
+    {
+        "id": "maxLength-unicode",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "maxLength": 1
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "\ud83d\ude00\ud83d\ude00"
+        },
+        "oracle": false
+    },
+    {
+        "id": "maxLength-combining",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "maxLength": 1
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "\u00e9"
+        },
+        "oracle": true
+    },
+    {
+        "id": "maxLength-combining",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string",
+                    "maxLength": 1
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": "e\u0301"
+        },
+        "oracle": false
+    },
+    {
+        "id": "required-oneof-array",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "array",
+                    "items": {
+                        "oneOf": [
+                            {
+                                "required": [
+                                    "a"
+                                ]
+                            },
+                            {
+                                "required": [
+                                    "b"
+                                ]
+                            }
+                        ]
+                    }
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": [
+                {
+                    "a": 1
+                }
+            ]
+        },
+        "oracle": true
+    },
+    {
+        "id": "required-oneof-array",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "array",
+                    "items": {
+                        "oneOf": [
+                            {
+                                "required": [
+                                    "a"
+                                ]
+                            },
+                            {
+                                "required": [
+                                    "b"
+                                ]
+                            }
+                        ]
+                    }
+                }
+            },
+            "required": [
+                "value"
+            ]
+        },
+        "body": {
+            "value": [
+                {
+                    "a": 1,
+                    "b": 2
+                }
+            ]
+        },
+        "oracle": false
+    }
+]

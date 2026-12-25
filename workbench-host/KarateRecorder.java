@@ -146,7 +146,13 @@ public class KarateRecorder {
             String text = (String) value;
             for (String[] forms : secrets) {
                 // Bodies are JSON text, so a secret can also appear in its escaped form.
-                text = text.replace(forms[0], MASK).replace(forms[1], MASK);
+                if (forms[0].length() < MIN_REMEMBERED_SECRET) {
+                    if (text.equals(forms[0])) {return MASK;}
+                    // Only whole JSON string values, never keys or substrings of ordinary text.
+                    text = text.replaceAll("\"" + Pattern.quote(forms[1]) + "\"(?=\\s*[,}\\]])", "\"" + MASK + "\"");
+                } else {
+                    text = text.replace(forms[0], MASK).replace(forms[1], MASK);
+                }
             }
             return text;
         }

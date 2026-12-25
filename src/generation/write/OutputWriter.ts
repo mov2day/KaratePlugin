@@ -97,7 +97,14 @@ export const OutputWriter = {
                     for (const support of report.sideBySide) {
                         if (support.path.endsWith('.feature')) {continue;}
                         content = content.replace(/"""[\s\S]*?"""|#[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|(\bread\(\s*['"]classpath:)([^'"]+)(['"]\s*\))/g, (original, prefix, ref, suffix) => {
-                            if (!prefix) {return original;}
+                            if (!prefix) {
+                                // Only an entire quoted Karate expression is executable.
+                                if (!/^(['"])##?\(\s*read\([\s\S]*\)\1$/.test(original)) {return original;}
+                                return original.replace(/^(["']##?\(\s*read\(\s*['"]classpath:)([^'"]+)(['"]\s*\))/,
+                                    (match: string, before: string, target: string, after: string) =>
+                                        support.path === target || support.path.endsWith('/' + target)
+                                            ? before + support.generatedPath.slice(support.path.length - target.length) + after : match);
+                            }
                             if (support.path !== ref && !support.path.endsWith('/' + ref)) {return original;}
                             return prefix + support.generatedPath.slice(support.path.length - ref.length) + suffix;
                         });

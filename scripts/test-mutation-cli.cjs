@@ -205,10 +205,12 @@ test('D13 resolved endpoint from a file scopes live comparisons A→B→A', { sk
   write('karate-mutation.json',{include:['suite'],gates:{maxDrop:0}});
   const trial=async path=>{
     write('suite/route.json',{path});
+    write('suite/route.txt',path);
+    write('route.txt',path);
     return JSON.parse(await run(0,'--live','--trust'));
   };
-  for (const expression of ["endpoint","read('route.json').path"]) {
-  write('suite/live.feature',["Feature: variable route","Scenario: request","* def endpoint = read('route.json').path",
+  for (const expression of ["endpoint","read('route.json').path","read('classpath:route.txt')","read('this:route.txt')","read(filename)"]) {
+  write('suite/live.feature',["Feature: variable route","Scenario: request","* def filename = 'route.txt'","* def endpoint = read('route.json').path",
     "Given url 'http://127.0.0.1:"+server.address().port+"' + "+expression,"When method get","Then status 200","And match response.id == 42"].join('\n'));
   hits.length=0;
   const a=await trial('/orders'), b=await trial('/shipments'), again=await trial('/orders');

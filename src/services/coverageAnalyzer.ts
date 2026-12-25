@@ -294,7 +294,11 @@ Focus on:
             const unit = indexUnit(featureFile, content);
             // Only literal Examples rows prove a concrete outline path.
             for (const outline of unit.symbols.filter(sym => sym.kind === 'outline')) {
-                const lines = content.split(/\r?\n/).slice(outline.line + 1);
+                let inDoc = false;
+                const lines = content.split(/\r?\n/).slice(outline.line + 1).map(line => {
+                    if (line.trim().startsWith('"""')) {inDoc = !inDoc; return line;}
+                    return inDoc ? '' : line;
+                });
                 const end = lines.findIndex(line => /^\s*(?:Scenario(?: Outline)?|Background|Rule):/i.test(line));
                 const block = end < 0 ? lines : lines.slice(0, end);
                 const start = block.findIndex(line => /^\s*Examples:/i.test(line));

@@ -8,8 +8,8 @@ import type { JsonSchema } from '../model/TestModel';
 export function needsValidator(schema: JsonSchema): boolean {
     const json = JSON.stringify(schema);
     return /"(?:allOf|x-union-types|patternProperties|propertyNames|unevaluatedProperties|unevaluatedItems|anyOf|oneOf|dependentSchemas|dependentRequired|if|not|prefixItems|contains|minProperties|maxProperties|multipleOf)"\s*:/.test(json)
-        || /"additionalProperties":\{|"enum":\s*\[\s*[[{]|"format":"(?:date|date-time|time|duration|ipv4|ipv6|uri|uri-reference|uri-template|json-pointer|relative-json-pointer|regex|byte)"|"uniqueItems":true|"pattern":|"const":"#/.test(json)
-        || /"additionalProperties":false|"const":[[{]/.test(json)
+        || /"additionalProperties":\{|"enum":\s*\[\s*[[{]|"format":"(?:date|date-time|time|duration|ipv4|ipv6|uri|uri-reference|uri-template|json-pointer|relative-json-pointer|regex|byte|hostname)"|"uniqueItems":true|"pattern":|"const":"#/.test(json)
+        || /"items":false|"additionalProperties":false|"const":[[{]/.test(json)
         || (Array.isArray(schema.enum) && schema.enum.some((v: unknown) => (v !== null && typeof v === 'object') || (typeof v === 'string' && v.startsWith('#'))))
         || (schema.items && typeof schema.items === 'object' && needsValidator(schema.items as JsonSchema))
         || schema.type === 'null'

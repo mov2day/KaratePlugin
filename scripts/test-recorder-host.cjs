@@ -17,10 +17,10 @@ function startServer() {
     req.resume();
     req.on('end', () => {
       const json = (code, body) => {
-        res.writeHead(code, { 'content-type': 'application/json', 'set-cookie': 'sid=abc123' });
+        res.writeHead(code, { 'content-type': 'application/json', 'set-cookie': req.url === '/login' ? 'session=a' : 'sid=abc123' });
         res.end(JSON.stringify(body));
       };
-      if (req.url === '/login') { return json(200, { token: 'eyJhbGciOi.abc.def', user: 'amy' }); }
+      if (req.url === '/login') { return json(200, { token: 'eyJhbGciOi.abc.def', user: 'amy', parcel: 'warehouse', note: 'a' }); }
       if (req.url === '/badlogin') { return json(401, { error: 'nope' }); }
       if (req.url.startsWith('/users/1')) { return json(200, { id: 1, name: 'Amy', password: 'hunter2', discount: 0 }); }
       if (req.url === '/png') {
@@ -151,6 +151,8 @@ for (const mode of ['standalone host', 'karate --listener']) describe(`KarateRec
     assert.equal(ex.response.status, 200);
     assert.equal(ex.response.bodyState, 'ok');
     assert.equal(JSON.parse(ex.response.body).user, 'amy');
+    assert.equal(JSON.parse(ex.response.body).parcel, 'warehouse');
+    assert.equal(JSON.parse(ex.response.body).note, '••••••');
   });
 
   test('nests called features under the calling step', () => {

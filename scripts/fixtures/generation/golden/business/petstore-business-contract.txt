@@ -31,7 +31,7 @@ Feature: Pets API
     When method get
     Then status 200
     And match header Content-Type == '#regex (?i)application/json *(;.*)?'
-    * def validateResponse = read('classpath:schemas/validate-de860fd1427b6266.js')
+    * def validateResponse = read('classpath:schemas/validate-20b343eb83669e8c.js')
     Then assert validateResponse(response)
 
   @positive @op=createPet @domain=pets
@@ -44,7 +44,7 @@ Feature: Pets API
     When method post
     Then status 201
     And match header Content-Type == '#regex (?i)application/json *(;.*)?'
-    * def validateResponse = read('classpath:schemas/validate-2797fea731c2b165.js')
+    * def validateResponse = read('classpath:schemas/validate-09d214540c975df7.js')
     Then assert validateResponse(response)
 
   @edge @op=createPet @domain=pets
@@ -58,7 +58,7 @@ Feature: Pets API
     When method post
     Then status 201
     And match header Content-Type == '#regex (?i)application/json *(;.*)?'
-    * def validateResponse = read('classpath:schemas/validate-2797fea731c2b165.js')
+    * def validateResponse = read('classpath:schemas/validate-09d214540c975df7.js')
     Then assert validateResponse(response)
 
     Examples:
@@ -109,7 +109,7 @@ Feature: Pets API
     When method get
     Then status 200
     And match header Content-Type == '#regex (?i)application/json *(;.*)?'
-    * def validateResponse = read('classpath:schemas/validate-2797fea731c2b165.js')
+    * def validateResponse = read('classpath:schemas/validate-09d214540c975df7.js')
     Then assert validateResponse(response)
     Given path 'pets', petId
     When method delete
@@ -144,7 +144,7 @@ Feature: Pets API
     When method put
     Then status 200
     And match header Content-Type == '#regex (?i)application/json *(;.*)?'
-    * def validateResponse = read('classpath:schemas/validate-2797fea731c2b165.js')
+    * def validateResponse = read('classpath:schemas/validate-09d214540c975df7.js')
     Then assert validateResponse(response)
     Given path 'pets', petId
     When method delete
@@ -169,7 +169,7 @@ Feature: Pets API
     When method put
     Then status 200
     And match header Content-Type == '#regex (?i)application/json *(;.*)?'
-    * def validateResponse = read('classpath:schemas/validate-2797fea731c2b165.js')
+    * def validateResponse = read('classpath:schemas/validate-09d214540c975df7.js')
     Then assert validateResponse(response)
     Given path 'pets', petId
     When method delete
@@ -204,7 +204,7 @@ Feature: Pets API
     When method post
     Then status 200
     And match header Content-Type == '#regex (?i)application/json *(;.*)?'
-    * def validateResponse = read('classpath:schemas/validate-2797fea731c2b165.js')
+    * def validateResponse = read('classpath:schemas/validate-09d214540c975df7.js')
     Then assert validateResponse(response)
 
 ### pets/pets-crud.feature
@@ -225,7 +225,7 @@ Feature: Pets API - CRUD lifecycle
     When method post
     Then status 201
     And match header Content-Type == '#regex (?i)application/json *(;.*)?'
-    * def validateResponse = read('classpath:schemas/validate-2797fea731c2b165.js')
+    * def validateResponse = read('classpath:schemas/validate-09d214540c975df7.js')
     Then assert validateResponse(response)
     And match response.name == payload.name
     And match response.status == payload.status
@@ -235,7 +235,7 @@ Feature: Pets API - CRUD lifecycle
     When method get
     Then status 200
     And match header Content-Type == '#regex (?i)application/json *(;.*)?'
-    * def validateResponse = read('classpath:schemas/validate-2797fea731c2b165.js')
+    * def validateResponse = read('classpath:schemas/validate-09d214540c975df7.js')
     Then assert validateResponse(response)
     And match response.name == payload.name
     And match response.status == payload.status
@@ -247,7 +247,7 @@ Feature: Pets API - CRUD lifecycle
     When method put
     Then status 200
     And match header Content-Type == '#regex (?i)application/json *(;.*)?'
-    * def validateResponse = read('classpath:schemas/validate-2797fea731c2b165.js')
+    * def validateResponse = read('classpath:schemas/validate-09d214540c975df7.js')
     Then assert validateResponse(response)
     And match response.name == updatePayload.name
     And match response.status == updatePayload.status
@@ -332,7 +332,7 @@ Feature: Pets API - CRUD lifecycle
     And request updatePayload
     When method put
     Then status 200
-    * def validateResponse = read('classpath:schemas/validate-2797fea731c2b165.js')
+    * def validateResponse = read('classpath:schemas/validate-09d214540c975df7.js')
     Then assert validateResponse(response)
     And match response.name == updatePayload.name
     And match response.status == updatePayload.status
@@ -341,7 +341,7 @@ Feature: Pets API - CRUD lifecycle
     And request updatePayload
     When method put
     Then status 200
-    * def validateResponse = read('classpath:schemas/validate-2797fea731c2b165.js')
+    * def validateResponse = read('classpath:schemas/validate-09d214540c975df7.js')
     Then assert validateResponse(response)
     And match response.name == updatePayload.name
     And match response.status == updatePayload.status
@@ -532,7 +532,7 @@ Feature: Toys API - CRUD lifecycle
   "total": "##number? _ % 1 == 0"
 }
 
-### schemas/validate-2797fea731c2b165.js
+### schemas/validate-09d214540c975df7.js
 function fn(value) {
 var module = {exports:{}};
 /*
@@ -618,7 +618,7 @@ function uri(str) {
 const BYTE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/gm;
 function byte(str) {
     BYTE.lastIndex = 0;
-    return BYTE.test(str);
+    return str === '' || BYTE.test(str);
 }
 const Z_ANCHOR = /[^\\]\\Z/;
 function regex(str) {
@@ -780,7 +780,7 @@ validate20.evaluated = {"props":{"id":true,"name":true,"status":true,"tag":true,
 return module.exports(JSON.parse(JSON.stringify(value)));
 }
 
-### schemas/validate-de860fd1427b6266.js
+### schemas/validate-20b343eb83669e8c.js
 function fn(value) {
 var module = {exports:{}};
 /*
@@ -866,7 +866,7 @@ function uri(str) {
 const BYTE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/gm;
 function byte(str) {
     BYTE.lastIndex = 0;
-    return BYTE.test(str);
+    return str === '' || BYTE.test(str);
 }
 const Z_ANCHOR = /[^\\]\\Z/;
 function regex(str) {

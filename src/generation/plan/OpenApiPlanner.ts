@@ -583,6 +583,7 @@ class Planner {
         const names = [...new Set([...op.pathParams.map(p => p.name), ...[...op.path.matchAll(/\{([^}]+)\}/g)].map(m => m[1])])];
         const vars = new Map<string, string>();
         const reserved = new Set([pv, 'url', 'path', 'method', 'response', 'request', 'karate', 'baseUrl', 'status', 'header', 'param', 'var', 'class', 'function', 'return']);
+        const encoded = new Set<string>();
         for (const name of names) {
             const param = op.pathParams.find(p => p.name === name);
             const base = varName(name, this.style);
@@ -590,7 +591,16 @@ class Planner {
             for (let i = 2; reserved.has(v); i++) {v = base + i;}
             vars.set(name, v);
             reserved.add(v);
-            const expr = o.pathExprs?.[name] ?? jsLiteral(serializeParam(param?.example ?? valueFor(param?.schema ?? { type: 'integer' }, name), name, param?.style, param?.explode));
+            let value = param?.example ?? valueFor(param?.schema ?? { type: 'integer' }, name);
+            if (!o.pathExprs?.[name] && JSON.stringify(value)?.includes('/')) {
+                // Escape data before adding label, matrix and collection separators.
+                const escape = (v: unknown) => encodeURIComponent(String(v));
+                encoded.add(v);
+                value = Array.isArray(value) ? value.map(escape) : isObj(value)
+                    ? Object.fromEntries(Object.entries(value).map(([k, x]) => [escape(k), escape(x)]))
+                    : escape(value);
+            }
+            const expr = o.pathExprs?.[name] ?? jsLiteral(serializeParam(value, name, param?.style, param?.explode));
             if (expr !== v) {defs.push(st('*', `def ${v} = ${expr}`));}
         }
         const hasBody = !o.noBody && op.body !== undefined;
@@ -602,11 +612,11 @@ class Planner {
             request.push([`url ${server}`]);
         }
         const segments = op.path.split('/').filter(Boolean);
-        if (op.pathParams.some(p => String(p.example ?? p.schema.default ?? '').includes('/'))) {
+        if (encoded.size) {
             const base = op.serverUrl ? request.pop()![0].slice(4) : this.config.config.urlVariable;
             const parts = segments.map(segment => {
                 const expr = this.segmentExpr(segment, vars);
-                return segment.includes('{') ? `encodeURIComponent(${expr})` : expr;
+                return segment.includes('{') && !encoded.has(expr) ? `encodeURIComponent(${expr})` : expr;
             });
             request.push([`url ${base} + '/' + ${parts.join(" + '/' + ")}`]);
         } else if (segments.length > 0) {request.push([`path ${segments.map(s => this.segmentExpr(s, vars)).join(', ')}`]);}
@@ -631,7 +641,10 @@ class Planner {
         for (const cookie of op.cookieParams ?? []) {
             if (!cookie.required) {continue;}
             const value = cookie.example ?? valueFor(cookie.schema, cookie.name);
-            if (isObj(value) && !Array.isArray(value) && cookie.explode !== false) {
+            if (Array.isArray(value) && cookie.explode === true) {
+                const pairs = value.map(item => encodeURIComponent(cookie.name) + '=' + encodeURIComponent(String(item)));
+                request.push([`header Cookie = ${jsLiteral(pairs.join('; '))}`]);
+            } else if (isObj(value) && !Array.isArray(value) && cookie.explode !== false) {
                 for (const [key, child] of Object.entries(value)) {request.push([`cookie ${quote(key)} = ${jsLiteral(child)}`]);}
             } else {
                 request.push([`cookie ${quote(cookie.name)} = ${jsLiteral(serializeParam(value, cookie.name))}`]);

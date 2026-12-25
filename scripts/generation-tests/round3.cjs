@@ -16,7 +16,7 @@ test('D01–08 compare both generated modes to expanded schema oracle', async ()
     const lines=['Feature: generated validators'];
     let evaluated=0, markers=0;
     try {
-        for (const {id,schema,body,oracle} of [...require('../fixtures/generation/deep-response-pairs.json'), ...require('../fixtures/generation/round4-pairs.json')]) {
+        for (const {id,schema,body,oracle} of [...require('../fixtures/generation/deep-response-pairs.json'), ...require('../fixtures/generation/round4-pairs.json'), ...require('../fixtures/generation/round5-pairs.json')]) {
             for (const inlineSchemas of [false,true]) {
                 const model=buildOpenApiModel({openapi:'3.1.0', paths:{'/probe':{get:{responses:{200:{content:{'application/json':{schema}}}}}}}},'probe');
                 const plan=planOpenApi(model,config,{inlineSchemas});
@@ -24,7 +24,7 @@ test('D01–08 compare both generated modes to expanded schema oracle', async ()
                 assert.ok(!scenario.draftReason,id);
                 const fn=plan.files.find(f=>f.path.endsWith('.js'))?.content ?? scenario.steps.find(t=>t.text==='def validateResponse =')?.docString;
                 if (!fn) {
-                    assert.ok(['control','format-email-invalid','hostname'].includes(id),id);
+                    assert.ok(['control','format-email-invalid','email-format','uuid-format','nested-uuid','root-true','maxLength-unicode','maxLength-combining'].includes(id),id);
                     markers++;
                     continue;
                 }
@@ -45,8 +45,8 @@ test('D01–08 compare both generated modes to expanded schema oracle', async ()
                 lines.push("* assert validateResponse(JSON.parse(read('"+i+".txt'))) == "+expected);
             }
         }
-        assert.equal(evaluated,272);
-        assert.equal(markers,16);
+        assert.equal(evaluated,356);
+        assert.equal(markers,36);
         if (process.env.KARATE_TEST_JAR) {
             fs.writeFileSync(path.join(cwd,'expanded.feature'),lines.join('\n'));
             const r=require('node:child_process').spawnSync('java',['-jar',path.resolve(process.env.KARATE_TEST_JAR),'run','-o','reports','expanded.feature'],
@@ -89,9 +89,10 @@ test('E149 point regenerated readers at unedited sidecars',()=>{
     const data=new Map([['src/data/input.json','edited']]);
     const api={exists:p=>data.has(p),write:(p,t)=>data.set(p,t),read:p=>data.get(p)};
     OutputWriter.write([{owner:'generated',path:'src/data/input.json',content:'{}'},
-        {owner:'generated',path:'src/main.feature',content:"Feature: f\nScenario: send\n* def x = read('classpath:data/input.json')\n* def payload = \"read('classpath:data/input.json')\""}],api,new Map(),{generatorVersion:'2.5.0'});
+        {owner:'generated',path:'src/main.feature',content:"Feature: f\nScenario: send\n* def x = read('classpath:data/input.json')\n* def payload = \"read('classpath:data/input.json')\"\n* request { value: \"#(read('classpath:data/input.json').value)\" }"}],api,new Map(),{generatorVersion:'2.5.0'});
     assert.equal(data.get('src/data/input.json'),'edited');
     assert.match(data.get('src/main.feature'),/classpath:data\/input.generated.json/);
+    assert.ok(data.get('src/main.feature').includes("#(read('classpath:data/input.generated.json').value)"));
     assert.ok(data.get('src/main.feature').includes(`payload = "read('classpath:data/input.json')"`));
 });
 
@@ -159,6 +160,31 @@ test('Round 4 literal membership and duplicates',()=>{
         assert.equal(check(['#number','#number']),true);
         assert.equal(check(['#number']),mode==='containsAny');
         assert.equal(check([42,42]),false);
+    }
+});
+test('Round 5 multipart preambles, encoded names and nested JSON',()=>{
+    for (const [field,data] of [['%70assword','canary'],['metadata','{"password":"canary"}']]) {
+        const input = 'preamble\r\n--xyz\r\nContent-Disposition: form-data; name="'+field+'"\r\n\r\n'+data+'\r\n--xyz--';
+        assert.doesNotMatch(service('scout/privacy').sanitizeBody(input),/canary/);
+    }
+});
+test('Round 5 effective Postman keys guard generated steps and collection evidence',()=>{
+    const api=require('../../out/generation/adapters/postman');
+    for (const [field,pre] of [['api_key',''],['old',"pm.environment.set('field','password');"],['old',"pm.environment.unset('field');"],['old',"pm.environment.set('field','new');"]]) {
+        const collection={info:{name:'probe'},variable:[{key:'field',value:field}],item:[{name:'send',
+            event:[{listen:'prerequest',script:{exec:[pre]}}],
+            request:{method:'POST',url:{raw:'https://example.test/items?{{field}}=canary',host:['example','test'],path:['items']},
+                header:[{key:'{{field}}',value:'canary'}],body:{mode:'raw',raw:'{"{{field}}":"canary"}'}}}]};
+        const plan=api.buildPostmanModel(collection,null,{config:require('../../out/generation/config/GeneratorConfig').DEFAULT_GENERATOR_CONFIG,collectionName:'probe'});
+        const scenario=plan.features[0].feature.scenarios[0];
+        const steps=scenario.steps.flatMap(s=>[s.text,s.docString]).join('\n');
+        assert.doesNotMatch(api.redactedCollectionText(collection),/canary/);
+        if (pre.includes("'new'")) {
+            for(const step of ['param new','header new','"new": "canary"']) assert.ok(steps.includes(step),steps);
+        } else {
+            assert.doesNotMatch(steps,/canary/);
+            if(pre.includes('unset')) assert.ok(scenario.draftReason);
+        }
     }
 });
 module.exports = cases;

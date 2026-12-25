@@ -37,14 +37,23 @@ export function allowedUrl(value: string, connection: Pick<ScoutConnection, 'all
 }
 
 export function redactText(value: string): string {
-    const boundary = /^--([^\r\n]+)\r?\n/.exec(value)?.[1];
+    const boundary = /^--([^\r\n]+)\r?\n/m.exec(value)?.[1];
     if (boundary && /content-disposition:\s*form-data/i.test(value)) {
         const delimiter = '--' + boundary;
         value = value.split(delimiter).map(part => {
             const header = /^([\s\S]*?\r?\n\r?\n)/.exec(part)?.[1];
             if (!header) {return part;}
             const field = /;\s*name\s*=\s*"?([^";\r\n]+)/i.exec(header)?.[1];
-            return !field || SENSITIVE_KEY.test(field) ? header + REDACTED + '\r\n' : part;
+            const masked = header + REDACTED + '\r\n';
+            try {
+                if (!field || SENSITIVE_KEY.test(decodeURIComponent(field))) {return masked;}
+            } catch {return masked;}
+            const body = part.slice(header.length).trim();
+            if (/^[{[]/.test(body)) {
+                try {return header + JSON.stringify(sanitize(JSON.parse(body))) + '\r\n';}
+                catch {return masked;}
+            }
+            return part;
         }).join(delimiter);
     }
     value = value.replace(/<([\w.:-]*(?:credential|password|passwd|secret|token|api[-_]?key)[\w.:-]*)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, REDACTED);

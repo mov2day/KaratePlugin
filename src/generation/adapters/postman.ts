@@ -428,6 +428,24 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                     }
                 }
 
+                // Resolve names before classifying values. Never fall back to stale collection
+                // values when a script changed the binding and we cannot prove the result.
+                const effectiveKey = (name: string): string => {
+                    let unresolved = false;
+                    const result = name.replace(VAR_RE, (_, raw: string) => {
+                        const key = raw.trim();
+                        const assignment = m.pre?.lines.filter(line => line.startsWith('* def ' + key + ' = ')).pop();
+                        const literal = assignment?.match(/^\* def \S+ = (['"])([\w.-]+)\1$/)?.[2];
+                        const unknown = secret.has(key) || m.pre?.unsupported.some(line => /\.(?:set|unset|clear)\s*\(/i.test(line));
+                        const value = unknown ? undefined : local.has(idn(key)) ? literal : vars.get(key);
+                        if (!value || /[\r\n{}]/.test(value)) {unresolved = true;}
+                        return value ?? '';
+                    });
+                    if (!unresolved) {return result;}
+                    reasons.push('Resolve the dynamic request key before running');
+                    return 'unresolvedCredential';
+                };
+
                 // url / path / params / headers
                 const split = splitUrl(rawUrl(r));
                 const req: string[] = [];
@@ -479,10 +497,14 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                     }
                 }
                 const pname = (k: string): string => (/^\w+$/.test(k) ? k : q(k));
-                for (const p of queryPairs) {req.push(`param ${pname(decoded(p.key))} = ${valueExpr(guardSecret(decoded(p.key), decoded(p.value)))}`);}
+                for (const p of queryPairs) {
+                    const key = effectiveKey(decoded(p.key));
+                    req.push(`param ${pname(key)} = ${valueExpr(guardSecret(key, decoded(p.value)))}`);
+                }
                 for (const h of r.header ?? []) {
                     if (h.disabled || !h.key) {continue;}
-                    req.push(`header ${/^[\w-]+$/.test(h.key) ? h.key : q(h.key)} = ${valueExpr(guardSecret(h.key, h.value ?? ''))}`);
+                    const key = effectiveKey(h.key);
+                    req.push(`header ${/^[\w-]+$/.test(key) ? key : q(key)} = ${valueExpr(guardSecret(key, h.value ?? ''))}`);
                 }
 
                 // auth
@@ -539,7 +561,7 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                         const walk = (v: any, key: string): any => {
                             if (Array.isArray(v)) {return v.map(x => walk(x, key));}
                             if (v && typeof v === 'object') {return Object.fromEntries(Object.entries(v).map(([k, x]) => {
-                                const key = k.replace(/__PM_VAR_(\d+)__/g, (_, i) => vars.get(names[Number(i)]) ?? `{{${names[Number(i)]}}}`);
+                                const key = effectiveKey(k.replace(/__PM_VAR_(\d+)__/g, (_, i) => `{{${names[Number(i)]}}}`));
                                 return [key, walk(x, key)];
                             }));}
                             return typeof v === 'string' || (v != null && SECRET_HEADER.test(key)) ? str(String(v), key) : v;
@@ -569,14 +591,7 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                     const guarded = { ...body };
                     const subst = (text: string): string => text.replace(VAR_RE, (_x, n: string) => `#(${ref(n)})`);
                     if (guarded.urlencoded) {
-                        guarded.urlencoded = guarded.urlencoded.filter(pair => !pair.disabled).map(pair => ({ ...pair, key: pair.key.replace(VAR_RE, (literal, n: string) => {
-                            const key = n.trim();
-                            const assignment = m.pre?.lines.filter(line => line.startsWith('* def ' + key + ' = ')).pop();
-                            const literalKey = assignment?.match(/^\* def \S+ = (['"])([\w.-]+)\1$/)?.[2];
-                            const value = secret.has(key) ? undefined : local.has(idn(key)) ? literalKey : vars.get(key);
-                            if (value === undefined) {reasons.push('Resolve the dynamic form key before running');}
-                            return value ?? 'unresolvedCredential';
-                        }) }));
+                        guarded.urlencoded = guarded.urlencoded.filter(pair => !pair.disabled).map(pair => ({ ...pair, key: effectiveKey(pair.key) }));
                     }
                     bodyLines = convertBody(guardBody(guarded, guardSecret), subst);
                 }
@@ -728,9 +743,15 @@ export function redactedCollectionText(collection: PostmanCollection): string {
         if (typeof node.key === 'string' && 'value' in node && SECRET_HEADER.test(node.key)) {node.value = '[REDACTED]';}
         if (typeof node.raw === 'string' && node.mode === 'raw') {
             try {
-                const parsed = JSON.parse(node.raw, (key, value) => SECRET_HEADER.test(key) ? '[REDACTED]' : value);
+                const parsed = JSON.parse(node.raw, (key, value) => SECRET_HEADER.test(key) || key.includes('{{') ? '[REDACTED]' : value);
                 node.raw = JSON.stringify(parsed);
             } catch { node.raw = redactCredentialText(node.raw); }
+        }
+        // A raw URL can duplicate a templated query even if the parsed pairs were masked.
+        for (const field of ['url', 'raw']) {
+            if (typeof node[field] === 'string' && (field === 'url' || !node.mode)) {
+                node[field] = node[field].replace(/([?&][^&=]*(?:\{\{|%7B%7B)[^&=]*=)[^&#]*/gi, '$1[REDACTED]');
+            }
         }
         Object.values(node).forEach(red);
     };
