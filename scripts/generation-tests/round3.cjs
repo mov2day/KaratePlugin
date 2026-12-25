@@ -41,7 +41,8 @@ test('D01–08 compare both generated modes to expanded schema oracle', async ()
                     fs.writeFileSync(path.join(cwd,i+'.js'),fn);
                     lines.push("* def validateResponse = read('"+i+".js')");
                 }
-                lines.push("* def sample = JSON.parse(read('"+i+".txt'))","* assert validateResponse(sample) == "+expected);
+                // A Karate def also interpolates expressions in assigned objects.
+                lines.push("* assert validateResponse(JSON.parse(read('"+i+".txt'))) == "+expected);
             }
         }
         assert.equal(evaluated,272);
