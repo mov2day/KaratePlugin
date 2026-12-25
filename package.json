@@ -2,7 +2,7 @@
   "name": "karate-test-generator",
   "displayName": "Karate Runner & Workbench: Free Karate for Cursor & VS Code",
   "description": "Free, MIT Karate support for VS Code, Cursor, Windsurf and VSCodium: test assertions with response mutations, debug steps, import cURL and check OpenAPI coverage.",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "publisher": "MuthuKumarKoodalingam",
   "license": "MIT",
   "icon": "resources/icon.png",

@@ -7,13 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.5.0] - Release candidate
+## [2.5.1] - Release candidate
 
-- Format Karate documents and complete selected lines, align tables and preserve fenced content.
-- Follow static calls, tags, variables and resources with the incremental workspace index. Inspect callers and cycles, search symbols and preview supported tag renames.
-- Select an OpenAPI contract to get endpoint and response completions, inline review and operation navigation. Review affected scenarios after schema changes.
-- Persist the latest recording evaluation per contract, including operation fingerprints and sanitized response structure. Distinguish stale evidence from unknown or uncovered operations.
-- Keep tracked baselines when a spec is temporarily invalid.
+### Added
+
+- **Editor tools** — Format Karate documents and selections, navigate definitions and references, explore dependencies and preview supported renames.
+- **OpenAPI integration** — Complete response fields, open API operations and review affected scenarios when a contract changes.
+
+### Improved
+
+- **Test generation** — Generate requests and response checks more consistently from OpenAPI, GraphQL and Postman. Preserve user edits during regeneration.
+- **Coverage and mutation testing** — Distinguish current, stale and incomplete recording evidence and compare mutation results across matching workloads.
+- **Privacy** — Improve credential masking in imported tests, recordings and shared evidence.
 
 ## [2.4.0] - 2026-12-16
 

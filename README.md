@@ -2,22 +2,16 @@
 
 Write, run and debug Karate tests in your editor. Change a captured API response to see which bugs your assertions would catch.
 
-[![Version](https://img.shields.io/badge/version-2.5.0-1688c9.svg)](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator)
+[![Version](https://img.shields.io/badge/version-2.5.1-1688c9.svg)](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator)
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.108.0+-2c9b69.svg)](https://code.visualstudio.com/)
 [![License](https://img.shields.io/badge/license-MIT-5c6370.svg)](LICENSE)
 
 [Install for VS Code](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator) · [Install from Open VSX](https://open-vsx.org/extension/MuthuKumarKoodalingam/karate-test-generator) · [Explore the demos](https://mov2day.github.io/KaratePlugin/)
 
-## Version 2.5.0 · Developer intelligence
+## Version 2.5.1 · Editor and API testing improvements
 
-In Karate mode, use **Format Document**, **Format Selection**, **Go to Definition** (F12), **Find All References** (Shift+F12), hover and the document or workspace symbol picker. **Karate: Explore Test Dependencies** lists callers, resource links, cycles, configuration and operations. F2 supports unambiguous scenario-local variables and unique scenario tags. Review cross-file edits before applying them. External scripts and tag filters outside the index still need manual review.
-
-1. Choose **Karate: Select OpenAPI Contract for Editor** and select a local JSON or YAML document. Each workspace folder has its own selection. The first selection establishes an impact baseline for untracked contracts.
-2. Write a literal path and HTTP method. Type `response.` after a request to see fields shared by successful responses. F12 on the method opens the operation. Dynamic paths and ambiguous matches can limit results.
-3. Check a Flight Recorder run against the same contract to add locally derived response field names and types. The latest evaluation per contract is stored in VS Code workspace state, along with fingerprints and timestamps. No response values are saved by this feature. Avoid using recordings with sensitive data in field names.
-4. Save the edited spec and run **Karate: Review Contract Impact**. Review matches and transitive callers before updating tests. For generated specs the tracked baseline is used. Older or incomplete evidence is unknown. A changed operation makes its earlier evidence stale. Current means agreement with the evaluated contract, not proof of execution against that version or proof of assertion correctness.
-
-Set `karateDsl.language.diagnostics` to false to turn off semantic review. Existing lint rules remain configurable separately. Configuration discovery reads simple assignments without executing JavaScript. External schema references are not fetched. The index covers local files in the workspace, excluding build outputs, dependencies and closed feature files over 5 MB.
+Format Karate tests, jump to shared features and see which scenarios an OpenAPI change affects.
+This release also improves test generation, coverage reporting and credential masking.
 
 ## Version 2.4.0 highlights
 
@@ -86,6 +80,17 @@ Works in VS Code, Cursor, Windsurf and VSCodium.
 Selections affect complete lines only. Select an entire table to align it. By default the formatter leaves fenced content and inline expressions intact. Enable karateDsl.format.embedded to indent strict JSON and normalize simple single-line XML attributes in data blocks. Text nodes and string values keep their whitespace. It skips documents with mixed line endings, unclosed fences or ambiguous continuations. It does not validate Karate syntax.
 
 **Works alongside the official Karate extension.** If it is installed, this extension leaves the language mode to it and keeps providing running, Workbench and generation. The **Karate: Use Karate Language Mode** command switches a file to this extension's mode on request, and `karateDsl.language.autoDetect` turns automatic detection off.
+
+### Navigate features and review contract changes
+
+In Karate mode, use **Go to Definition** (F12), **Find All References** (Shift+F12), hover or the symbol picker. Run **Karate: Explore Test Dependencies** to see callers, resources, cycles, configuration and API operations. F2 supports unambiguous scenario-local variables and unique scenario tags. Review cross-file edits and check external scripts and tag filters manually.
+
+1. Run **Karate: Select OpenAPI Contract for Editor** and choose a local JSON or YAML file. Each workspace folder has its own selection. The first selection establishes a baseline for an untracked contract.
+2. Write a literal path and HTTP method. Type `response.` after a request to see fields shared by successful responses. F12 on the method opens the operation. Dynamic paths and ambiguous matches can limit results.
+3. Check a Flight Recorder run against the same contract to add locally derived field names and types. VS Code stores the latest evaluation, fingerprints and timestamps in workspace state. This feature omits response values. Avoid recordings with sensitive field names.
+4. Save the edited spec and run **Karate: Review Contract Impact** to see affected scenarios and their callers. Generated specs use the tracked baseline. A changed operation makes earlier evidence stale. Older or incomplete evidence is unknown. Current evidence matches the evaluated contract but cannot establish which API version ran or whether assertions were correct.
+
+Set `karateDsl.language.diagnostics` to false to turn off semantic review. Existing lint rules remain configurable separately. Configuration discovery reads simple assignments without executing JavaScript. External schema references are not fetched. The index covers local files in the workspace, excluding build outputs, dependencies and closed feature files over 5 MB.
 
 ## Version 2.2.0 highlights
 
