@@ -52,7 +52,7 @@ test('D01–08 compare both generated modes to expanded schema oracle', async ()
             const r=require('node:child_process').spawnSync('java',['-jar',path.resolve(process.env.KARATE_TEST_JAR),'run','-o','reports','expanded.feature'],
                 {cwd,encoding:'utf8',timeout:120000,maxBuffer:16000000});
             assert.equal(r.status,0,(r.stdout+r.stderr).slice(-2000));
-            assert.match(r.stdout+r.stderr,/passed:\s*148\b/);
+            assert.match(r.stdout+r.stderr,new RegExp('passed:\\s*' + evaluated + '\\b'));
         }
     } finally {fs.rmSync(cwd,{recursive:true,force:true});}
 });
