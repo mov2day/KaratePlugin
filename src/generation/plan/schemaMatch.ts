@@ -52,7 +52,7 @@ const jsList = (values: unknown[]): string =>
 
 /** OpenAPI `pattern` is an unanchored search; Karate `#regex` matches the whole value. */
 function anchored(pattern: string): string {
-    return pattern.startsWith('^') && pattern.endsWith('$') && !pattern.endsWith('\\$') ? pattern : `.*(?:${pattern}).*`;
+    return pattern.startsWith('^') && pattern.endsWith('$') && !pattern.endsWith('\\$') ? pattern : `(?s:.*)(?:${pattern})(?s:.*)`;
 }
 
 function scalar(s: JsonSchema, type: string, opts: KarateSchemaOptions): string {
@@ -62,27 +62,36 @@ function scalar(s: JsonSchema, type: string, opts: KarateSchemaOptions): string 
         if (typeof s.pattern === 'string' && s.pattern !== '') {return `#regex ${anchored(s.pattern)}`;}
         if (opts.contract && typeof s.format === 'string' && FORMAT_REGEX[s.format]) {return `#regex ${FORMAT_REGEX[s.format]}`;}
         const parts: string[] = [];
-        if (typeof s.minLength === 'number' && s.minLength > 0) {parts.push(`_.length >= ${s.minLength}`);}
-        if (typeof s.maxLength === 'number') {parts.push(`_.length <= ${s.maxLength}`);}
+        if (typeof s.minLength === 'number' && s.minLength > 0) {parts.push(`Array.from(_).length >= ${s.minLength}`);}
+        if (typeof s.maxLength === 'number') {parts.push(`Array.from(_).length <= ${s.maxLength}`);}
         return parts.length > 0 ? `#string? ${parts.join(' && ')}` : '#string';
     }
     if (type === 'integer' || type === 'number') {
         if (exceedsSafeInteger(s)) {return '#string';}
         if (Array.isArray(s.enum) && s.enum.length > 0) {return `#number? ${jsList(s.enum)}.includes(_)`;}
-        const parts: string[] = [];
+        const parts: string[] = type === 'integer' ? ['_ % 1 == 0'] : [];
         const { min, max } = numericBounds(s);
         if (min) {parts.push(`_ ${min.exclusive ? '>' : '>='} ${min.value}`);}
         if (max) {parts.push(`_ ${max.exclusive ? '<' : '<='} ${max.value}`);}
         return parts.length > 0 ? `#number? ${parts.join(' && ')}` : '#number';
     }
-    return '#boolean';
+    return Array.isArray(s.enum) && s.enum.length ? `#boolean? ${jsList(s.enum)}.includes(_)` : '#boolean';
 }
 
 function convert(s: JsonSchema | undefined, opts: KarateSchemaOptions): unknown {
     if (!isObj(s)) {return IGNORE;}
     let result: unknown;
     const type: string | undefined = typeof s.type === 'string' ? s.type : isObj(s.properties) ? 'object' : s.items ? 'array' : undefined;
-    if (s['x-truncated'] === true) {
+    if (s.const !== undefined) {
+        result = s.const === null ? '#null' : '#? _ === ' + JSON.stringify(s.const);
+    } else if (Array.isArray(s['x-union-types'])) {
+        const types: Record<string, string> = { string: "typeof _ == 'string'", integer: 'Number.isInteger(_)',
+            number: "typeof _ == 'number'", boolean: "typeof _ == 'boolean'", array: 'Array.isArray(_)',
+            object: "(_ != null && typeof _ == 'object' && !Array.isArray(_))", null: '_ === null' };
+        result = '#? ' + s['x-union-types'].map((key: string) => Object.prototype.hasOwnProperty.call(types, key) ? types[key] : 'false').join(' || ');
+    } else if (type === 'null') {
+        result = '#null';
+    } else if (s['x-truncated'] === true) {
         result = '#object';
     } else if (type === 'object') {
         const props = isObj(s.properties) ? s.properties : {};

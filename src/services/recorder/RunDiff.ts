@@ -121,7 +121,10 @@ function compareBodies(label: string, before: { body?: string; bodyState?: strin
         if (states[0] !== states[1]) { differences.push({ path: label, kind: states[0] === 'empty' ? 'added' : 'removed', before: states[0] === 'empty' ? undefined : show(before.body), after: states[1] === 'empty' ? undefined : show(after.body) }); }
         return;
     }
-    const parse = (text = ''): { ok: boolean; value?: unknown } => { try { return { ok: true, value: JSON.parse(text) }; } catch { return { ok: false }; } };
+    const parse = (text = ''): { ok: boolean; value?: unknown } => { try {
+        if (/(?:^|[^\d])\d{16,}/.test(text)) {return {ok:false};}
+        return { ok: true, value: JSON.parse(text) };
+    } catch { return { ok: false }; } };
     const a = parse(before.body);
     const b = parse(after.body);
     const masked = { count: 0 };

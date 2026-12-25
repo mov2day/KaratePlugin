@@ -1,5 +1,5 @@
 {
-  "id": "#number",
+  "id": "#number? _ % 1 == 0",
   "name": "#string",
   "tag": "##string",
   "status": "##string? ['available', 'pending', 'sold'].includes(_)"

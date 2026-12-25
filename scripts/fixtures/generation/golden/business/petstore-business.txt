@@ -13,7 +13,7 @@ Feature: Owners API
     Given path 'owners', ownerId
     When method get
     Then status 200
-    And match response == read('classpath:schemas/owners.json')
+    And match response contains deep read('classpath:schemas/owners.json')
 
 ### pets/pets.feature
 Feature: Pets API
@@ -29,7 +29,8 @@ Feature: Pets API
     And param limit = 20
     When method get
     Then status 200
-    And match each response == read('classpath:schemas/pets.json')
+    And match each response contains deep read('classpath:schemas/pets.json')
+    And assert response.every(item0 => (item0["id"] == null || (Number.isInteger(item0["id"]))) && (item0["name"] == null || (typeof item0["name"] === "string")) && (item0["status"] == null || (typeof item0["status"] === "string")) && (!Object.keys(item0).includes("tag") || item0["tag"] !== null) && (item0["tag"] == null || (typeof item0["tag"] === "string")) && (!Object.keys(item0).includes("createdAt") || item0["createdAt"] !== null) && (item0["createdAt"] == null || (typeof item0["createdAt"] === "string")) && Object.keys(item0).includes("id") && item0["id"] !== null && Object.keys(item0).includes("name") && item0["name"] !== null && Object.keys(item0).includes("status") && item0["status"] !== null)
 
   @positive @op=createPet @domain=pets
   Scenario: Create a pet - returns 201
@@ -40,7 +41,8 @@ Feature: Pets API
     And request payload
     When method post
     Then status 201
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("createdAt") || response["createdAt"] !== null)
 
   @edge @op=createPet @domain=pets
   Scenario Outline: Create a pet - accepts every allowed value of 'status'
@@ -52,7 +54,8 @@ Feature: Pets API
     And request payload
     When method post
     Then status 201
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("createdAt") || response["createdAt"] !== null)
 
     Examples:
       | statusValue |
@@ -70,7 +73,8 @@ Feature: Pets API
     And request payload
     When method post
     Then status 400
-    And match response == read('classpath:schemas/pets-create-pet-400.json')
+    And match response contains deep read('classpath:schemas/pets-create-pet-400.json')
+    And assert (!Object.keys(response).includes("code") || response["code"] !== null) && (!Object.keys(response).includes("error") || response["error"] !== null)
     And match response.message == '#string'
     And match response.code == '#string'
 
@@ -81,7 +85,8 @@ Feature: Pets API
     Given path 'pets', petId
     When method delete
     Then status 404
-    And match response == read('classpath:schemas/pets-create-pet-400.json')
+    And match response contains deep read('classpath:schemas/pets-create-pet-400.json')
+    And assert (!Object.keys(response).includes("code") || response["code"] !== null) && (!Object.keys(response).includes("error") || response["error"] !== null)
 
   @positive @op=getPet @domain=pets
   Scenario: Get a pet - returns 200
@@ -97,7 +102,8 @@ Feature: Pets API
     Given path 'pets', petId
     When method get
     Then status 200
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("createdAt") || response["createdAt"] !== null)
     Given path 'pets', petId
     When method delete
     Then status 204
@@ -109,7 +115,8 @@ Feature: Pets API
     Given path 'pets', petId
     When method get
     Then status 404
-    And match response == read('classpath:schemas/pets-create-pet-400.json')
+    And match response contains deep read('classpath:schemas/pets-create-pet-400.json')
+    And assert (!Object.keys(response).includes("code") || response["code"] !== null) && (!Object.keys(response).includes("error") || response["error"] !== null)
 
   @positive @op=updatePet @domain=pets
   Scenario: Replace a pet - returns 200
@@ -128,7 +135,8 @@ Feature: Pets API
     And request payload
     When method put
     Then status 200
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("createdAt") || response["createdAt"] !== null)
     Given path 'pets', petId
     When method delete
     Then status 204
@@ -151,7 +159,8 @@ Feature: Pets API
     And request payload
     When method put
     Then status 200
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("createdAt") || response["createdAt"] !== null)
     Given path 'pets', petId
     When method delete
     Then status 204
@@ -172,7 +181,8 @@ Feature: Pets API
     And request payload
     When method put
     Then status 404
-    And match response == read('classpath:schemas/pets-create-pet-400.json')
+    And match response contains deep read('classpath:schemas/pets-create-pet-400.json')
+    And assert (!Object.keys(response).includes("code") || response["code"] !== null) && (!Object.keys(response).includes("error") || response["error"] !== null)
 
   @positive @op=approvePet @domain=pets
   Scenario: Approve a pet - returns 200
@@ -182,7 +192,8 @@ Feature: Pets API
     Given path 'pets', petId, 'approve'
     When method post
     Then status 200
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("createdAt") || response["createdAt"] !== null)
 
 ### pets/pets-crud.feature
 Feature: Pets API - CRUD lifecycle
@@ -201,7 +212,8 @@ Feature: Pets API - CRUD lifecycle
     And request payload
     When method post
     Then status 201
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("createdAt") || response["createdAt"] !== null)
     And match response.name == payload.name
     And match response.status == payload.status
     And match response.tag == payload.tag
@@ -209,7 +221,8 @@ Feature: Pets API - CRUD lifecycle
     Given path 'pets', petId
     When method get
     Then status 200
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("createdAt") || response["createdAt"] !== null)
     And match response.name == payload.name
     And match response.status == payload.status
     And match response.tag == payload.tag
@@ -219,7 +232,8 @@ Feature: Pets API - CRUD lifecycle
     And request updatePayload
     When method put
     Then status 200
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("createdAt") || response["createdAt"] !== null)
     And match response.name == updatePayload.name
     And match response.status == updatePayload.status
     And match response.tag == updatePayload.tag
@@ -280,7 +294,8 @@ Feature: Pets API - CRUD lifecycle
     Given path 'pets', petId
     When method delete
     Then status 404
-    And match response == read('classpath:schemas/pets-create-pet-400.json')
+    And match response contains deep read('classpath:schemas/pets-create-pet-400.json')
+    And assert (!Object.keys(response).includes("code") || response["code"] !== null) && (!Object.keys(response).includes("error") || response["error"] !== null)
     And match response.message == '#string'
     And match response.code == '#string'
 
@@ -301,7 +316,8 @@ Feature: Pets API - CRUD lifecycle
     And request updatePayload
     When method put
     Then status 200
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("createdAt") || response["createdAt"] !== null)
     And match response.name == updatePayload.name
     And match response.status == updatePayload.status
     And match response.tag == updatePayload.tag
@@ -309,7 +325,8 @@ Feature: Pets API - CRUD lifecycle
     And request updatePayload
     When method put
     Then status 200
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("tag") || response["tag"] !== null) && (!Object.keys(response).includes("createdAt") || response["createdAt"] !== null)
     And match response.name == updatePayload.name
     And match response.status == updatePayload.status
     And match response.tag == updatePayload.tag
@@ -377,7 +394,8 @@ Feature: Pets API - CRUD lifecycle
     And request payload
     When method post
     Then status 409
-    And match response == read('classpath:schemas/pets-create-pet-400.json')
+    And match response contains deep read('classpath:schemas/pets-create-pet-400.json')
+    And assert (!Object.keys(response).includes("code") || response["code"] !== null) && (!Object.keys(response).includes("error") || response["error"] !== null)
     And match response.message == '#string'
     And match response.code == '#string'
     Given path 'pets', petId
@@ -397,7 +415,8 @@ Feature: Toys API
     Given path 'toys'
     When method get
     Then status 200
-    And match response == read('classpath:schemas/toys.json')
+    And match response contains deep read('classpath:schemas/toys.json')
+    And assert (response["items"] == null || (response["items"].every(item1 => (item1["toyId"] == null || (Number.isInteger(item1["toyId"]))) && (item1["label"] == null || (typeof item1["label"] === "string")) && Object.keys(item1).includes("toyId") && item1["toyId"] !== null && Object.keys(item1).includes("label") && item1["label"] !== null))) && (!Object.keys(response).includes("total") || response["total"] !== null)
 
   @positive @op=createToy @domain=toys
   Scenario: Create a toy - returns 201
@@ -407,7 +426,7 @@ Feature: Toys API
     And request payload
     When method post
     Then status 201
-    And match response == read('classpath:schemas/toys-create-toy.json')
+    And match response contains deep read('classpath:schemas/toys-create-toy.json')
 
   @positive @op=getToy @domain=toys
   Scenario: Get a toy - returns 200
@@ -422,7 +441,7 @@ Feature: Toys API
     Given path 'toys', toyId
     When method get
     Then status 200
-    And match response == read('classpath:schemas/toys-create-toy.json')
+    And match response contains deep read('classpath:schemas/toys-create-toy.json')
 
 ### toys/toys-crud.feature
 Feature: Toys API - CRUD lifecycle
@@ -471,19 +490,19 @@ Feature: Toys API - CRUD lifecycle
 
 ### schemas/owners.json
 {
-  "ownerId": "#number"
+  "ownerId": "#number? _ % 1 == 0"
 }
 
 ### schemas/pets-create-pet-400.json
 {
   "message": "#string",
   "code": "##string",
-  "error": "##number"
+  "error": "##number? _ % 1 == 0"
 }
 
 ### schemas/pets.json
 {
-  "id": "#number",
+  "id": "#number? _ % 1 == 0",
   "name": "#string",
   "status": "#string? ['available', 'pending', 'sold'].includes(_)",
   "tag": "##string",
@@ -492,12 +511,12 @@ Feature: Toys API - CRUD lifecycle
 
 ### schemas/toys-create-toy.json
 {
-  "toyId": "#number",
+  "toyId": "#number? _ % 1 == 0",
   "label": "#string"
 }
 
 ### schemas/toys.json
 {
   "items": "#[] #object",
-  "total": "##number"
+  "total": "##number? _ % 1 == 0"
 }

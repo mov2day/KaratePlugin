@@ -21,7 +21,9 @@ export function inferDependencies(requests: ScoutRequest[]): ScoutDependency[] {
             if (!candidates.length) continue;
             const source = candidates[candidates.length - 1];
             dependencies.push({ id: `${request.id}:${target.target}:${target.pointer}`, fromRequestId: source.requestId, fromPointer: source.pointer,
-                toRequestId: request.id, target: target.target, toPointer: target.pointer, candidates, confirmed: candidates.length === 1 });
+                toRequestId: request.id, target: target.target, toPointer: target.pointer, candidates, confirmed: candidates.length === 1 && target.target !== 'path'
+                    && source.pointer.split('/').pop() === target.pointer.split('/').pop()
+                    && !/^(?:id|key|uuid|reference)$/i.test(source.pointer.split('/').pop() ?? '') });
         }
     }
     return dependencies;

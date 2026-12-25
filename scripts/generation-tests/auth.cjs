@@ -161,7 +161,7 @@ module.exports = [
             const m = out('generation/adapters/openapi').buildOpenApiModel(api, 'creds');
             // each scheme used once: declaration order makes b primary; q and c are query/cookie keys, ba and o are unconfigured but still named
             const planned = planOf(m);
-            const forbidden = src => stepTexts(bySource(planned, src).find(s => /403/.test(s.name)));
+            const forbidden = src => stepTexts(bySource(planned, src).find(s => /without permission with 403/.test(s.name)));
             const empty = src => stepTexts(bySource(planned, src).find(s => /empty credentials/.test(s.name)));
             assert.ok(forbidden('GET /b').includes("header Authorization = 'Bearer ' + token"));
             assert.ok(forbidden('GET /ba').includes("header Authorization = 'Basic ' + token"));

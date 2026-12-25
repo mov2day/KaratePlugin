@@ -81,4 +81,34 @@ check('E183 E184 schema strings survive sanitization while secrets do not', () =
     assert.equal(output.two,raw.two);
     assert.ok(!JSON.stringify(output).includes('raw-canary'));
 });
+check('E12 aggregate success requires corroborating counts', () => {
+    const {missingFromReport} = service('execution/ReportCompleteness');
+    const report = {status:'success',summary:{totalScenarios:58,failed:0}};
+    assert.match(missingFromReport(report,'missing',Date.now(),undefined,true), /Cannot verify/);
+    const recording = {summary:{scenariosPassed:66,scenariosFailed:0}};
+    assert.match(missingFromReport(report,'missing',Date.now(),recording,true), /66 scenarios/);
+    recording.summary.scenariosPassed = 58;
+    assert.equal(missingFromReport(report,'missing',Date.now(),recording,true),undefined);
+});
+check('E98 mixed CI logs keep failing feature, scenario and request together', () => {
+    const extractor = new (service('ci/CiFailureExtractor').CiFailureExtractor)();
+    extractor.collectCandidateTexts = () => ['features/healthy.feature:3\nScenario: healthy control\n> GET http://localhost/healthy\n< 200\nactual failure features/broken.feature:19\nScenario: checkout rejected\n> POST http://localhost/orders\n< 500\nstatus code was: 500, expected: 201'];
+    const r = extractor.extract({jobs:[],run:{id:5}});
+    assert.deepEqual([r.featurePath,r.scenarioLine,r.scenarioName,r.httpRequest.method],['features/broken.feature',19,'checkout rejected','POST']);
+});
+check('E103–106 header bounds, optional Location and no invented page size', () => {
+    const {responseChecksFor} = require('../../out/generation/plan/ResponseChecks');
+    const checks = responseChecksFor({method:'GET'}, {status:'201',schema:{type:'array',minItems:3},contentType:'application/json',
+        headers:[{name:'Location',required:false},{name:'X-Parcel-State',required:true},{name:'X-Total-Count',required:true,schema:{type:'integer',maximum:10}}]},
+        {mode:'contract',requestParams:{size:2}});
+    assert.deepEqual(checks.slice(0,3),["match header Content-Type == '#regex (?i)application/json *(;.*)?'","match header Location == '##string'","match header X-Parcel-State == '#string'"]);
+    assert.match(checks[3], /Number\(_\) <= 10/);
+    assert.deepEqual(checks.slice(4),['assert response.length >= 3']);
+});
+check('E111 an unrelated numeric path is never auto-confirmed', () => {
+    const {inferDependencies} = service('scout/JourneyModel');
+    const links = inferDependencies([{id:'order',url:'https://test/orders',response:{body:{id:42}}},{id:'customer',url:'https://test/customers/42'}]);
+    assert.equal(links.length,1);
+    assert.equal(links[0].confirmed,false);
+});
 module.exports = cases;

@@ -30,7 +30,7 @@ export class ConfluenceParser {
             const sectionContent = match[1];
 
             // Extract list items
-            const listItemRegex = /<li[^>]*>(.*?)<\/li>/gi;
+            const listItemRegex = /<li[^>]*>(.*?)<\/li>/gis;
             const items = sectionContent.matchAll(listItemRegex);
 
             for (const item of items) {
@@ -134,7 +134,7 @@ export class ConfluenceParser {
 
         for (const match of flowMatches) {
             const sectionContent = match[2];
-            const listItemRegex = /<li[^>]*>(.*?)<\/li>/gi;
+            const listItemRegex = /<li[^>]*>(.*?)<\/li>/gis;
             const items = sectionContent.matchAll(listItemRegex);
 
             for (const item of items) {
@@ -194,7 +194,8 @@ export class ConfluenceParser {
                 };
 
                 if (stepsIdx >= 0 && cells[stepsIdx]) {
-                    const stepsText = this.stripHtml(cells[stepsIdx][1]);
+                    const stepsText = cells[stepsIdx][1].split(/<br\s*\/?>|<\/(?:li|p)>/i)
+                        .map(part => this.stripHtml(part)).join('\n');
                     testCase.steps = stepsText.split(/\n|<br\s*\/?>/i)
                         .map(s => s.trim())
                         .filter(s => s.length > 0);

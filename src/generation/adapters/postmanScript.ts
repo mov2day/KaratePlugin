@@ -59,11 +59,12 @@ export function convertBody(body: PostmanBody, subst: (text: string) => string):
 
         case 'urlencoded':
             if (body.urlencoded) {
-                const formData: Record<string, string> = {};
+                const formData: Record<string, string | string[]> = Object.create(null);
                 for (const param of body.urlencoded) {
-                    if (!param.disabled) {
-                        formData[param.key] = subst(param.value);
-                    }
+                    if (param.disabled) {continue;}
+                    const value = subst(param.value);
+                    const prior = formData[param.key];
+                    formData[param.key] = prior === undefined ? value : [...(Array.isArray(prior) ? prior : [prior]), value];
                 }
                 lines.push(`And form fields ${JSON.stringify(formData)}`);
             }
@@ -158,7 +159,7 @@ export function convertJsonAssertion(line: string): string | null {
     // pm.expect(jsonData.name).to.be.a('string') / jsonData).to.be.an('array')
     const typeMatch = line.match(/jsonData((?:\.[\w$]+|\[\d+\])*)\)\.to\.be\.an?\(['"]([^'"]+)['"]\)/);
     if (typeMatch) {
-        const types: Record<string, string> = { string: '#string', number: '#number', boolean: '#boolean', array: '#[]', object: '#object' };
+        const types: Record<string, string> = { string: '#string', number: '#number', boolean: '#boolean', array: '#[]', object: '#object', null: '#null' };
         const lhs = typeMatch[1] ? `response${typeMatch[1]}` : 'response';
         return `And match ${lhs} == '${types[typeMatch[2]] ?? '#present'}'`;
     }
@@ -166,19 +167,20 @@ export function convertJsonAssertion(line: string): string | null {
     // pm.expect(jsonData.id).to.exist
     const existMatch = line.match(/jsonData((?:\.[\w$]+|\[\d+\])+)\)\.to\.exist\b/);
     if (existMatch) {
-        return `And match response${existMatch[1]} == '#present'`;
+        return `And match response${existMatch[1]} == '#notnull'`;
     }
 
     // pm.expect(jsonData.items).to.have.lengthOf(3)
     const lenMatch = line.match(/jsonData((?:\.[\w$]+|\[\d+\])*)\)\.to\.have\.(?:lengthOf|length)\((\d+)\)/);
     if (lenMatch) {
-        return `And match response${lenMatch[1]} == '#[${lenMatch[2]}]'`;
+        return `And assert response${lenMatch[1]}.length == ${lenMatch[2]}`;
     }
 
     // pm.expect(jsonData).to.have.property('x')
     const propMatch = line.match(/jsonData((?:\.[\w$]+|\[\d+\])*)\)\.to\.have\.property\(['"]([^'"]+)['"]\)/);
     if (propMatch) {
-        return `And match response${propMatch[1]}.${propMatch[2]} == '#present'`;
+        const key = /^[a-zA-Z_$][\w$]*$/.test(propMatch[2]) ? '.' + propMatch[2] : '[' + JSON.stringify(propMatch[2]) + ']';
+        return `And match response${propMatch[1]}${key} == '#present'`;
     }
 
     return null;
@@ -242,7 +244,7 @@ function convertTestLine(trimmed: string): string[] | null {
     }
     if (trimmed.includes('pm.response.text()') && trimmed.includes('include')) {
         const match = trimmed.match(/include\(['"]([^'"]+)['"]\)/);
-        return match ? [`And match response contains '${match[1]}'`] : null;
+        return match ? [`And match karate.toString(responseBytes) contains '${match[1]}'`] : null;
     }
     return null;
 }
@@ -253,7 +255,15 @@ const ALIAS_DECL = /^(?:var|let|const)\s+(\w+)\s*=\s*(?:pm\.response\.json\(\)|j
 export function analyzeTestScript(script: string): ScriptAnalysis {
     const out: ScriptAnalysis = { lines: [], lostAssertions: [], unsupported: [], setVars: [], warnings: [] };
     const aliases = new Set<string>();
-    for (const raw of script.split('\n')) {
+    // Never turn a guarded assertion into an unconditional one.
+    if (/\bif\s*\(/.test(script)) {
+        out.lostAssertions.push(script);
+        out.unsupported.push('Conditional script requires manual review');
+        return out;
+    }
+    const statements = script.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|;[ \t]*(?=pm\.)/g,
+        token => token.startsWith(';') ? ';\n' : token);
+    for (const raw of statements.split('\n')) {
         let trimmed = raw.trim();
         if (trimmed === '' || trimmed.startsWith('//')) {continue;}
         const alias = ALIAS_DECL.exec(trimmed);
@@ -315,9 +325,6 @@ function convertPreLine(trimmed: string): string[] | 'sendRequest' | null {
         if (value.includes('Date.now()') || value.includes('new Date()')) {
             return [`* def ${key} = new java.util.Date().getTime()`];
         }
-        if (value.includes('Math.random()')) {
-            return [`* def ${key} = Math.random()`];
-        }
         value = value.trim();
         return [`* def ${key} = ${value}`];
     }
@@ -325,7 +332,6 @@ function convertPreLine(trimmed: string): string[] | 'sendRequest' | null {
     if (decl) {
         const value = decl[2].replace(/;$/, '');
         if (value.includes('Date.now()')) {return [`* def ${decl[1]} = new java.util.Date().getTime()`];}
-        if (value.includes('Math.random()')) {return [`* def ${decl[1]} = Math.random()`];}
         return [`* def ${decl[1]} = ${value}`];
     }
     if (trimmed.includes('$randomInt') || trimmed.includes('{{$randomInt}}')) {

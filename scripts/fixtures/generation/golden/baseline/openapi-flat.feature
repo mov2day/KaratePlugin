@@ -26,7 +26,7 @@ Feature: Petstore Secured
   @pets
   Scenario: Upload a pet photo
     Given path '/pets/{petId}/photo'
-    And def petId = 123
+    And def petId = 1
     When method POST
     Then status 200
     And match response contains { url: '#notnull' }
@@ -147,7 +147,7 @@ Feature: Petstore Secured
   @pets
   Scenario: Get pet by ID
     Given path '/pets/{petId}'
-    And def petId = 123
+    And def petId = 1
     When method GET
     Then status 200
     And match response contains { id: '#notnull', name: '#notnull', tag: '#notnull', status: '#notnull' }
@@ -184,7 +184,7 @@ Feature: Petstore Secured
   @pets
   Scenario: Update a pet
     Given path '/pets/{petId}'
-    And def petId = 123
+    And def petId = 1
     And request
     """
       {
@@ -244,7 +244,7 @@ Feature: Petstore Secured
   @pets
   Scenario: Delete a pet
     Given path '/pets/{petId}'
-    And def petId = 123
+    And def petId = 1
     When method DELETE
     Then status 204
 

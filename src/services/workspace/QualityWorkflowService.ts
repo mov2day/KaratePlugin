@@ -47,7 +47,8 @@ export class QualityWorkflowService {
     /** Updates an open finding with the same external source identity. */
     upsertOpen(input: Omit<QualityFinding, 'id' | 'createdAt' | 'updatedAt' | 'state'> & { state?: QualityState }): QualityFinding {
         const existing = this.store.list<QualityFinding>('findings').find(finding =>
-            finding.source === input.source && finding.sourceRef === input.sourceRef && finding.state !== 'Verified'
+            finding.source === input.source && (input.sourceRef ? finding.sourceRef === input.sourceRef :
+                !finding.sourceRef && finding.title === input.title && finding.description === input.description) && finding.state !== 'Verified'
         );
         if (existing) {
             return this.store.save('findings', { ...existing, ...input }, existing.id) as QualityFinding;

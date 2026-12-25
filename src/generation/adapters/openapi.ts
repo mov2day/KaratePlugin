@@ -158,8 +158,10 @@ function resolveNode(node: any, ctx: Ctx, refStack: string[], objStack: any[], d
     }
     const choice = Array.isArray(oneOf) && oneOf.length ? 'oneOf' : Array.isArray(anyOf) && anyOf.length ? 'anyOf' : undefined;
     if (choice) {
-        const first = sub((choice === 'oneOf' ? oneOf : anyOf)[0]);
+        const alternatives = (choice === 'oneOf' ? oneOf : anyOf).map(sub);
+        const first = alternatives[0];
         result = mergeAllOf([first, result]);
+        result[choice] = alternatives;
         result['x-note'] = `${choice}: first branch used`;
     }
     return result;

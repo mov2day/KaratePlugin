@@ -68,7 +68,7 @@ module.exports = [
             assert.ok(text(planned)['pets/pets.feature'], 'pets/pets.feature missing');
             const get = bySource(planned, 'GET /pets/{petId}').find(s => s.category === 'positive');
             assert.ok(get.steps.some(x => x.text === 'status 200'));
-            assert.ok(get.steps.some(x => x.text === "match response == read('classpath:schemas/pets.json')"));
+            assert.ok(get.steps.some(x => x.text === "match response contains deep read('classpath:schemas/pets.json')"));
             const create = bySource(planned, 'POST /pets').find(s => s.category === 'positive');
             assert.ok(create.steps.some(x => x.text === 'status 201'));
         }
@@ -141,7 +141,7 @@ module.exports = [
             const api = loadApi();
             api.paths['/pets'].get.responses['403'] = { description: 'forbidden' };
             const planned = plan({}, buildModel(api));
-            const d = bySource(planned, 'GET /pets').find(s => s.steps.some(x => x.text === 'status 403'));
+            const d = bySource(planned, 'GET /pets').find(s => s.draftReason && s.steps.some(x => x.text === 'status 403'));
             assert.ok(d, '403 scenario missing');
             assert.match(d.draftReason, /API_FORBIDDEN_TOKEN/);
             assert.ok(d.steps.some(x => x.text.includes("karate.sysenv('API_FORBIDDEN_TOKEN', '')")));
@@ -218,13 +218,13 @@ module.exports = [
                     meta: { type: 'object', 'x-truncated': true }
                 }
             }, { optionalAsDoubleHash: true });
-            assert.equal(ks.id, '#number');
+            assert.equal(ks.id, '#number? _ % 1 == 0');
             assert.equal(ks.name, '#string');
             assert.equal(ks.nick, '##string');
             assert.equal(ks.tags, '##[] #string');
             assert.equal(ks.uid, '##uuid');
             assert.equal(ks.code, '##regex ^[A-Z]{3}$');
-            assert.equal(ks.age, '##number? _ >= 1 && _ <= 9');
+            assert.equal(ks.age, '##number? _ % 1 == 0 && _ >= 1 && _ <= 9');
             assert.equal(ks.flag, '##boolean');
             assert.equal(ks.big, '##string');
             assert.equal(ks.maybe, '##string');
@@ -240,7 +240,7 @@ module.exports = [
         run() {
             const planned = plan();
             const pet = JSON.parse(file(planned, 'schemas/pets.json'));
-            assert.equal(pet.id, '#number');
+            assert.equal(pet.id, '#number? _ % 1 == 0');
             assert.equal(pet.name, '#string');
             assert.equal(pet.tag, '##string');
             assert.match(pet.status, /^##string\? \['available', 'pending', 'sold'\]\.includes\(_\)$/);
@@ -253,11 +253,11 @@ module.exports = [
             const names = planned.files.map(f => f.path).filter(p => p.startsWith('schemas/pets-'));
             assert.equal(names.length, 1, names.join(','));
             const merged = JSON.parse(file(planned, names[0]));
-            assert.equal(merged.id, '#number');
+            assert.equal(merged.id, '#number? _ % 1 == 0');
             assert.equal(merged.ownerName, '#string');
             assert.equal(merged.ownerEmail, '##string');
             const upd = bySource(planned, 'PUT /pets/{petId}').find(s => s.category === 'positive');
-            assert.ok(upd.steps.some(x => x.text === `match response == read('classpath:${names[0]}')`));
+            assert.ok(upd.steps.some(x => x.text === `match response contains deep read('classpath:${names[0]}')`));
         }
     },
     {
@@ -265,7 +265,7 @@ module.exports = [
         run() {
             const planned = plan();
             const list = bySource(planned, 'GET /pets').find(s => s.category === 'positive');
-            assert.ok(list.steps.some(x => x.text === "match each response == read('classpath:schemas/pets.json')"));
+            assert.ok(list.steps.some(x => x.text === "match each response contains deep read('classpath:schemas/pets.json')"));
         }
     },
     {
@@ -532,7 +532,7 @@ module.exports = [
             assert.ok(!chain.tags.includes('@ignore'));
             assert.ok(!planned.warnings.some(w => /apiKeyAuth/.test(w)));
             const pet = plan();
-            assert.ok(scenarios(pet).filter(s => /DELETE \/pets/.test(s.source || '')).every(s => s.draftReason === undefined));
+            assert.ok(scenarios(pet).filter(s => s.category !== 'security' && /DELETE \/pets/.test(s.source || '')).every(s => s.draftReason === undefined));
             const petChain = pet.features.find(f => /crud/.test(f.relativePath)).feature.scenarios[0];
             assert.equal(petChain.draftReason, undefined);
         }
@@ -587,7 +587,7 @@ module.exports = [
                 { type: 'integer', exclusiveMinimum: 0, exclusiveMaximum: 10 }
             ];
             for (const f of forms) {
-                assert.equal(toKarateSchema(f, { optionalAsDoubleHash: true }), '#number? _ > 0 && _ < 10');
+                assert.equal(toKarateSchema(f, { optionalAsDoubleHash: true }), '#number? _ % 1 == 0 && _ > 0 && _ < 10');
                 assert.equal(df.violation(f).expr, '0');
                 assert.equal(df.valueFor(f, 'x'), 1);
                 const api = { '/c': { post: { operationId: 'mk', requestBody: { content: { 'application/json': { schema: { type: 'object', required: ['n'], properties: { n: f } } } } }, responses: { '201': { description: 'ok' } } } } };
@@ -641,8 +641,8 @@ module.exports = [
             const { toKarateSchema } = schemaMatch();
             const k = toKarateSchema({ type: 'object', required: ['a', 'b'], properties: { a: { type: 'string', pattern: '^[A-Z]{3}$' }, b: { type: 'string', pattern: 'a\\.dot' } } }, { optionalAsDoubleHash: true });
             assert.equal(k.a, '#regex ^[A-Z]{3}$');
-            assert.equal(k.b, '#regex .*(?:a\\.dot).*');
-            assert.equal(JSON.stringify(k.b), '"#regex .*(?:a\\\\.dot).*"');
+            assert.equal(k.b, '#regex (?s:.*)(?:a\\.dot)(?s:.*)');
+            assert.equal(JSON.stringify(k.b), '"#regex (?s:.*)(?:a\\\\.dot)(?s:.*)"');
         }
     },
     {
@@ -716,7 +716,7 @@ module.exports = [
             assert.equal(pos('GET /orb').draftReason, undefined);
             assert.match(pos('GET /andmiss').draftReason, /Requires hKey AND pw; .*cannot configure pw/);
             // 403 scenario on an unsupported-only requirement keeps a reason naming the missing scheme
-            const f = bySource(planned, 'GET /bad').find(s => /403/.test(s.name));
+            const f = bySource(planned, 'GET /bad').find(s => /without permission with 403/.test(s.name));
             assert.ok(f, '403 scenario expected');
             assert.match(f.draftReason, /cannot configure pw/);
         }

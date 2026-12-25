@@ -42,7 +42,7 @@ function htmlSummary(cucumberDirectory: string, minimumModifiedTime: number): Ex
  * Why the report holds less than the run did, or undefined when nothing shows that. A report with more than a source
  * lists is accepted: a second runner or test JVM may have overwritten that source.
  */
-export function missingFromReport(report: TestExecutionResult, cucumberDirectory: string, minimumModifiedTime: number, recording?: RunBundle): string | undefined {
+export function missingFromReport(report: TestExecutionResult, cucumberDirectory: string, minimumModifiedTime: number, recording?: RunBundle, requireTotals = false): string | undefined {
     const sources: Expected[] = [];
     const html = htmlSummary(cucumberDirectory, minimumModifiedTime);
     if (html) { sources.push(html); }
@@ -51,6 +51,9 @@ export function missingFromReport(report: TestExecutionResult, cucumberDirectory
         sources.push({ source: 'the run recording', scenarios: scenariosPassed + scenariosFailed, failed: scenariosFailed, absent: [] });
     }
     const { totalScenarios, failed } = report.summary;
+    if (requireTotals && report.status === 'success' && !sources.some(source => source.scenarios > 0)) {
+        return 'Cannot verify the complete scenario count for this run. No fresh Karate summary or recording is available.';
+    }
     const short = sources.find(expected => expected.scenarios > totalScenarios || expected.failed > failed);
     if (!short) { return undefined; }
     const lines = [`The report is incomplete: ${short.source} lists ${short.scenarios} scenarios (${short.failed} failed), `

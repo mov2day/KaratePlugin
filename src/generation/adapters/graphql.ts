@@ -234,7 +234,7 @@ function fieldAbout(field: GraphQLField, types: Record<string, GraphQLTypeDef>):
     return redactCredentialText(lines.slice(0, 12).join('\n')).text.trim() || undefined;
 }
 
-interface Selection { lines: string[]; match: Obj }
+interface Selection { lines: string[]; match: Obj; children?: Record<string, Selection> }
 
 export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions): GraphQLPlan {
     if (!opts?.config) {throw new Error('buildGraphQLPlan: "opts.config" is required');}
@@ -277,6 +277,7 @@ export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions
         if (!def || def.kind !== 'object' && def.kind !== 'interface') {return typename;}
         const lines: string[] = [];
         const match: Obj = {};
+        const children: Record<string, Selection> = {};
         for (const f of def.fields) {
             if (lines.length >= MAX_FIELDS) {break;}
             if (f.deprecated || f.name.startsWith('__') || f.args.some(a => a.required)) {continue;}
@@ -289,13 +290,14 @@ export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions
                 match[f.name] = ref.list ? `${ref.nonNull ? '#' : '##'}[]${inner.nonNull && !ref.list.list ? ` ${marker(n, true)}` : ''}` : marker(n, ref.nonNull);
             } else if (depth < 1 && (types[n]?.kind === 'object' || types[n]?.kind === 'interface')) {
                 const sub = selection(n, depth + 1);
+                children[f.name] = sub;
                 lines.push(`${f.name} {`, ...sub.lines.map(l => `  ${l}`), '}');
                 const p = ref.nonNull ? '#' : '##';
                 match[f.name] = ref.list ? (ref.list.list ? `${p}[]` : `${p}[] #object`) : `${p}object`;
             }
         }
         if (lines.length === 0) {return typename;}
-        return { lines, match };
+        return { lines, match, children };
     };
 
     // ---- variables
@@ -443,6 +445,25 @@ export function buildGraphQLPlan(schema: GraphQLSchema, opts: GraphQLPlanOptions
                     steps.push(matchStep(target, sel.match));
                 } else {
                     steps.push(st('And', `match ${target} == '#present'`));
+                }
+                if (sel && !ref.list?.list) {
+                    // Nullable selections still have to appear in the response.
+                    const validate = (node: Selection, obj: string): string => {
+                        const checks = [`karate.match(${obj}, ${JSON.stringify(node.match)}).pass`];
+                        for (const key of Object.keys(node.match)) {
+                            const fieldRef = obj + '.' + key;
+                            checks.push(`Object.keys(${obj}).includes('${key}')`);
+                            const child = node.children?.[key];
+                            if (child) {
+                                const nested = String(node.match[key]).includes('[]')
+                                    ? `${fieldRef}.every(child => ${validate(child, 'child')})` : validate(child, fieldRef);
+                                checks.push(`(${fieldRef} == null || (${nested}))`);
+                            }
+                        }
+                        return checks.join(' && ');
+                    };
+                    const body = ref.list ? `${target}.every(row => ${inner.nonNull ? '' : 'row == null || '}${validate(sel, 'row')})` : validate(sel, target);
+                    steps.push(st('And', 'assert ' + (ref.nonNull ? '' : target + ' == null || ') + body));
                 }
                 const reason = draft(pos.reasons);
                 scenarios.push({

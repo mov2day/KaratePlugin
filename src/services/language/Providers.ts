@@ -496,7 +496,6 @@ export function registerIntelligence(context: vscode.ExtensionContext, facts: Wo
             if (index.roots.get(u.file) !== folder) {
                 continue;
             }
-            let callers: string[] | undefined;
             for (const r of u.requests) {
                 for (const routes of tables) {
                     const matches = matchOperation(r, routes);
@@ -507,8 +506,8 @@ export function registerIntelligence(context: vscode.ExtensionContext, facts: Wo
                     if (routes === prior && !removedKeys.has(key)) { continue; }
                     const rows = byOperation.get(key) ?? new Set<string>();
                     rows.add(relative(u.file) + ':' + (r.line + 1) + ' · ' + scenario(u, r.line));
-                    callers ??= index
-                        .affected(u.file)
+                    const callers = index
+                        .affected(u.file, r.scope)
                         .map(
                             (l) =>
                                 'Caller ' +

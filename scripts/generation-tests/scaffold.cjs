@@ -124,15 +124,16 @@ module.exports = [
         }
     },
     {
-        name: 'scaffold: several header apiKeys share one configure headers with disambiguated variables',
+        name: 'scaffold: multiple API keys remain scoped to requests with disambiguated variables',
         run() {
             const schemes = [{ name: 'keyA', kind: 'apiKey', in: 'header', paramName: 'X-A' }, { name: 'tenant-key', kind: 'apiKey', in: 'header', paramName: 'X-T' }];
             const m = byPath(plan({}, {}, { schemes }));
             const a = m['src/test/java/common/auth.feature'].content;
-            assert.equal(a.match(/configure headers/g).length, 1);
+            assert.doesNotMatch(a, /configure headers/);
             assert.match(a, /karate\.sysenv\('API_KEY_KEY_A', ''\)/);
             assert.match(a, /karate\.sysenv\('API_KEY_TENANT_KEY', ''\)/);
-            assert.match(a, /configure headers = \{ 'X-A': '#\(apiKeyKeyA\)', 'X-T': '#\(apiKeyTenantKey\)' \}/);
+            assert.match(a, /def apiKeyKeyA =/);
+            assert.match(a, /def apiKeyTenantKey =/);
             assert.ok(m['src/test/java/karate-config-staging.js'].content.includes("var required = ['API_KEY_KEY_A', 'API_KEY_TENANT_KEY'];"));
             assert.equal(gate().runGate(a).ok, true);
         }

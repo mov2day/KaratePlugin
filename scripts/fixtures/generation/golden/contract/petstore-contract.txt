@@ -13,13 +13,13 @@ Feature: Pets API
     And param limit = 10
     When method get
     Then status 200
-    And match header Content-Type contains 'application/json'
-    And match header X-Total-Count == '##regex [0-9]+'
+    And match header Content-Type == '#regex (?i)application/json *(;.*)?'
+    And match header X-Total-Count == '##string? /^-?[0-9]+$/.test(_)'
     And match header ETag == '#string'
     And assert response.length <= 100
     And assert new Set(response.map(x => JSON.stringify(x))).size == response.length
-    And assert response.length <= 10
-    And match each response == read('classpath:schemas/pets.json')
+    And match each response contains deep read('classpath:schemas/pets.json')
+    And assert response.every(item0 => (item0["id"] == null || (Number.isInteger(item0["id"]))) && (item0["name"] == null || (typeof item0["name"] === "string")) && (item0["kind"] == null || (typeof item0["kind"] === "string")) && (!Object.keys(item0).includes("owner") || item0["owner"] !== null) && (item0["owner"] == null || (typeof item0["owner"] === "string")) && (!Object.keys(item0).includes("homepage") || item0["homepage"] !== null) && (item0["homepage"] == null || (typeof item0["homepage"] === "string")) && (item0["createdAt"] == null || (typeof item0["createdAt"] === "string")) && (!Object.keys(item0).includes("birthday") || item0["birthday"] !== null) && (item0["birthday"] == null || (typeof item0["birthday"] === "string")) && (!Object.keys(item0).includes("tags") || item0["tags"] !== null) && (item0["tags"] == null || (item0["tags"].every(item2 => typeof item2 === "string"))) && Object.keys(item0).includes("id") && item0["id"] !== null && Object.keys(item0).includes("name") && item0["name"] !== null && Object.keys(item0).includes("kind") && item0["kind"] !== null && Object.keys(item0).includes("createdAt") && item0["createdAt"] !== null)
 
   @positive @op=createPet @domain=pets
   Scenario: Create a pet - returns 201
@@ -30,10 +30,11 @@ Feature: Pets API
     And request payload
     When method post
     Then status 201
-    And match header Content-Type contains 'application/json'
+    And match header Content-Type == '#regex (?i)application/json *(;.*)?'
     And match header Location == '#string'
     And match response.kind == 'pet'
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("owner") || response["owner"] !== null) && (!Object.keys(response).includes("homepage") || response["homepage"] !== null) && (!Object.keys(response).includes("birthday") || response["birthday"] !== null) && (!Object.keys(response).includes("tags") || response["tags"] !== null) && (response["tags"] == null || (response["tags"].every(item1 => typeof item1 === "string")))
 
   @negative @op=createPet @domain=pets
   Scenario: Create a pet - rejects missing required field 'name' with 400
@@ -45,8 +46,8 @@ Feature: Pets API
     And request payload
     When method post
     Then status 400
-    And match header Content-Type contains 'application/json'
-    And match response == read('classpath:schemas/pets-create-pet-400.json')
+    And match header Content-Type == '#regex (?i)application/json *(;.*)?'
+    And match response contains deep read('classpath:schemas/pets-create-pet-400.json')
 
   @positive @op=getPet @domain=pets
   Scenario: Get a pet - returns 200
@@ -56,9 +57,10 @@ Feature: Pets API
     Given path 'pets', petId
     When method get
     Then status 200
-    And match header Content-Type contains 'application/json'
+    And match header Content-Type == '#regex (?i)application/json *(;.*)?'
     And match header ETag == '##string'
-    And match response == read('classpath:schemas/pets.json')
+    And match response contains deep read('classpath:schemas/pets.json')
+    And assert (!Object.keys(response).includes("owner") || response["owner"] !== null) && (!Object.keys(response).includes("homepage") || response["homepage"] !== null) && (!Object.keys(response).includes("birthday") || response["birthday"] !== null) && (!Object.keys(response).includes("tags") || response["tags"] !== null) && (response["tags"] == null || (response["tags"].every(item1 => typeof item1 === "string")))
 
   @negative @op=getPet @domain=pets
   Scenario: Get a pet - returns 404 for an unknown id
@@ -67,8 +69,8 @@ Feature: Pets API
     Given path 'pets', petId
     When method get
     Then status 404
-    And match header Content-Type contains 'application/json'
-    And match response == read('classpath:schemas/pets-create-pet-400.json')
+    And match header Content-Type == '#regex (?i)application/json *(;.*)?'
+    And match response contains deep read('classpath:schemas/pets-create-pet-400.json')
 
 ### pets/pets-security.feature
 Feature: Pets API - Security
@@ -77,16 +79,18 @@ Feature: Pets API - Security
   Background:
     * url baseUrl
 
-  @security @op=listPets @domain=pets
+  @ignore @security @op=listPets @domain=pets
   Scenario: List pets - rejects an unauthenticated request with 401
+    # Draft: No authentication failure status declared. Confirm the expected response before enabling.
     # source: GET /pets
     Given path 'pets'
     And param limit = 10
     When method get
     Then status 401
 
-  @security @op=createPet @domain=pets
+  @ignore @security @op=createPet @domain=pets
   Scenario: Create a pet - rejects an unauthenticated request with 401
+    # Draft: No authentication failure status declared. Confirm the expected response before enabling.
     # source: POST /pets
     * copy payload = read('classpath:data/pets.json')['createPet']
     * set payload.name = 'Sample name-' + karate.uuid()
@@ -95,8 +99,9 @@ Feature: Pets API - Security
     When method post
     Then status 401
 
-  @security @op=getPet @domain=pets
+  @ignore @security @op=getPet @domain=pets
   Scenario: Get a pet - rejects an unauthenticated request with 401
+    # Draft: No authentication failure status declared. Confirm the expected response before enabling.
     # source: GET /pets/{petId}
     * def petId = 1
     Given path 'pets', petId
@@ -117,7 +122,7 @@ Feature: Pets API - Security
 
 ### schemas/pets.json
 {
-  "id": "#number",
+  "id": "#number? _ % 1 == 0",
   "name": "#string",
   "kind": "#string? ['pet'].includes(_)",
   "owner": "##regex [^@]+@[^@]+[.][^@]+",

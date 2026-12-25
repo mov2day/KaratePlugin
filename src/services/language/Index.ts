@@ -367,19 +367,24 @@ export class Index {
             u.uses.filter((v) => v.name === symbol.name && this.definition(v).includes(symbol))
         );
     }
-    affected(file: string) {
-        const seen = new Set([file]),
-            queue = [file],
-            result: Link[] = [];
+    affected(file: string, scope?: number) {
+        const queue = [{file, scope}];
+        const seen = new Set<string>();
+        const result = new Set<Link>();
         while (queue.length) {
-            for (const l of this.incoming(queue.pop()!)) {
-                result.push(l);
-                if (!seen.has(l.file)) {
-                    seen.add(l.file);
-                    queue.push(l.file);
-                }
+            const item = queue.pop()!;
+            const id = JSON.stringify([item.file, item.scope]);
+            if (seen.has(id)) {continue;}
+            seen.add(id);
+            const symbols = this.units.get(item.file)?.symbols ?? [];
+            for (const link of this.incoming(item.file)) {
+                if (link.tag && item.scope !== undefined && item.scope >= 0 &&
+                    !symbols.some(sym => sym.kind === 'tag' && sym.name === link.tag &&
+                        (sym.target === item.scope || symbols.some(f => f.kind === 'feature' && f.line === sym.target)))) {continue;}
+                result.add(link);
+                queue.push({file: link.file, scope: link.scope});
             }
         }
-        return result;
+        return [...result];
     }
 }

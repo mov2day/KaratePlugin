@@ -86,7 +86,7 @@ module.exports = [
         api.paths['/pets'].post.responses['201'].headers = { Location: { required: true, schema: { type: 'string', format: 'uri' } } };
         const cfg = on({ responseChecks: 'contract' });
         const t = text(find(plan(cfg, api), /lifecycle/), cfg);
-        assert.ok(/status 201\n\s+And match header Content-Type contains 'application\/json'\n\s+And match header Location == '#string'/.test(t), t.slice(0, 900));
+        assert.ok(/status 201\n\s+And match header Content-Type == '#regex \(\?i\)application\/json \*\(;\.\*\)\?'\n\s+And match header Location == '#string'/.test(t), t.slice(0, 900));
         const basic = on();
         assert.ok(!/match header/.test(text(find(plan(basic, api), /lifecycle/), basic)));
     } },

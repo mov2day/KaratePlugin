@@ -21,7 +21,7 @@ export interface Rule {
     check(parsed: ParsedFeature, ctx: QualityContext): Finding[];
 }
 
-const MAX_SAFE = BigInt('9007199254740991');
+const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 
 const isFeatureIgnored = (p: ParsedFeature): boolean => p.tags.some(t => t.name === '@ignore');
 const active = (p: ParsedFeature): ParsedScenario[] => p.scenarios.filter(s => !s.ignored);
@@ -31,7 +31,11 @@ const refsStatus = (s: Step): boolean => /^(assert|match)\b/.test(s.text) && /\b
 const isUrlStep = (s: Step): boolean => /^url\s+\S/.test(s.text) || /^configure\s+url\b/.test(s.text);
 
 /** Steps to scan for code-level rules: Background (unless the feature is @ignore) plus non-ignored scenarios. */
-const scanSteps = (p: ParsedFeature): Step[] => [...(isFeatureIgnored(p) ? [] : p.background?.steps ?? []), ...active(p).flatMap(s => s.steps)];
+const scanSteps = (p: ParsedFeature): Step[] => [...(isFeatureIgnored(p) ? [] : p.background?.steps ?? []), ...active(p).flatMap(s => s.steps)].map(step => {
+    const masked = step.text.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, token => ' '.repeat(token.length));
+    const comment = masked.search(/(?:^|\s)\/\//);
+    return comment < 0 ? step : { ...step, text: step.text.slice(0, comment).trimEnd() };
+});
 /** Step text plus its docstring body lines, each with its own line number. */
 const textLines = (s: Step): DocLine[] => [{ line: s.line, text: s.text }, ...s.doc];
 
@@ -300,11 +304,11 @@ const num001: Rule = {
         const out: Finding[] = [];
         for (const s of scanSteps(p)) {
             for (const l of textLines(s)) {
-                const re = /(?<![\w.])\d{16,}(?![\w.])/g;
+                const re = /(?<![\w.])(?:\d+(?:\.\d+)?[eE][+-]?\d+|\d{16,})(?![\w.])/g;
                 let m: RegExpExecArray | null;
                 const code = stripStrings(l.text);
                 while ((m = re.exec(code)) !== null) {
-                    if (BigInt(m[0]) > MAX_SAFE) {
+                    if (Number(m[0]) > MAX_SAFE) {
                         out.push(f(l.line, `Integer ${m[0]} exceeds JavaScript safe range`, 'Use a quoted string'));
                         break;
                     }

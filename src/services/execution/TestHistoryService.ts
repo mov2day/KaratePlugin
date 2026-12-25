@@ -104,7 +104,7 @@ export class TestHistoryService {
         const options = result.options;
         return {
             ...result,
-            features: result.features?.map(feature => ({ ...feature, relativePath: this.featureRelativePath(feature) })),
+            features: result.features?.map(feature => ({ ...feature, absolutePath: '', relativePath: this.featureRelativePath(feature) })),
             options: {
                 ...options,
                 target: Array.isArray(options.target)
@@ -133,6 +133,7 @@ export class TestHistoryService {
         const options = result.options;
         return {
             ...result,
+            features: result.features?.map(feature => ({ ...feature, absolutePath: this.toAbsolutePath(feature.relativePath) })),
             options: {
                 ...options,
                 target: Array.isArray(options.target)
@@ -193,9 +194,9 @@ export class TestHistoryService {
             .reduce((sum, r) => sum + r.summary.passPercentage, 0) / (history.length - midPoint);
 
         let trend: 'improving' | 'declining' | 'stable' = 'stable';
-        if (secondHalfAvg > firstHalfAvg + 5) {
+        if (firstHalfAvg > secondHalfAvg + 5) {
             trend = 'improving';
-        } else if (secondHalfAvg < firstHalfAvg - 5) {
+        } else if (firstHalfAvg < secondHalfAvg - 5) {
             trend = 'declining';
         }
 

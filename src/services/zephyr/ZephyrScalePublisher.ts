@@ -122,6 +122,8 @@ export function collectZephyrExecutions(
 }
 
 export class ZephyrScalePublisher {
+    private readonly receipts = new Map<string, string[]>();
+
     constructor(private context: vscode.ExtensionContext) { }
 
     async publish(result: TestExecutionResult): Promise<ZephyrPublishSummary> {
@@ -157,7 +159,12 @@ export class ZephyrScalePublisher {
         const cycleKey = await this.resolveCycleKey(client, config);
         const actualEndDate = new Date(result.timestamp + result.duration).toISOString();
 
+        const key = JSON.stringify([config.baseUrl, config.projectKey, cycleKey, result.id, result.timestamp]);
+        const saved = this.context.workspaceState?.get<Record<string, string[]>>('karate.zephyr.receipts', {}) ?? {};
+        const sent = new Set(this.receipts.get(key) ?? saved[key] ?? []);
+        let pushed = 0;
         for (const execution of batch.executions) {
+            if (sent.has(execution.testCaseKey)) {continue;}
             await this.postExecution(client, {
                 projectKey: config.projectKey,
                 testCaseKey: execution.testCaseKey,
@@ -167,12 +174,18 @@ export class ZephyrScalePublisher {
                 executionTime: execution.executionTime,
                 comment: execution.comment
             });
+            pushed++;
+            sent.add(execution.testCaseKey);
+            this.receipts.set(key, [...sent]);
+            if (this.receipts.size > 50) {this.receipts.delete([...this.receipts.keys()][0]);}
+            saved[key] = [...sent];
+            await this.context.workspaceState?.update('karate.zephyr.receipts', Object.fromEntries(Object.entries(saved).slice(-50)));
             await sleep(200);
         }
 
         return {
             enabled: true,
-            pushed: batch.executions.length,
+            pushed,
             duplicateKeys: batch.duplicateKeys,
             projectMismatches: batch.projectMismatches,
             cycleKey

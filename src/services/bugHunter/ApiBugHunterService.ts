@@ -233,7 +233,7 @@ export class ApiBugHunterService {
             mutations.push({
                 name: 'wrong type payload',
                 category: 'validation-bypass',
-                body: 'not-an-object',
+                body: this.schemaType(schema) === 'string' ? 42 : 'not-an-object',
                 expected: 'Wrong payload type should return 400 or 422'
             });
             mutations.push({
@@ -316,7 +316,8 @@ export class ApiBugHunterService {
             });
         }
 
-        return mutations.slice(0, 8);
+        return mutations.filter(m => m.category !== 'validation-bypass' ||
+            !this.validateAgainstSchema(m.body, schema).valid).slice(0, 8);
     }
 
     validateAgainstSchema(value: unknown, schema: unknown): SchemaValidationResult {
@@ -720,6 +721,9 @@ export class ApiBugHunterService {
             (typeof schema.maximum === 'number' && value > schema.maximum) ||
             (typeof schema.multipleOf === 'number' && !Number.isInteger(value / schema.multipleOf)))) {
             errors.push(`${location}: outside declared numeric constraints`);
+        }
+        if (typeof value === 'string' && typeof schema.maxLength === 'number' && [...value].length > schema.maxLength) {
+            errors.push(`${location}: exceeds maximum length`);
         }
         if (schema.enum && Array.isArray(schema.enum) && !schema.enum.includes(value)) {
             errors.push(`${location}: expected one of ${schema.enum.join(', ')}`);

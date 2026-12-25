@@ -117,6 +117,9 @@ export function harEntryToCapturedRequest(entry: HarEntry): CapturedRequest {
         requestHeaders[header.name] = header.value;
     }
 
+    if (entry.request.postData?.mimeType && !Object.keys(requestHeaders).some(key => key.toLowerCase() === 'content-type')) {
+        requestHeaders['content-type'] = entry.request.postData.mimeType;
+    }
     const responseHeaders: Record<string, string> = Object.create(null);
     for (const header of entry.response.headers || []) {
         responseHeaders[header.name] = header.value;

@@ -140,7 +140,7 @@ export class WorkspaceEntityStore {
             const journalPath = path.join(this.migrationDirectory(), 'history-v1.json');
             if (fs.existsSync(journalPath)) {
                 const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8')) as MigrationJournal;
-                return { migrated: journal.migratedRunIds.length, corrupted: journal.corruptedFiles };
+                if (!journal.corruptedFiles.length) {return { migrated: journal.migratedRunIds.length, corrupted: [] };}
             }
 
             const backupTarget = path.join(this.backupDirectory(), 'history-v1');
@@ -159,6 +159,10 @@ export class WorkspaceEntityStore {
                 if (previouslyMigrated.has(file)) return;
                 try {
                     const value = JSON.parse(fs.readFileSync(path.join(legacyDirectory, file), 'utf8')) as Record<string, unknown>;
+                    if (!value || typeof value !== 'object' || !Number.isFinite(value.timestamp) ||
+                        !value.summary || typeof value.summary !== 'object' || Array.isArray(value.summary)) {
+                        throw new Error('Invalid run history record');
+                    }
                     const legacyId = typeof value.id === 'string' && value.id ? value.id : undefined;
                     const preferredId = legacyId && isUuid(legacyId) ? legacyId : undefined;
                     const id = preferredId && !fs.existsSync(this.entityPath('runs', preferredId)) ? preferredId : this.createId('runs');

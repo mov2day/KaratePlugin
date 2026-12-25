@@ -2,7 +2,7 @@
 import type { JsonSchema } from '../model/TestModel';
 
 const isObj = (v: unknown): v is JsonSchema => typeof v === 'object' && v !== null && !Array.isArray(v);
-const MAX_DEPTH = 6;
+const MAX_DEPTH = 20;
 
 /** JS/Karate literal for a value (strings single-quoted). */
 export function jsLiteral(v: unknown): string {
@@ -166,7 +166,8 @@ function stringFor(s: JsonSchema, name: string): string {
 }
 
 /** A valid sample value for `schema`. Priority: example, default, const, first enum value, then type/name/format heuristics. */
-export function valueFor(schema: JsonSchema | undefined, name = '', depth = 0): unknown {
+export function valueFor(schema: JsonSchema | undefined, name = '', depth = 0, budget = { remaining: 10000 }): unknown {
+    if (--budget.remaining < 0) {return null;}
     const s: JsonSchema = isObj(schema) ? schema : {};
     for (const candidate of [s.example, s.default]) {
         if (candidate === undefined || (s.const !== undefined && s.const !== candidate) ||
@@ -198,11 +199,11 @@ export function valueFor(schema: JsonSchema | undefined, name = '', depth = 0): 
         case 'boolean': return true;
         case 'array': {
             if (depth >= MAX_DEPTH) {return [];}
-            const count = Math.min(1000, s.maxItems ?? Infinity, Math.max(1, s.minItems ?? 0, s.minContains ?? 0));
+            const count = Math.min(Math.max(0, budget.remaining), 1000, s.maxItems ?? Infinity, Math.max(1, s.minItems ?? 0, s.minContains ?? 0));
             return Array.from({ length: count }, (_, i) => {
                 const item = s.prefixItems?.[i] ?? s.items;
-                if (s.contains && i < (s.minContains ?? 1)) {return valueFor(s.contains, name, depth + 1);}
-                const v = valueFor(item, name, depth + 1);
+                if (s.contains && i < (s.minContains ?? 1)) {return valueFor(s.contains, name, depth + 1, budget);}
+                const v = valueFor(item, name, depth + 1, budget);
                 if (!s.uniqueItems || !i) {return v;}
                 if (item?.enum?.[i] !== undefined) {return item.enum[i];}
                 if (typeof v === 'number') {return v + i * (item?.multipleOf ?? 1);}
@@ -218,7 +219,7 @@ export function valueFor(schema: JsonSchema | undefined, name = '', depth = 0): 
             for (let i = 0; keys.length < Math.min(1000, s.minProperties ?? 0); i++) {
                 if (!keys.includes('extra' + i)) {keys.push('extra' + i);}
             }
-            return Object.fromEntries(keys.map(k => [k, valueFor(props[k] ?? s.additionalProperties, k, depth + 1)]));
+            return Object.fromEntries(keys.map(k => [k, valueFor(props[k] ?? s.additionalProperties, k, depth + 1, budget)]));
         }
         case 'string': return stringFor(s, name);
         default: return s.format ? stringFor(s, name) : 'sample';

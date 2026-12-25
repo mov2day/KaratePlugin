@@ -447,6 +447,9 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                 }
                 const pathVars = new Map<string, string>();
                 for (const pv of ((r.url as any)?.variable ?? []) as { key: string; value?: string }[]) {if (pv.key) {pathVars.set(pv.key, pv.value ?? '');}}
+                const decoded = (value: string): string => {
+                    try {return decodeURIComponent(value);} catch {return value;}
+                };
                 const segs = rest.split('/').filter(Boolean).map(seg => {
                     if (seg.startsWith(':')) {
                         const val = pathVars.get(seg.slice(1));
@@ -456,7 +459,7 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                         if (!varsOut.has(idn(seg.slice(1)))) {varsOut.set(idn(seg.slice(1)), '');}
                         return `vars.${idn(seg.slice(1))}`;
                     }
-                    return seg.includes('{{') ? tpl(seg) : q(seg);
+                    return seg.includes('{{') ? tpl(seg) : q(decoded(seg));
                 });
                 if (segs.length > 0) {req.push(`path ${segs.join(', ')}`);}
 
@@ -471,7 +474,7 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                     }
                 }
                 const pname = (k: string): string => (/^\w+$/.test(k) ? k : q(k));
-                for (const p of queryPairs) {req.push(`param ${pname(p.key)} = ${valueExpr(guardSecret(p.key, p.value))}`);}
+                for (const p of queryPairs) {req.push(`param ${pname(decoded(p.key))} = ${valueExpr(guardSecret(decoded(p.key), decoded(p.value)))}`);}
                 for (const h of r.header ?? []) {
                     if (h.disabled || !h.key) {continue;}
                     req.push(`header ${/^[\w-]+$/.test(h.key) ? h.key : q(h.key)} = ${valueExpr(guardSecret(h.key, h.value ?? ''))}`);
@@ -480,8 +483,8 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                 // auth
                 const sch = schemeOf(e.auth);
                 if (idx === 0) {secured = Boolean(sch);}
-                if (sch && sch.kind === 'apiKey' && sch.in !== 'header' && authPlan.apiKeyVars.has(sch.name)) {
-                    req.push(`param ${pname(sch.paramName ?? 'api_key')} = ${authPlan.apiKeyVars.get(sch.name)!.variable}`);
+                if (sch && sch.kind === 'apiKey' && (sch.in !== 'header' || authPlan.headerKeys.length > 1) && authPlan.apiKeyVars.has(sch.name)) {
+                    req.push(`${sch.in === 'header' ? 'header' : 'param'} ${pname(sch.paramName ?? 'api_key')} = ${authPlan.apiKeyVars.get(sch.name)!.variable}`);
                 }
 
                 // body
@@ -530,7 +533,10 @@ export function buildPostmanModel(collection: PostmanCollection, env?: PostmanEn
                         };
                         const walk = (v: any, key: string): any => {
                             if (Array.isArray(v)) {return v.map(x => walk(x, key));}
-                            if (v && typeof v === 'object') {return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k)]));}
+                            if (v && typeof v === 'object') {return Object.fromEntries(Object.entries(v).map(([k, x]) => {
+                                const key = k.replace(/__PM_VAR_(\d+)__/g, (_, i) => vars.get(names[Number(i)]) ?? `{{${names[Number(i)]}}}`);
+                                return [key, walk(x, key)];
+                            }));}
                             return typeof v === 'string' || (v != null && SECRET_HEADER.test(key)) ? str(String(v), key) : v;
                         };
                         return { lines: [`And request ${JSON.stringify(walk(parsed, ''), null, 2)}`] };
