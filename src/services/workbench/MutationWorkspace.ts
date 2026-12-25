@@ -95,6 +95,7 @@ export async function runWorkspace(folder: string, options: Options) {
     const spec = config.spec && fs.readFileSync(local(root, config.spec), 'utf8');
     const entries: RunEntry[] = [];
     const targets: string[] = [];
+    let comparable = true;
     for (const feature of files) {
         const file = path.relative(root, feature).split(path.sep).join('/');
         options.progress?.(file);
@@ -164,13 +165,27 @@ export async function runWorkspace(folder: string, options: Options) {
                             issue = 'Cannot verify the live HTTP request identity';
                             throw new Error(issue);
                         }
+                        const setup = [...parsed.background, ...scenario.steps.slice(0, frame.index)];
+                        const savedInputs: Record<string, unknown> = Object.create(null);
+                        if (!options.live && !frame.response.requestId) {
+                            // Permit literals and captured bindings. A missing input or an expression
+                            // requiring external data cannot establish a comparable saved baseline.
+                            for (const step of setup.filter(isRequestSetup)) {
+                                const expression = step.text.replace(/^\s*(?:\*|Given|When|Then|And|But)\s+/i, '')
+                                    .replace(/^(?:url|path|params|headers|cookies|request|form fields|multipart fields)\s+/i, '')
+                                    .replace(/^(?:param|header|cookie|form field|multipart field)\s+[^=]+=\s*/i, '')
+                                    .replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, '');
+                                for (const token of expression.match(/[a-z_$][\w$]*/gi) ?? []) {
+                                    if (/^(true|false|null)$/.test(token)) {continue;}
+                                    if (Object.prototype.hasOwnProperty.call(frame.variables, token)) {
+                                        savedInputs[token] = frame.variables[token];
+                                    } else {comparable = false;}
+                                }
+                            }
+                        }
                         targets.push(fingerprint({
                             requestId: frame.response.requestId,
-                            // Older captures predate HTTP fingerprints. Only hash variables used by request setup.
-                            savedInputs: options.live || frame.response.requestId ? undefined :
-                                Object.fromEntries(Object.entries(frame.variables).filter(([key]) =>
-                                    [...parsed.background, ...scenario.steps.slice(0, frame.index)]
-                                        .some(step => isRequestSetup(step) && step.text.split(/[^\w$]+/).includes(key)))),
+                            savedInputs,
                             file, scenario: scenario.name, method: i, verb: methodVerb(scenario.steps[frame.index].text),
                             request: [...parsed.background, ...scenario.steps.slice(i ? frames[i - 1].index + 1 : 0, frame.index)]
                                 .filter(step => isRequestSetup(step) || /^(?:def|copy|text|json|set)\s/i.test(step.text.replace(/^\s*(?:\*|Given|When|Then|And|But)\s+/i, ''))).map(step => step.text),
@@ -194,5 +209,5 @@ export async function runWorkspace(folder: string, options: Options) {
         version: 6, mode: options.live ? 'live' : 'saved', targets: targets.sort(),
         dependencies: config.dependencies ?? false, rules: config.rules ?? [], limit: SAMPLE_LIMIT
     });
-    return writeReports(dir, entries, scopeId, config.gates);
+    return writeReports(dir, entries, scopeId, config.gates, comparable);
 }

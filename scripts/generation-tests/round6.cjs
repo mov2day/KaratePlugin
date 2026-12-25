@@ -14,8 +14,8 @@ module.exports = [{name:'Round 6 combined path and cookie serialization with nul
         {in:'cookie',name:'tenant',example:'acme',schema:{type:'string'}}
     ].map(p=>({...p,required:true}));
     const schema={type:['array','null'],items:false};
-    const model=require('../../out/generation/adapters/openapi').buildOpenApiModel({openapi:'3.1.0',paths:{
-        '/prefix-{item}.json/{style}':{get:{parameters,responses:{200:{content:{'application/json':{schema}}}}}}
+    const model=require('../../out/generation/adapters/openapi').buildOpenApiModel({openapi:'3.1.0',components:{securitySchemes:{auth:{type:'apiKey',in:'cookie',name:'session'}}},paths:{
+        '/prefix-{item}.json/{style}':{get:{security:[{auth:[]}],parameters,responses:{200:{content:{'application/json':{schema}}}}}}
     }},'probe');
     const plan=require('../../out/generation/plan/OpenApiPlanner').planOpenApi(model,config,{inlineSchemas:true});
     const text=require('../../out/generation/render/FeatureRenderer').renderFeature(plan.features[0].feature,{style:config.style});
@@ -32,10 +32,12 @@ module.exports = [{name:'Round 6 combined path and cookie serialization with nul
     });
     try {
         await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+        fs.mkdirSync(path.join(cwd,'common'));
+        fs.writeFileSync(path.join(cwd,'common/auth.feature'),"Feature: auth\nScenario: fixture\n* def apiKey = 'synthetic'\n");
         fs.writeFileSync(path.join(cwd,'wire.feature'),text);
         fs.writeFileSync(path.join(cwd,'karate-config.js'),"function fn(){return {baseUrl:'http://127.0.0.1:"+server.address().port+"'}}");
         const result=await exec('java',['-jar',path.resolve(process.env.KARATE_TEST_JAR),'run','-o','reports','wire.feature'],{cwd,timeout:60000}).catch(e=>e);
-        assert.deepEqual(hits,[['/prefix-a%2Fb.json/;style=42','regions=eu; regions=us; tenant=acme']], result.stdout+result.stderr);
+        assert.deepEqual(hits,[['/prefix-a%2Fb.json/;style=42','regions=eu; regions=us; tenant=acme; session=synthetic']], result.stdout+result.stderr);
         assert.equal(result.code || 0,0,result.stdout+result.stderr);
     } finally {server.close();fs.rmSync(cwd,{recursive:true,force:true});}
 }}];

@@ -256,3 +256,10 @@ test('U02 saved variables and D13 live routing inputs scope comparisons', {skip}
     assert.equal(again.delta,0,setup);
   }
 });
+
+test('U02 missing saved route never establishes a comparable baseline',{skip},async t=>{
+  const {write,run}=fixture(t);
+  write('suite/missing.feature',"Feature: saved\nScenario: route\nGiven path endpoint\nWhen method get\nThen status 200\nAnd match response.id == 42");
+  write('suite/missing.feature.captures.json',{4:{status:200,body:{id:42},headers:{},timeMs:1}});
+  for(let i=0;i<2;i++) assert.equal(JSON.parse(await run(0)).delta,null);
+});
