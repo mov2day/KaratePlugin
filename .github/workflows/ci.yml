@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   verify:
+    outputs:
+      digest: ${{ steps.candidate.outputs.digest }}
     runs-on: ubuntu-latest
 
     steps:
@@ -48,6 +50,13 @@ jobs:
 
       - name: Package the verified extension
         run: npm run package -- --out candidate.vsix
+      - name: Verify the packaged quality CLI and record the candidate digest
+        id: candidate
+        run: |
+          unzip -p candidate.vsix extension/out/quality.cjs > "$RUNNER_TEMP/quality.cjs"
+          npm run compile
+          node scripts/qualify-classic.cjs "$RUNNER_TEMP/quality.cjs"
+          echo "digest=$(sha256sum candidate.vsix | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: karate-candidate
@@ -56,6 +65,8 @@ jobs:
 
   installed-editor:
     needs: verify
+    env:
+      CANDIDATE_SHA256: ${{ needs.verify.outputs.digest }}
     strategy:
       fail-fast: false
       matrix:

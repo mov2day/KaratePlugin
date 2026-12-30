@@ -8,6 +8,11 @@ async function main() {
     if (!fs.existsSync(vsix)) {
         throw Error('Missing VSIX');
     }
+    const actual = require('node:crypto').createHash('sha256').update(fs.readFileSync(vsix)).digest('hex');
+    if ('CANDIDATE_SHA256' in process.env && actual !== process.env.CANDIDATE_SHA256) {
+        throw Error('Installed test candidate differs from the verified VSIX');
+    }
+    console.log('Installed test candidate SHA-256', actual);
     const version = '1.108.2';
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kw-'));
     const ws = path.join(dir, 'sample');
