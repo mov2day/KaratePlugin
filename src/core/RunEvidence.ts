@@ -1,3 +1,4 @@
+import type { Sample } from './Performance';
 import type { TestExecutionResult } from '../types';
 import { Evidence, flakiness, Outcome } from './Quality';
 
@@ -10,6 +11,7 @@ export interface RunRecord {
     incomplete: boolean;
     failures: { scenario: string; key: string; category: string }[];
     pinned?: boolean;
+    samples?: Sample[];
 }
 
 export function recordRun(
@@ -22,6 +24,7 @@ export function recordRun(
 ): RunRecord {
     const actual: Evidence['actual'] = [];
     const failures: RunRecord['failures'] = [];
+    const samples: Sample[] = [];
     const seen = new Set<string>();
     const allowed = new Set(expected);
     let incomplete = unresolved || !expected.length || result.summary.totalScenarios !== expected.length;
@@ -35,6 +38,35 @@ export function recordRun(
             }
             seen.add(id);
             actual.push({ id, outcome: scenario.status });
+            for (const step of scenario.steps) {
+                if (!step.httpRequest) {
+                    continue;
+                }
+                let source: Sample['source'] = 'unknown';
+                let identity = file + ':' + (step.line ?? scenario.line);
+                try {
+                    const url = new URL(step.httpRequest.url);
+                    source = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ? 'loopback' : 'remote';
+                    identity = url.origin + url.pathname;
+                } catch {
+                    /* Relative URLs stay scoped to the source step. */
+                }
+                const duration = step.httpResponse?.duration;
+                const status = step.httpResponse?.status;
+                samples.push({
+                    operation: hash(JSON.stringify([step.httpRequest.method, identity])),
+                    source,
+                    duration:
+                        duration !== undefined && Number.isFinite(duration) && duration >= 0 ? duration : undefined,
+                    outcome: /timeout|timed out/i.test(step.errorMessage ?? '')
+                        ? 'timeout'
+                        : step.status === 'failed' || (status && status >= 400)
+                          ? 'failed'
+                          : status
+                            ? 'success'
+                            : 'unknown',
+                });
+            }
             if (scenario.status === 'skipped') {
                 incomplete = true;
             }
@@ -77,6 +109,7 @@ export function recordRun(
         cohort,
         incomplete,
         failures,
+        samples,
         evidence: { version: 1, expected, actual, cohort, infrastructure: result.status === 'error', incomplete },
     };
 }

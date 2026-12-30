@@ -27,6 +27,7 @@ export function mockRoutes(spec: Spec) {
                 throw Error('Expected JSON request schema');
             }
             const validate = input && new Ajv({ strict: false }).compile({ ...spec, ...input });
+            const responseValidator = schema && new Ajv({ strict: false }).compile({ ...spec, ...schema });
             const body = schema && code !== '204' ? synthetic(schema, 42, spec) : null;
             routes.push({
                 key: method.toUpperCase() + ' ' + pattern,
@@ -35,6 +36,7 @@ export function mockRoutes(spec: Spec) {
                 literal,
                 body,
                 validate,
+                responseValidator,
                 required: operation.requestBody?.required,
                 code: Number(code),
             });
@@ -47,6 +49,25 @@ export function mockRoutes(spec: Spec) {
 }
 
 export class LocalMock {
+    private readonly seed = new Map<string, unknown>();
+    snapshot() {
+        return JSON.parse(JSON.stringify(Object.fromEntries(this.state)));
+    }
+    seedState(values: Record<string, unknown>) {
+        const rows = Object.entries(values);
+        if (
+            rows.length > 1000 ||
+            JSON.stringify(values).length > 1024 * 1024 ||
+            rows.some(([key]) => !key.startsWith('/'))
+        ) {
+            throw Error('Invalid seed');
+        }
+        this.seed.clear();
+        for (const [k, v] of rows) {
+            this.seed.set(k, JSON.parse(JSON.stringify(v)));
+        }
+        this.reset();
+    }
     private readonly state = new Map<string, unknown>();
     private readonly counts = new Map<string, number>();
     private readonly deleted = new Set<string>();
@@ -67,6 +88,9 @@ export class LocalMock {
     constructor(readonly routes: ReturnType<typeof mockRoutes>) {}
     reset() {
         this.state.clear();
+        for (const [key, value] of this.seed) {
+            this.state.set(key, value);
+        }
         this.counts.clear();
         this.deleted.clear();
         this.fault = undefined;
@@ -100,6 +124,7 @@ export class LocalMock {
             clearTimeout(timer);
         }
         this.timers.clear();
+        this.seed.clear();
         this.server.close();
         this.server.closeAllConnections();
         this.reset();
@@ -190,7 +215,31 @@ export class LocalMock {
         if (route.code === 204) {
             return stop(204);
         }
+        const body = route.method === 'get' && this.state.has(key) ? this.state.get(key) : route.body;
+        if (route.responseValidator && !route.responseValidator(body)) {
+            return stop(422);
+        }
         res.writeHead(route.code, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(route.method === 'get' && this.state.has(key) ? this.state.get(key) : route.body));
+        res.end(JSON.stringify(body));
     }
+}
+
+export function renderMock(routes: ReturnType<typeof mockRoutes>) {
+    const lines = ['Feature: Synthetic local routes', ''];
+    for (const route of routes) {
+        const pattern = route.parts.join('/');
+        const json = JSON.stringify(route.body);
+        if (!/^\/[A-Za-z0-9._/{}-]*$/.test(pattern) || /#\(|##\(|\r|\n/.test(json)) {
+            throw Error('Unsupported literal');
+        }
+        lines.push(
+            "Scenario: pathMatches('" + pattern + "') && methodIs('" + route.method + "')",
+            '  * def responseStatus = ' + route.code,
+        );
+        if (route.code !== 204) {
+            lines.push('  * def response = ' + json);
+        }
+        lines.push('');
+    }
+    return [...lines, 'Scenario:', '  * def responseStatus = 404', ''].join('\n');
 }

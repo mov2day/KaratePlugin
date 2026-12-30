@@ -71,3 +71,34 @@ before running. The project still owns its environment configuration and binding
 A fixed karate.env setting takes precedence and conflicts block the run.
 Without profiles the editor uses the existing runner settings. Selective execution
 defaults to a ten-minute timeout. A queued job rechecks settings and saved source.
+
+## Recovery and job controls
+
+After applying a maintenance proposal, review and save both files. Run **Recover
+Maintenance Edit** and choose **Keep current files** to discard the rollback copy,
+or **Restore** to reverse the group. The editor stores a single pending group
+per root in SecretStorage. Dirty buffers, redirected paths or content that differs
+from both versions block restoration. Review conflicts manually. No recovery
+runs automatically.
+
+Add `"priority": 10, "resources": ["shared-orders"]` to a profile to prioritize
+waiting jobs and serialize a shared dataset across projects. Jobs retain the
+project lock until the runner returns. Interrupted jobs are reported on restart.
+Acknowledge them and submit a fresh selection to rerun.
+
+**Check Runtime Setup** offers a separate Linux isolation check. It requires the
+pinned 2.1.4 JAR, system Java 21 and bubblewrap with network namespaces. The
+check only runs a fixed synthetic feature. Failure never retries outside isolation.
+
+## Additional evidence and fixture actions
+
+- In Regression Evidence, choose **Performance trends** for operation-level
+  sample counts and p95 deltas. Only matching cohorts with adequate samples
+  compare. Loopback and remote targets have separate groups. **Recommendations**
+  ranks follow-up checks and lets you dismiss them within the cohort.
+- Data Studio can generate a positive example plus boundary and invalid cases.
+  Select decimal precision and inspect the validator's actual violations.
+- Mock Studio previews a static Karate feature or starts a loopback simulation.
+  A busy port offers automatic allocation. Seed a running session from a JSON
+  object keyed by route, such as `{"/items/1":{"id":1}}`. Reset restores the
+  seed. Snapshot displays the current synthetic data. Use disposable data only.

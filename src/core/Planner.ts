@@ -45,26 +45,57 @@ export function impacted(current: NodeFacts[], previous: NodeFacts[], changes: s
         .map((n) => ({ file: n.file, reason: fallback || paths.get(n.file)!.join(' → ') }));
 }
 
+interface Scheduling {
+    priority?: number;
+    resources?: readonly string[];
+    dependsOn?: readonly Promise<unknown>[];
+}
+interface Pending {
+    locks: string[];
+    priority: number;
+    ready: boolean;
+    start: () => void;
+}
+
 export class Queue {
     private active = new Set<string>();
-    private pending: { key: string; start: () => void }[] = [];
-    constructor(private readonly capacity = 2) {}
-    enqueue<T>(key: string, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+    private count = 0;
+    private pending: Pending[] = [];
+    constructor(private readonly capacity = 2) {
+        if (!Number.isSafeInteger(capacity) || capacity < 1) {
+            throw Error('Invalid capacity');
+        }
+    }
+    enqueue<T>(key: string, signal: AbortSignal, work: () => Promise<T>, options: Scheduling = {}): Promise<T> {
         return new Promise((resolve, reject) => {
-            const cancel = () => {
+            const locks = [...new Set([key, ...(options.resources ?? [])])];
+            const remove = () => {
+                signal.removeEventListener('abort', cancel);
                 this.pending = this.pending.filter((job) => job !== item);
+            };
+            const cancel = () => {
+                remove();
                 reject(Error('Cancelled before execution'));
             };
-            const item = {
-                key,
+            const item: Pending = {
+                locks,
+                priority: options.priority ?? 0,
+                ready: !options.dependsOn?.length,
                 start: () => {
-                    signal.removeEventListener('abort', cancel);
-                    this.active.add(key);
+                    remove();
+                    this.count++;
+                    locks.forEach((lock) => this.active.add(lock));
                     Promise.resolve()
-                        .then(work)
+                        .then(() => {
+                            if (signal.aborted) {
+                                throw Error('Cancelled before execution');
+                            }
+                            return work();
+                        })
                         .then(resolve, reject)
                         .finally(() => {
-                            this.active.delete(key);
+                            this.count--;
+                            locks.forEach((lock) => this.active.delete(lock));
                             this.drain();
                         });
                 },
@@ -75,16 +106,29 @@ export class Queue {
             }
             signal.addEventListener('abort', cancel, { once: true });
             this.pending.push(item);
+            this.pending.sort((a, b) => b.priority - a.priority);
+            if (!item.ready) {
+                Promise.all(options.dependsOn!).then(
+                    () => {
+                        item.ready = true;
+                        this.drain();
+                    },
+                    () => {
+                        remove();
+                        reject(Error('Dependency failed'));
+                    },
+                );
+            }
             this.drain();
         });
     }
     private drain() {
-        while (this.active.size < this.capacity) {
-            const index = this.pending.findIndex((j) => !this.active.has(j.key));
-            if (index < 0) {
+        while (this.count < this.capacity) {
+            const item = this.pending.find((job) => job.ready && job.locks.every((lock) => !this.active.has(lock)));
+            if (!item) {
                 return;
             }
-            this.pending.splice(index, 1)[0].start();
+            item.start();
         }
     }
 }

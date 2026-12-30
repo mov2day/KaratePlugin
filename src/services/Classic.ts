@@ -1,3 +1,8 @@
+import { applyGroup, recover } from './Recovery';
+import { prepare } from '../core/Patch';
+import { randomUUID } from 'crypto';
+import { isolatedFeature } from './RestrictedWorker';
+import { trends, recommendations } from '../core/Performance';
 import { profiles } from '../core/Profile';
 import { ProjectExecutionResolver } from './execution/ProjectExecutionResolver';
 import { ConfigDiscovery } from './execution/ConfigDiscovery';
@@ -50,8 +55,34 @@ async function evidenceHistory(context: vscode.ExtensionContext, root: string) {
         return;
     }
     const r = selected.r;
-    const action = await ui.showQuickPick(['Investigate', 'Open gate input', r.pinned ? 'Unpin' : 'Pin']);
+    const action = await ui.showQuickPick([
+        'Investigate',
+        'Performance trends',
+        'Recommendations',
+        'Open gate input',
+        r.pinned ? 'Unpin' : 'Pin',
+    ]);
     if (!action) {
+        return;
+    }
+    if (action === 'Performance trends') {
+        await show(JSON.stringify(trends(records, r), null, 2), 'json');
+        return;
+    }
+    if (action === 'Recommendations') {
+        const dismissKey = 'classic.dismiss.' + digest(r.cohort);
+        const dismissed = context.workspaceState.get<string[]>(dismissKey, []);
+        const items = recommendations(r).filter((x) => !dismissed.includes(x.key));
+        const picked = await ui.showQuickPick(
+            [
+                ...items.map((x) => ({ label: x.reason + ' · ' + x.count, description: x.action, id: x.key })),
+                { label: 'Restore dismissed recommendations', description: 'This cohort only', id: '' },
+            ],
+            { title: 'Select a finding to dismiss for this cohort' },
+        );
+        if (picked) {
+            await context.workspaceState.update(dismissKey, picked.id ? [...dismissed, picked.id] : []);
+        }
         return;
     }
     if (action === 'Pin' || action === 'Unpin') {
@@ -170,7 +201,23 @@ async function setup(context: vscode.ExtensionContext, root: string) {
             ].join('\n'),
         },
         'Execution settings',
+        'Check isolated worker',
     );
+    if (action === 'Check isolated worker') {
+        try {
+            await isolatedFeature(
+                jar.jarPath,
+                'Feature: Worker check\nScenario: Synthetic fixture\n* match 2 + 2 == 4\n',
+                new AbortController().signal,
+            );
+            await ui.showInformationMessage('Isolated synthetic fixture passed. Manual execution only.');
+        } catch {
+            await ui.showWarningMessage(
+                'Isolation unavailable or unconfirmed. Requires Linux, bubblewrap, system Java 21 and the pinned Karate 2.1.4 JAR. No fallback executed.',
+            );
+        }
+        return;
+    }
     if (action) {
         await vscode.commands.executeCommand('workbench.action.openSettings', 'karateDsl.execution');
     }
@@ -317,7 +364,15 @@ async function regression(
         }
     }
     const cohort = digest(
-        JSON.stringify([root, config, environment, current.map((n) => [n.file, n.digest]).sort(), expected]),
+        JSON.stringify([
+            root,
+            config,
+            environment,
+            strategy,
+            facts.selected(root) ? digest(fs.readFileSync(facts.selected(root)!, 'utf8')) : null,
+            current.map((n) => [n.file, n.digest]).sort(),
+            expected,
+        ]),
     );
     const confirmation = await ui.showWarningMessage(
         'Execute ' + files.length + ' feature files?',
@@ -342,118 +397,141 @@ async function regression(
         async (progress, token) => {
             const controller = new AbortController();
             const listener = token.onCancellationRequested(() => controller.abort());
+            const progressKey = 'classic.pending.' + randomUUID();
+            await context.workspaceState.update(progressKey, { scope: cohort, count: files.length, time: Date.now() });
             try {
-                await queue.enqueue(root, controller.signal, async () => {
-                    if (
-                        token.isCancellationRequested ||
-                        !workspace.isTrusted ||
-                        context.workspaceState.get(profileKey) !== environment ||
-                        !bound() ||
-                        digest(JSON.stringify([readExecutionSettings(root), readProfiles(), profile])) !== config
-                    ) {
-                        throw Error();
-                    }
-                    for (const file of files) {
-                        const rel = path.relative(fs.realpathSync(root), fs.realpathSync(file));
+                await queue.enqueue(
+                    root,
+                    controller.signal,
+                    async () => {
                         if (
-                            path.isAbsolute(rel) ||
-                            rel.startsWith('..') ||
-                            workspace.textDocuments.some((d) => d.fileName === file && d.isDirty) ||
-                            digest(fs.readFileSync(file, 'utf8')) !==
-                                current.find((n) => n.file === relative(file))?.digest
+                            token.isCancellationRequested ||
+                            !workspace.isTrusted ||
+                            context.workspaceState.get(profileKey) !== environment ||
+                            !bound() ||
+                            digest(JSON.stringify([readExecutionSettings(root), readProfiles(), profile])) !== config
                         ) {
                             throw Error();
                         }
-                    }
-                    progress.report({ message: 'Running selected files' });
-                    const cancellation = new vscode.CancellationTokenSource();
-                    const subscription = token.onCancellationRequested(() => cancellation.cancel());
-                    const timer = setTimeout(() => cancellation.cancel(), (profile?.timeoutSeconds ?? 600) * 1000);
-                    const result = await runner
-                        .execute(
-                            {
-                                type: 'features',
-                                target: files,
-                                workingDirectory: root,
-                                environment: environment || undefined,
-                                buildTool: strategy,
-                                parallel: profile?.parallel ?? 1,
-                            },
-                            cancellation.token,
-                        )
-                        .finally(() => {
-                            clearTimeout(timer);
-                            subscription.dispose();
-                            cancellation.dispose();
-                        });
-                    // Store only structural metadata for new selective runs. Never persist raw request or failure text here.
-                    await new TestHistoryService(root).saveResult({
-                        id: result.id,
-                        timestamp: result.timestamp,
-                        options: result.options,
-                        summary: result.summary,
-                        status: result.status,
-                        duration: result.duration,
-                        features: result.features.map((f) => ({
-                            name: path.basename(f.relativePath),
-                            absolutePath: f.absolutePath,
-                            relativePath: f.relativePath,
-                            status: f.status,
-                            duration: f.duration,
-                            passed: f.passed,
-                            failed: f.failed,
-                            skipped: f.skipped,
-                            scenarios: f.scenarios.map((s) => ({
-                                name: 'Line ' + s.line,
-                                line: s.line,
-                                status: s.status,
-                                duration: s.duration,
-                                steps: s.steps.map((step) => ({
-                                    keyword: '*',
-                                    text: '',
-                                    line: step.line,
-                                    status: step.status,
-                                    duration: step.duration,
-                                    httpResponse: step.httpResponse
-                                        ? { status: step.httpResponse.status, duration: step.httpResponse.duration }
-                                        : undefined,
+                        for (const file of files) {
+                            const rel = path.relative(fs.realpathSync(root), fs.realpathSync(file));
+                            if (
+                                path.isAbsolute(rel) ||
+                                rel.startsWith('..') ||
+                                workspace.textDocuments.some((d) => d.fileName === file && d.isDirty) ||
+                                digest(fs.readFileSync(file, 'utf8')) !==
+                                    current.find((n) => n.file === relative(file))?.digest
+                            ) {
+                                throw Error();
+                            }
+                        }
+                        progress.report({ message: 'Running selected files' });
+                        const cancellation = new vscode.CancellationTokenSource();
+                        const subscription = token.onCancellationRequested(() => cancellation.cancel());
+                        const timer = setTimeout(() => cancellation.cancel(), (profile?.timeoutSeconds ?? 600) * 1000);
+                        const result = await runner
+                            .execute(
+                                {
+                                    type: 'features',
+                                    target: files,
+                                    workingDirectory: root,
+                                    environment: environment || undefined,
+                                    buildTool: strategy,
+                                    parallel: profile?.parallel ?? 1,
+                                },
+                                cancellation.token,
+                            )
+                            .finally(() => {
+                                clearTimeout(timer);
+                                subscription.dispose();
+                                cancellation.dispose();
+                            });
+                        // Store only structural metadata for new selective runs. Never persist raw request or failure text here.
+                        await new TestHistoryService(root).saveResult({
+                            id: result.id,
+                            timestamp: result.timestamp,
+                            options: result.options,
+                            summary: result.summary,
+                            status: result.status,
+                            duration: result.duration,
+                            features: result.features.map((f) => ({
+                                name: path.basename(f.relativePath),
+                                absolutePath: f.absolutePath,
+                                relativePath: f.relativePath,
+                                status: f.status,
+                                duration: f.duration,
+                                passed: f.passed,
+                                failed: f.failed,
+                                skipped: f.skipped,
+                                scenarios: f.scenarios.map((s) => ({
+                                    name: 'Line ' + s.line,
+                                    line: s.line,
+                                    status: s.status,
+                                    duration: s.duration,
+                                    steps: s.steps.map((step) => ({
+                                        keyword: '*',
+                                        text: '',
+                                        line: step.line,
+                                        status: step.status,
+                                        duration: step.duration,
+                                        httpResponse: step.httpResponse
+                                            ? { status: step.httpResponse.status, duration: step.httpResponse.duration }
+                                            : undefined,
+                                    })),
                                 })),
                             })),
-                        })),
-                    });
-                    const record = recordRun(
-                        result,
-                        cohort,
-                        expected,
-                        unresolved || token.isCancellationRequested,
-                        (file) => relative(path.resolve(root, file)),
-                        digest,
-                    );
-                    const store = 'classic.records.1.' + digest(root);
-                    await context.workspaceState.update(
-                        store,
-                        retain([record, ...context.workspaceState.get<RunRecord[]>(store, [])], Date.now()),
-                    );
-                    if (!record.incomplete && result.status !== 'error') {
-                        await context.workspaceState.update(key, current);
-                    }
-                    const message = token.isCancellationRequested
-                        ? 'Cancelled'
-                        : record.incomplete && result.status !== 'error'
-                          ? 'Incomplete'
-                          : result.status;
-                    void ui.showInformationMessage(
-                        'Karate · ' + message + ' · ' + result.summary.totalScenarios + ' scenarios',
-                    );
-                });
+                        });
+                        const record = recordRun(
+                            result,
+                            cohort,
+                            expected,
+                            unresolved || token.isCancellationRequested,
+                            (file) => relative(path.resolve(root, file)),
+                            digest,
+                        );
+                        const store = 'classic.records.1.' + digest(root);
+                        await context.workspaceState.update(
+                            store,
+                            retain([record, ...context.workspaceState.get<RunRecord[]>(store, [])], Date.now()),
+                        );
+                        if (!record.incomplete && result.status !== 'error') {
+                            await context.workspaceState.update(key, current);
+                        }
+                        const message = token.isCancellationRequested
+                            ? 'Cancelled'
+                            : record.incomplete && result.status !== 'error'
+                              ? 'Incomplete'
+                              : result.status;
+                        void ui.showInformationMessage(
+                            'Karate · ' + message + ' · ' + result.summary.totalScenarios + ' scenarios',
+                        );
+                    },
+                    { priority: profile?.priority, resources: profile?.resources?.map((k) => 'resource:' + k) },
+                );
             } finally {
                 listener.dispose();
+                await context.workspaceState.update(progressKey, undefined);
             }
         },
     );
 }
 
 export function registerClassic(context: vscode.ExtensionContext, facts: WorkspaceFactsService, runner: TestExecutor) {
+    const interrupted = context.workspaceState.keys().filter((key) => key.startsWith('classic.pending.'));
+    if (interrupted.length) {
+        void ui
+            .showWarningMessage(
+                interrupted.length + ' interrupted regression jobs. Review and run again explicitly.',
+                'Acknowledge',
+            )
+            .then((choice) => {
+                if (choice) {
+                    for (const id of interrupted) {
+                        void context.workspaceState.update(id, undefined);
+                    }
+                }
+            });
+    }
     const commands: Record<string, (root: string) => Promise<unknown>> = {
         dataStudio,
         mockStudio: mocks(context),
@@ -504,11 +582,12 @@ export function registerClassic(context: vscode.ExtensionContext, facts: Workspa
     command('karate-dsl.runtimeSetup', commands.runtimeSetup);
     command('karate-dsl.dataStudio', commands.dataStudio);
     command('karate-dsl.mockStudio', commands.mockStudio);
-    command('karate-dsl.maintenanceStudio', maintenance);
+    command('karate-dsl.maintenanceStudio', (root) => maintenance(context, root));
+    command('karate-dsl.recoverMaintenance', (root) => recover(context, root));
 }
 
-import { LocalMock, mockRoutes } from './LocalMock';
-import { synthetic, pairwise } from '../core/Data';
+import { LocalMock, mockRoutes, renderMock } from './LocalMock';
+import { synthetic, pairwise, partitions } from '../core/Data';
 import { load, JSON_SCHEMA } from 'js-yaml';
 
 function activeInput() {
@@ -534,7 +613,22 @@ async function dataStudio() {
         validateInput: (v) => (/^\d+$/.test(v) ? undefined : 'Enter a number'),
     });
     if (seed !== undefined) {
-        await show(JSON.stringify(synthetic(model, Number(seed)), null, 2), 'json');
+        const mode = await ui.showQuickPick(['Valid example', 'Boundary and negative cases']);
+        if (!mode) {
+            return;
+        }
+        if (mode === 'Valid example') {
+            await show(JSON.stringify(synthetic(model, Number(seed)), null, 2), 'json');
+            return;
+        }
+        const precision = await ui.showInputBox({
+            prompt: 'Number of decimal places (0–8)',
+            value: '2',
+            validateInput: (v) => (/^[0-8]$/.test(v) ? undefined : 'Choose 0–8'),
+        });
+        if (precision !== undefined) {
+            await show(JSON.stringify(partitions(model, Number(seed), Number(precision)), null, 2), 'json');
+        }
     }
 }
 
@@ -558,19 +652,60 @@ function mocks(context: vscode.ExtensionContext) {
                 'Start an isolated loopback mock for 30 minutes?',
                 { modal: true, detail: [root, ...routes.map((r) => r.key + ' → ' + r.code)].join('\n') },
                 'Start',
+                'Preview Karate feature',
             );
+            if (ok === 'Preview Karate feature') {
+                await show(renderMock(routes), 'karate-dsl');
+                return;
+            }
             if (!ok || sessions.has(root)) {
                 return;
             }
+            const port = await ui.showInputBox({
+                prompt: 'Loopback port · use 0 for automatic allocation',
+                value: '0',
+                validateInput: (v) => (/^\d+$/.test(v) && Number(v) <= 65535 ? undefined : 'Invalid port'),
+            });
+            if (port === undefined || sessions.has(root)) {
+                return;
+            }
             const mock = new LocalMock(routes);
-            const url = await mock.start();
+            let url: string;
+            try {
+                url = await mock.start(Number(port));
+            } catch (error) {
+                if (
+                    (error as NodeJS.ErrnoException).code !== 'EADDRINUSE' ||
+                    !(await ui.showWarningMessage(
+                        'Port in use. Leave the existing process running and choose another port?',
+                        'Allocate port',
+                    ))
+                ) {
+                    return;
+                }
+                url = await mock.start();
+            }
+            if (sessions.has(root)) {
+                mock.dispose();
+                return;
+            }
             sessions.set(root, { mock, url });
             await ui.showInformationMessage('Mock listening on ' + url + ' · reopen Mock Studio to stop or reset');
             return;
         }
-        const action = await ui.showQuickPick(['Stop', 'Reset', 'Inject fault', 'Copy URL'], {
-            title: current.url + ' · ' + (current.fault ?? 'No fault'),
-        });
+        const action = await ui.showQuickPick(
+            ['Stop', 'Reset', 'Inject fault', 'Copy URL', 'Seed from active JSON', 'Snapshot synthetic state'],
+            {
+                title: current.url + ' · ' + (current.fault ?? 'No fault'),
+            },
+        );
+        if (action === 'Seed from active JSON') {
+            current.mock.seedState(activeInput() as Record<string, unknown>);
+            current.fault = undefined;
+        }
+        if (action === 'Snapshot synthetic state') {
+            await show(JSON.stringify(current.mock.snapshot(), null, 2), 'json');
+        }
         if (action === 'Stop') {
             current.mock.dispose();
             sessions.delete(root);
@@ -606,7 +741,7 @@ function mocks(context: vscode.ExtensionContext) {
 }
 
 import { proposals, rewrite, dependencies, loadScripts } from '../core/Maintenance';
-async function maintenance(root: string) {
+async function maintenance(context: vscode.ExtensionContext, root: string) {
     const doc = ui.activeTextEditor?.document;
     if (
         !doc ||
@@ -692,8 +827,10 @@ async function maintenance(root: string) {
     edit.createFile(target, { overwrite: false, ignoreIfExists: false });
     edit.insert(target, new vscode.Position(0, 0), proposal.content);
     edit.replace(doc.uri, new vscode.Range(doc.positionAt(0), doc.positionAt(source.length)), updated);
-    if (!(await workspace.applyEdit(edit))) {
-        throw Error();
-    }
-    await ui.showInformationMessage('Review both files and save before running regression.');
+    const relative = (file: string) => path.relative(root, file).split(path.sep).join('/');
+    const group = prepare([
+        { path: relative(target.fsPath), before: null, after: proposal.content },
+        { path: relative(doc.fileName), before: source, after: updated },
+    ]);
+    await applyGroup(context, root, group, () => valid() && after.getText() === updated, edit);
 }

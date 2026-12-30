@@ -157,3 +157,56 @@ export function synthetic(schema: Schema, seed: number, root: unknown = schema) 
     }
     return value;
 }
+
+export function partitions(schema: Schema, seed: number, precision: number) {
+    if (!Number.isInteger(precision) || precision < 0 || precision > 8) {
+        throw Error('Unsupported precision');
+    }
+    const positive = synthetic(schema, seed);
+    const validate = addFormats(new Ajv({ strict: false, allErrors: true })).compile(schema);
+    const cases: { field: string; rule: string; value: unknown; valid: boolean; violations: string[] }[] = [];
+    const append = (field: string, rule: string, value: unknown) => {
+        if (cases.length >= 500) {
+            throw Error('Partition limit');
+        }
+        const valid = !!validate(value);
+        cases.push({
+            field,
+            rule,
+            value,
+            valid,
+            violations: (validate.errors ?? []).map((e) => e.instancePath + '/' + e.keyword),
+        });
+    };
+    const bounds = (s: Schema, field: string, assign: (v: unknown) => unknown) => {
+        const scale = s.type === 'integer' ? 1 : 10 ** precision;
+        for (const key of ['minimum', 'maximum'] as const) {
+            const limit = s[key];
+            if (limit === undefined) {
+                continue;
+            }
+            const base = Math.round(limit * scale);
+            if (!Number.isSafeInteger(base) || base / scale !== limit) {
+                throw Error('Precision cannot represent boundary');
+            }
+            for (const step of [-1, 0, 1]) {
+                append(field, key, assign((base + step) / scale));
+            }
+        }
+        append(field, 'null', assign(null));
+    };
+    if (schema.properties && positive && typeof positive === 'object' && !Array.isArray(positive)) {
+        for (const [name, child] of Object.entries(schema.properties)) {
+            if (!Object.prototype.hasOwnProperty.call(positive, name)) {
+                continue;
+            }
+            const absent: Record<string, unknown> = { ...positive };
+            delete absent[name];
+            append(name, 'absent', absent);
+            bounds(child, name, (v) => ({ ...positive, [name]: v }));
+        }
+    } else {
+        bounds(schema, '$', (v) => v);
+    }
+    return { seed, positive, cases };
+}

@@ -238,3 +238,109 @@ test('profile validation rejects conflicts and keeps legacy settings unchanged',
     assert.throws(() => profiles([base], 'qa', 'auto'));
     assert.throws(() => profiles([{ ...base, timeoutSeconds: -1 }], '', 'auto'));
 });
+test('journal handles interruption, redirects and later edits conservatively', () => {
+    const { prepare, restorePlan } = require('../out/core/Patch');
+    const files = [
+        { path: 'data.json', before: null, after: '{}' },
+        { path: 'a.feature', before: 'old', after: 'new' },
+    ];
+    const group = prepare(files);
+    assert.deepEqual(restorePlan(group, (f) => (f === 'data.json' ? '{}' : 'old')).restore, [files[0]]);
+    assert.deepEqual(restorePlan(group, (f) => (f === 'data.json' ? '{}' : 'later')).conflicts, ['a.feature']);
+    assert.throws(() => prepare([{ ...files[0], path: '../data.json' }]));
+    assert.throws(() => prepare([...files, files[0]]));
+    assert.throws(() => restorePlan({ ...group, version: 2 }, () => null));
+});
+test('shared resources serialize across roots, priority and dependency order are preserved', async () => {
+    const q = new Queue(2),
+        signal = new AbortController().signal;
+    const order = [];
+    let release;
+    const run = (key, priority) =>
+        q.enqueue(
+            key,
+            signal,
+            async () => {
+                order.push(key);
+            },
+            { resources: ['db'], priority },
+        );
+    const a = q.enqueue(
+        'first',
+        signal,
+        () =>
+            new Promise((resolve) => {
+                release = resolve;
+            }),
+        { resources: ['db'] },
+    );
+    const low = run('low', 1),
+        high = run('high', 5);
+    const after = q.enqueue(
+        'dependent',
+        signal,
+        async () => {
+            order.push('dependent');
+        },
+        { dependsOn: [low] },
+    );
+    await q.enqueue('independent', signal, async () => {
+        order.push('free');
+    });
+    assert.deepEqual(order, ['free']);
+    release();
+    await Promise.all([a, high, low, after]);
+    assert.deepEqual(order, ['free', 'high', 'low', 'dependent']);
+    await assert.rejects(q.enqueue('bad', signal, async () => assert.fail(), { dependsOn: [Promise.reject(Error())] }));
+});
+test('operation summaries separate sources, missing samples, timeouts and warm-ups', () => {
+    const { distributions, trends, recommendations } = require('../out/core/Performance');
+    const sample = { source: 'remote', operation: 'a', outcome: 'success', duration: 250 };
+    const mixed = distributions([
+        sample,
+        { ...sample, source: 'loopback' },
+        { ...sample, warmup: true },
+        { ...sample, outcome: 'timeout', duration: undefined },
+    ]);
+    assert.equal(mixed.length, 2);
+    assert.deepEqual([mixed[0].count, mixed[0].missing, mixed[0].failed, mixed[0].warmups], [1, 1, 1, 1]);
+    const now = { id: 'a2', timestamp: 3, cohort: 'A', samples: Array(20).fill(sample), evidence: pass, failures: [] };
+    const before = { ...now, id: 'a1', timestamp: 1, samples: Array(20).fill({ ...sample, duration: 200 }) };
+    const result = trends([now, { ...before, cohort: 'B', timestamp: 2 }, before], now);
+    assert.deepEqual([result.baseline, result.excluded, result.operations[0].percent], ['a1', 1, 25]);
+    const survivor = { id: 'm', result: 'survived' };
+    assert.equal(recommendations({ ...now, evidence: { mutations: [survivor, survivor] } }).length, 1);
+});
+test('decimal boundaries retain precision and expose collateral validation failures', () => {
+    const { partitions } = require('../out/core/Data');
+    const data = partitions({ type: 'number', minimum: 1.25, maximum: 1.5 }, 42, 2);
+    assert.deepEqual(
+        data.cases.slice(0, 3).map((c) => c.value),
+        [1.24, 1.25, 1.26],
+    );
+    assert.deepEqual(data.cases[0].violations, ['/minimum']);
+    assert.throws(() => partitions({ type: 'number', minimum: 1.25 }, 42, 1));
+});
+test('mock seed reset, collision and response validation', async (t) => {
+    const { renderMock } = require('../out/services/LocalMock');
+    const schema = { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] };
+    const routes = mockRoutes({
+        paths: { '/items/{id}': { get: { responses: { 200: { content: { 'application/json': { schema } } } } } } },
+    });
+    assert.match(renderMock(routes), /pathMatches/);
+    const a = new LocalMock(routes),
+        b = new LocalMock(routes);
+    t.after(() => {
+        a.dispose();
+        b.dispose();
+    });
+    const url = await a.start();
+    await assert.rejects(b.start(Number(new URL(url).port)), { code: 'EADDRINUSE' });
+    await b.start();
+    a.seedState({ '/items/2': { id: 2 } });
+    a.snapshot()['/items/2'].id = 3;
+    a.reset();
+    assert.deepEqual(await (await fetch(url + '/items/2')).json(), { id: 2 });
+    a.seedState({ '/items/2': { id: 'bad' } });
+    assert.equal((await fetch(url + '/items/2')).status, 422);
+});

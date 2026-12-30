@@ -4,6 +4,8 @@ export interface Profile {
     runner: 'auto' | 'cli' | 'gradle' | 'maven';
     parallel: number;
     timeoutSeconds: number;
+    priority?: number;
+    resources?: string[];
     requiredVariables: string[];
 }
 
@@ -27,6 +29,10 @@ export function profiles(input: unknown, fixed: string, runner: Profile['runner'
             !Number.isInteger(profile.timeoutSeconds) ||
             profile.timeoutSeconds < 1 ||
             profile.timeoutSeconds > 86400 ||
+            !Number.isInteger(profile.priority ?? 0) ||
+            Math.abs(profile.priority ?? 0) > 100 ||
+            !Array.isArray(profile.resources ?? []) ||
+            profile.resources?.some((k) => !alias(k)) ||
             !Array.isArray(profile.requiredVariables) ||
             profile.requiredVariables.some((k) => !alias(k))
         ) {

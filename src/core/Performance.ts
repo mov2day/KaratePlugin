@@ -1,0 +1,114 @@
+import { latency } from './Quality';
+import type { RunRecord } from './RunEvidence';
+
+export interface Sample {
+    operation: string;
+    source: 'loopback' | 'remote' | 'unknown';
+    outcome: 'success' | 'failed' | 'timeout' | 'unknown';
+    duration?: number;
+    warmup?: boolean;
+}
+
+export function distributions(samples: Sample[]) {
+    const groups = new Map<string, Sample[]>();
+    for (const sample of samples) {
+        const key = JSON.stringify([sample.operation, sample.source]);
+        const values = groups.get(key) ?? [];
+        values.push(sample);
+        groups.set(key, values);
+    }
+    return [...groups.values()].map((group) => {
+        const values = group
+            .filter((s) => !s.warmup && s.outcome === 'success' && s.duration !== undefined)
+            .map((s) => s.duration!);
+        return {
+            operation: group[0].operation,
+            source: group[0].source,
+            requests: group.length,
+            timeouts: group.filter((s) => s.outcome === 'timeout').length,
+            failed: group.filter((s) => s.outcome === 'failed' || s.outcome === 'timeout').length,
+            missing: group.filter((s) => s.duration === undefined).length,
+            warmups: group.filter((s) => s.warmup).length,
+            ...latency(values),
+        };
+    });
+}
+
+export function trends(records: RunRecord[], selected: RunRecord) {
+    const series = records.filter(
+        (r) =>
+            r.cohort === selected.cohort &&
+            r.timestamp <= selected.timestamp &&
+            !r.incomplete &&
+            !r.evidence.infrastructure,
+    );
+    const previous = series.filter((r) => r.id !== selected.id && !r.failures.length);
+    const baseline = previous.find((r) => r.pinned) ?? previous[0];
+    const earlier = distributions(baseline?.samples ?? []);
+    const operations = distributions(selected.samples ?? []).map((row) => {
+        const base = earlier.find((b) => b.operation === row.operation && b.source === row.source);
+        const delta =
+            !selected.incomplete && !selected.evidence.infrastructure && row.count >= 20 && base && base.count >= 20
+                ? row.p95! - base.p95!
+                : null;
+        return { ...row, delta, percent: delta !== null && base?.p95 ? (100 * delta) / base.p95 : null };
+    });
+    return {
+        baseline: baseline?.id ?? null,
+        excluded: records.length - series.length,
+        history: series.map((r) => ({
+            id: r.id,
+            timestamp: r.timestamp,
+            expected: r.evidence.expected.length,
+            failed: r.failures.length,
+            operations: distributions(r.samples ?? []),
+        })),
+        operations,
+    };
+}
+
+export function recommendations(record: RunRecord) {
+    const rows = new Map<string, { key: string; reason: string; action: string; count: number; rank: number }>();
+    function add(key: string, reason: string, action: string, rank: number) {
+        const existing = rows.get(key);
+        if (existing) {
+            existing.count++;
+            return;
+        }
+        rows.set(key, { key, reason, action, count: 1, rank });
+    }
+    if (record.incomplete || record.evidence.infrastructure) {
+        add(
+            'incomplete',
+            'Incomplete evidence',
+            'Verify the runner and expected scenario manifest before interpreting results.',
+            0,
+        );
+    }
+    for (const failure of record.failures) {
+        add(
+            failure.key,
+            failure.category,
+            failure.category === 'Authentication'
+                ? 'Check shared login and environment bindings.'
+                : 'Inspect the first failing step and compare a passing run.',
+            1,
+        );
+    }
+    for (const sample of record.samples ?? []) {
+        if (sample.outcome === 'timeout') {
+            add(sample.operation, 'Timeout', 'Compare service availability with the last matched run.', 2);
+        }
+    }
+    for (const mutation of record.evidence.mutations ?? []) {
+        if (mutation.result === 'survived') {
+            add(
+                'mutation:' + mutation.id,
+                'Surviving mutation',
+                'Review a missing assertion and replay the same capture.',
+                3,
+            );
+        }
+    }
+    return [...rows.values()].sort((a, b) => a.rank - b.rank || b.count - a.count);
+}

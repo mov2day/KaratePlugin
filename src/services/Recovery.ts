@@ -1,0 +1,121 @@
+import * as vscode from 'vscode';
+import * as fs from 'fs';
+import * as path from 'path';
+import { digest } from './language/Contracts';
+import { Journal, prepare, restorePlan } from '../core/Patch';
+
+const key = (root: string) => 'classic.patch.v1.' + digest(root);
+function read(root: string, name: string) {
+    const file = path.join(root, name);
+    const parent = path.dirname(file);
+    if (
+        !vscode.workspace.isTrusted ||
+        fs.realpathSync(parent) !== parent ||
+        vscode.workspace.textDocuments.some((d) => d.uri.fsPath === file && d.isDirty)
+    ) {
+        throw Error('Dirty or redirected path');
+    }
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) {
+        return null;
+    }
+    if (!stat.isFile() || stat.nlink !== 1 || fs.realpathSync(file) !== file) {
+        throw Error('File identity changed');
+    }
+    return fs.readFileSync(file, 'utf8');
+}
+const locks = new Set<string>();
+async function exclusive(root: string, work: () => Promise<void>) {
+    if (locks.has(root)) {
+        throw Error('Edit already pending');
+    }
+    locks.add(root);
+    try {
+        await work();
+    } finally {
+        locks.delete(root);
+    }
+}
+export async function applyGroup(
+    context: vscode.ExtensionContext,
+    root: string,
+    journal: Journal,
+    valid: () => boolean,
+    edit: vscode.WorkspaceEdit,
+) {
+    await exclusive(root, async () => {
+        const id = key(root);
+        if (await context.secrets.get(id)) {
+            await vscode.window.showWarningMessage(
+                'Review the previous change in Recover Maintenance Edit before applying another.',
+            );
+            return;
+        }
+        const prepared = prepare(journal.files);
+        const unchanged = () => valid() && prepared.files.every((f) => read(root, f.path) === f.before);
+        if (!unchanged()) {
+            throw Error();
+        }
+        await context.secrets.store(id, JSON.stringify(prepared));
+        if (!unchanged() || !(await vscode.workspace.applyEdit(edit))) {
+            throw Error('Review pending edit');
+        }
+        await context.secrets.store(id, JSON.stringify({ ...prepared, phase: 'applied' }));
+        await vscode.window.showInformationMessage(
+            'Review and save both files. Use Recover Maintenance Edit to keep or restore the group.',
+        );
+    });
+}
+export async function recover(context: vscode.ExtensionContext, root: string) {
+    await exclusive(root, async () => {
+        const id = key(root);
+        const stored = await context.secrets.get(id);
+        if (!stored) {
+            await vscode.window.showInformationMessage('No maintenance edit to recover.');
+            return;
+        }
+        const journal: Journal = JSON.parse(stored);
+        const check = () => restorePlan(journal, (name) => read(root, name));
+        const first = check();
+        const detail = [
+            ...journal.files.map((f) => f.path),
+            ...first.conflicts.map((file) => 'Changed since preview: ' + file),
+        ].join('\n');
+        const choices =
+            first.conflicts.length || !first.restore.length
+                ? ['Keep current files']
+                : ['Restore', 'Keep current files'];
+        const choice = await vscode.window.showWarningMessage(
+            'Review saved maintenance edit · ' + journal.phase,
+            { modal: true, detail },
+            ...choices,
+        );
+        if (!choice || (await context.secrets.get(id)) !== stored) {
+            return;
+        }
+        if (choice === 'Keep current files') {
+            await context.secrets.delete(id);
+            return;
+        }
+        await context.secrets.store(id, JSON.stringify({ ...journal, phase: 'restoring' }));
+        const edit = new vscode.WorkspaceEdit();
+        for (const f of first.restore) {
+            const uri = vscode.Uri.file(path.join(root, f.path));
+            if (f.before === null) {
+                edit.deleteFile(uri, { recursive: false });
+            } else {
+                const doc = await vscode.workspace.openTextDocument(uri);
+                if (doc.getText() !== f.after) {
+                    throw Error();
+                }
+                edit.replace(uri, new vscode.Range(doc.positionAt(0), doc.positionAt(f.after.length)), f.before);
+            }
+        }
+        if (JSON.stringify(check()) !== JSON.stringify(first) || !(await vscode.workspace.applyEdit(edit))) {
+            throw Error();
+        }
+        await vscode.window.showInformationMessage(
+            'Save restored files, then use Recover Maintenance Edit to close the journal.',
+        );
+    });
+}
