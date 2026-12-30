@@ -111,3 +111,18 @@ JSON, JUnit and HTML include matching evidence and decision IDs. Use
 `"warnings":["p95"]` alongside a configured p95 ceiling to make that measurement
 advisory. Only p95, p99 and regression can be advisory. Scope and test failures
 always count. Changing a verdict changes its decision identifier.
+
+## Project index and contract coverage
+
+In Quality Center, choose **Project index** to inspect the root-scoped revision,
+scenario rows, assertion lines, direct operation mappings and unresolved links.
+**Contract coverage** shows current operations over the full selected contract.
+Select an operation and a direct caller to open its source. Unmapped requests
+remain unknown. **Run Selective Regression** also accepts a contract operation.
+Review the resulting whole-feature list, which can include unresolved callers.
+
+The queued selection captures digests for static dependencies and project
+configuration. A detected source change invalidates approval. An index match
+does not establish that externally supplied data or credentials are unchanged.
+Historical summaries without revision metadata remain viewable but the
+editor marks their exported gate inputs incomplete.

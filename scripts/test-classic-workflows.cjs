@@ -400,3 +400,53 @@ test('export is atomic per scenario and preserves JSON types and response IDs', 
     assert.equal(loadScripts(source + '\n* eval unknown()').requests.length, 0);
     assert.equal(loadScripts(source.replace('qty', 'password')).requests.length, 0);
 });
+test('project snapshots bind operations and assertions to rows without persisting payloads', () => {
+    const { projectIndex } = require('../out/core/ProjectIndex');
+    const hash = (s) => require('crypto').createHash('sha256').update(s).digest('hex');
+    const input = {
+        file: 'a.feature',
+        source: 'Feature: test\nScenario: one\n* print "PRIVATE"\nScenario: two\n* match 1 == 1',
+        dependencies: [{ line: 3 }],
+        operations: [{ line: 3, scope: 2, key: 'GET /a' }],
+        assertions: [{ line: 5, scope: 4 }],
+    };
+    const snapshot = projectIndex('A', [input], null, hash);
+    assert.deepEqual(
+        snapshot.features[0].scenarios.map((x) => x.operations),
+        [['GET /a'], []],
+    );
+    assert.deepEqual(snapshot.features[0].scenarios[1].assertions, [5]);
+    assert.deepEqual(snapshot.features[0].unresolved, [3]);
+    assert.doesNotMatch(JSON.stringify(snapshot), /PRIVATE/);
+    assert.notEqual(snapshot.revision, projectIndex('B', [input], null, hash).revision);
+    assert.notEqual(snapshot.revision, projectIndex('A', [input], 'new', hash).revision);
+});
+test('coverage projection keeps stale and unknown operations out of the numerator', () => {
+    const { coverageView } = require('../out/services/ProjectSnapshot');
+    const op = { key: 'GET /a', fingerprint: 'v1', line: 1 };
+    const active = { spec: 'spec', data: { hash: 'contract', operations: [op, { ...op, key: 'GET /b' }] } };
+    const facts = {
+        index: { units: new Map([['a.feature', {}]]), roots: new Map([['a.feature', 'A']]) },
+        active: () => active,
+    };
+    const stored = {
+        'GET /a': {
+            schemaVersion: 1,
+            recordingId: 'id',
+            contractFingerprint: 'contract',
+            operationFingerprint: 'v1',
+            observedAt: 1,
+            evidenceStatus: 'current',
+        },
+    };
+    const ctx = { workspaceState: { get: () => stored } };
+    assert.equal(coverageView(ctx, facts, 'A').covered, 1);
+    assert.equal(coverageView(ctx, facts, 'B'), undefined);
+    op.fingerprint = 'v2';
+    const rows = coverageView(ctx, facts, 'A');
+    assert.equal(rows.covered, 0);
+    assert.deepEqual(
+        rows.rows.map((r) => r.state),
+        ['stale', 'unknown'],
+    );
+});

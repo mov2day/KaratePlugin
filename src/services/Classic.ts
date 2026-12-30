@@ -19,7 +19,7 @@ import { TestHistoryService } from './execution/TestHistoryService';
 import { TestExecutor } from './execution/TestExecutor';
 import { readExecutionSettings } from './execution/ExecutionSettings';
 import { KarateCliExecutor } from './execution/KarateCliExecutor';
-import { scenarioManifest } from '../core/ScenarioManifest';
+import { coverageView, snapshot } from './ProjectSnapshot';
 import { impacted, NodeFacts, Queue } from '../core/Planner';
 import { latency, reports, Evidence } from '../core/Quality';
 
@@ -38,7 +38,17 @@ const execute = promisify(execFile);
 const show = async (content: string, language = 'markdown') =>
     ui.showTextDocument(await workspace.openTextDocument({ content, language }), { preview: false });
 
-async function evidenceHistory(context: vscode.ExtensionContext, root: string) {
+async function evidenceHistory(context: vscode.ExtensionContext, root: string, facts: WorkspaceFactsService) {
+    await facts.ready;
+    const index = snapshot(facts, root);
+    const freshness = (r: RunRecord) =>
+        !r.revision || facts.incomplete
+            ? 'Unknown revision'
+            : r.contract !== index.contract
+              ? 'Contract changed'
+              : r.revision !== index.revision
+                ? 'Feature index changed'
+                : 'Index matches';
     const key = 'classic.records.1.' + digest(root);
     const records = retain(context.workspaceState.get<RunRecord[]>(key, []), Date.now());
     if (!records.length) {
@@ -55,7 +65,8 @@ async function evidenceHistory(context: vscode.ExtensionContext, root: string) {
                 r.evidence.actual.length +
                 '/' +
                 r.evidence.expected.length +
-                ' observed',
+                ' observed · ' +
+                freshness(r),
             r,
         })),
         { title: 'Regression evidence · ' + root },
@@ -106,7 +117,7 @@ async function evidenceHistory(context: vscode.ExtensionContext, root: string) {
             JSON.stringify(
                 action === 'Investigate'
                     ? { ...analysis, baseline: analysis.baseline ?? 'No comparable passing run' }
-                    : r.evidence,
+                    : { ...r.evidence, incomplete: r.incomplete || freshness(r) !== 'Index matches' },
                 null,
                 2,
             ),
@@ -245,24 +256,11 @@ async function regression(
     const relative = (file: string) => path.relative(root, file).split(path.sep).join('/');
     const key = 'classic.index.1.' + digest(root);
     const previous = context.workspaceState.get<NodeFacts[]>(key, []);
-    const current: NodeFacts[] = [];
-    for (const unit of facts.index.units.values()) {
-        if (facts.index.roots.get(unit.file) !== root || !unit.file.endsWith('.feature')) {
-            continue;
-        }
-        const file = relative(unit.file);
-        const links = unit.links.map((l) => facts.index.resolve(l));
-        const manifest = scenarioManifest([{ rootId: root, relativePath: file, text: unit.source }]);
-        current.push({
-            file,
-            digest: digest(unit.source),
-            calls: links.flat().map(relative),
-            unknown: links.some((l) => l.length !== 1) || !!manifest.unresolved.length,
-            runnable: !!(manifest.ids.length + manifest.unresolved.length),
-        });
-    }
+    const index = snapshot(facts, root);
+    const current = index.features;
+    const byName = new Map(current.map((n) => [n.file, n]));
     const mode = await ui.showQuickPick(
-        ['Working tree and staged changes', 'Staged changes', 'Compare branch', 'All features'],
+        ['Working tree and staged changes', 'Staged changes', 'Compare branch', 'Contract operation', 'All features'],
         { title: 'Selective regression · ' + root },
     );
     if (!mode) {
@@ -271,7 +269,20 @@ async function regression(
     const git = async (...args: string[]) =>
         (await execute('git', args, { cwd: root, timeout: 10000, maxBuffer: 8000000 })).stdout;
     let changes: string[] = [];
-    if (mode !== 'All features') {
+    if (mode === 'Contract operation') {
+        const operations = [...new Set(current.flatMap((n) => n.scenarios.flatMap((s) => s.operations)))].sort();
+        if (!operations.length) {
+            await ui.showWarningMessage('Select an OpenAPI contract and index mapped requests first.');
+            return;
+        }
+        const operation = await ui.showQuickPick(operations, { title: 'Select an indexed operation' });
+        if (!operation) {
+            return;
+        }
+        changes = current
+            .filter((n) => n.scenarios.some((s) => s.operations.includes(operation)) || n.unresolved.length)
+            .map((n) => n.file);
+    } else if (mode !== 'All features') {
         let base = 'HEAD';
         if (mode === 'Compare branch') {
             const branch = await ui.showInputBox({ prompt: 'Base branch or commit' });
@@ -362,28 +373,49 @@ async function regression(
         buildTool,
         project.strategy === 'cli' ? 0 : ConfigDiscovery.findRunnerClasses(project.projectRoot).length,
     ).strategy;
-    const expected: string[] = [];
-    let unresolved = false;
-    for (const file of files) {
-        const source = facts.index.units.get(file)!.source;
-        const manifest = scenarioManifest([{ rootId: root, relativePath: relative(file), text: source }]);
-        unresolved ||= !!manifest.unresolved.length;
-        for (const [, name, line, row] of manifest.ids) {
-            expected.push(digest(JSON.stringify([name, row ?? line])));
+    const selectedFeatures = selected.map((t) => byName.get(t.label)!);
+    const expected = selectedFeatures.flatMap((n) => n.scenarios.map((s) => s.id));
+    const unresolved = selectedFeatures.some((n) => n.unresolvedOutlines.length > 0);
+    const dependencies = new Set<string>();
+    const pending = selectedFeatures.map((n) => n.file);
+    for (const name of pending) {
+        if (dependencies.has(name)) {
+            continue;
+        }
+        dependencies.add(name);
+        pending.push(...(byName.get(name)?.calls ?? []));
+    }
+    for (const [file, folder] of facts.index.roots) {
+        if (folder === root && /^karate-config.*\.js$/.test(path.basename(file))) {
+            dependencies.add(relative(file));
         }
     }
+    const inputDigest = () => {
+        const hashes = [];
+        for (const name of [...dependencies].sort()) {
+            const file = path.resolve(root, name);
+            const rel = path.relative(fs.realpathSync(root), fs.realpathSync(file));
+            if (
+                path.isAbsolute(rel) ||
+                rel.startsWith('..') ||
+                fs.lstatSync(file).isSymbolicLink() ||
+                workspace.textDocuments.some((d) => d.fileName === file && d.isDirty)
+            ) {
+                throw Error('Changed dependency');
+            }
+            const value = digest(fs.readFileSync(file, 'utf8'));
+            if (byName.has(name) && byName.get(name)!.digest !== value) {
+                throw Error('Stale input');
+            }
+            hashes.push([name, value]);
+        }
+        return digest(JSON.stringify(hashes));
+    };
+    const inputs = inputDigest();
     const contractDigest = () => (facts.selected(root) ? digest(fs.readFileSync(facts.selected(root)!, 'utf8')) : null);
     const contract = contractDigest();
     const cohort = digest(
-        JSON.stringify([
-            root,
-            config,
-            environment,
-            strategy,
-            contract,
-            current.map((n) => [n.file, n.digest]).sort(),
-            expected,
-        ]),
+        JSON.stringify([root, config, environment, strategy, contract, index.revision, inputs, expected]),
     );
     const confirmation = await ui.showWarningMessage(
         'Execute ' + files.length + ' feature files?',
@@ -422,22 +454,12 @@ async function regression(
                             !workspace.isTrusted ||
                             context.workspaceState.get(profileKey) !== environment ||
                             contractDigest() !== contract ||
+                            inputDigest() !== inputs ||
+                            snapshot(facts, root).revision !== index.revision ||
                             !bound() ||
                             digest(JSON.stringify([readExecutionSettings(root), readProfiles(), profile])) !== config
                         ) {
                             throw Error();
-                        }
-                        for (const file of files) {
-                            const rel = path.relative(fs.realpathSync(root), fs.realpathSync(file));
-                            if (
-                                path.isAbsolute(rel) ||
-                                rel.startsWith('..') ||
-                                workspace.textDocuments.some((d) => d.fileName === file && d.isDirty) ||
-                                digest(fs.readFileSync(file, 'utf8')) !==
-                                    current.find((n) => n.file === relative(file))?.digest
-                            ) {
-                                throw Error();
-                            }
                         }
                         progress.report({ message: 'Running selected files' });
                         const cancellation = new vscode.CancellationTokenSource();
@@ -507,6 +529,17 @@ async function regression(
                             (file) => relative(path.resolve(root, file)),
                             digest,
                         );
+                        record.revision = index.revision;
+                        record.contract = contract;
+                        const coverage = coverageView(context, facts, root);
+                        if (coverage && coverage.contract === contract) {
+                            record.evidence.coverage = {
+                                covered: coverage.covered,
+                                total: coverage.total,
+                                current: !coverage.rows.some((row) => row.state === 'stale' || row.state === 'unknown'),
+                            };
+                        }
+                        record.inputs = inputs;
                         const store = 'classic.records.1.' + digest(root);
                         await context.workspaceState.update(
                             store,
@@ -553,7 +586,7 @@ export function registerClassic(context: vscode.ExtensionContext, facts: Workspa
     const commands: Record<string, (root: string) => Promise<unknown>> = {
         dataStudio,
         mockStudio: mocks(context),
-        qualityCenter: history,
+
         runtimeSetup: (root) => setup(context, root),
         selectiveRegression: (root) => regression(context, facts, runner, root),
         qualityGates: async () => {
@@ -593,8 +626,60 @@ export function registerClassic(context: vscode.ExtensionContext, facts: Workspa
             }),
         );
     }
-    command('karate-dsl.regressionEvidence', (root) => evidenceHistory(context, root));
-    command('karate-dsl.qualityCenter', commands.qualityCenter);
+    command('karate-dsl.regressionEvidence', (root) => evidenceHistory(context, root, facts));
+    command('karate-dsl.qualityCenter', async (root) => {
+        const choice = await ui.showQuickPick(
+            ['Execution history', 'Regression evidence', 'Contract coverage', 'Project index'],
+            {
+                title: 'Quality Center · ' + path.basename(root),
+            },
+        );
+        if (choice === 'Execution history') {
+            await history(root);
+        }
+        if (choice === 'Regression evidence') {
+            await evidenceHistory(context, root, facts);
+        }
+        if (choice === 'Contract coverage') {
+            await facts.ready;
+            const coverage = coverageView(context, facts, root);
+            if (!coverage) {
+                await ui.showInformationMessage('Select an OpenAPI contract to inspect operation coverage.');
+                return;
+            }
+            const op = await ui.showQuickPick(
+                coverage.rows.map((row) => ({ label: row.key, description: row.state + ' · ' + row.reason })),
+                { title: coverage.covered + ' / ' + coverage.total + ' operations with current evidence' },
+            );
+            if (!op) {
+                return;
+            }
+            const callers = snapshot(facts, root).features.flatMap((f) =>
+                f.scenarios
+                    .filter((s) => s.operations.includes(op.label))
+                    .map((s) => ({ label: f.file, description: 'Line ' + s.line, line: s.line })),
+            );
+            if (!callers.length) {
+                await ui.showInformationMessage('No directly mapped scenario. Check helper and dynamic paths.');
+                return;
+            }
+            const picked = await ui.showQuickPick(callers, { title: 'Open direct caller' });
+            if (!picked) {
+                return;
+            }
+            const file = path.resolve(root, picked.label);
+            const rel = path.relative(fs.realpathSync(root), fs.realpathSync(file));
+            if (path.isAbsolute(rel) || rel.startsWith('..')) {
+                throw Error();
+            }
+            const line = picked.line - 1;
+            await ui.showTextDocument(vscode.Uri.file(file), { selection: new vscode.Range(line, 0, line, 0) });
+        }
+        if (choice === 'Project index') {
+            await facts.ready;
+            await show(JSON.stringify(snapshot(facts, root), null, 2), 'json');
+        }
+    });
     command('karate-dsl.qualityGates', commands.qualityGates);
     command('karate-dsl.selectiveRegression', commands.selectiveRegression);
     command('karate-dsl.runtimeSetup', commands.runtimeSetup);

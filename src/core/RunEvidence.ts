@@ -11,6 +11,9 @@ export interface RunRecord {
     incomplete: boolean;
     failures: { scenario: string; key: string; category: string }[];
     pinned?: boolean;
+    contract?: string | null;
+    revision?: string;
+    inputs?: string;
     samples?: Sample[];
 }
 
