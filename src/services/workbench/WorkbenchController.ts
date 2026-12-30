@@ -79,6 +79,9 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
     private readonly envChoice = new Map<string, string>();
     private readonly classpaths = new Map<string, ClasspathResult>();
     private readonly lensChanged = new vscode.EventEmitter<void>();
+    private readonly mutationHints = vscode.window.createTextEditorDecorationType({
+        after: { margin: '0 0 0 2em', color: new vscode.ThemeColor('editorCodeLens.foreground') }
+    });
     private readonly highlight = vscode.window.createTextEditorDecorationType({ backgroundColor: new vscode.ThemeColor('diffEditor.insertedLineBackground'), isWholeLine: true });
     private panel?: vscode.WebviewPanel;
     private state: PanelState = emptyState();
@@ -126,6 +129,7 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
         this.sessions.clear();
         this.panel?.dispose();
         this.highlight.dispose();
+        this.mutationHints.dispose();
         this.output.dispose();
         this.lensChanged.dispose();
     }
@@ -177,6 +181,7 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
 
         this.running = true;
         const key = document.uri.fsPath;
+        if (this.current !== key) { this.setState({ mutations: undefined }); }
         this.current = key;
         this.showPanel();
         try {
@@ -822,6 +827,17 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
 
     private setState(patch: Partial<PanelState>): void {
         if ('response' in patch) { patch.mutations = undefined; }
+        if ('mutations' in patch) {
+            for (const editor of vscode.window.visibleTextEditors) {
+                const report = editor.document.uri.fsPath === this.current ? patch.mutations : undefined;
+                const marks = (report?.coverage ?? []).filter(c => c.line > 0 && c.line <= editor.document.lineCount)
+                    .map(c => ({
+                        range: editor.document.lineAt(c.line - 1).range,
+                        renderOptions: { after: { contentText: c.kills + ' caught · ' + c.errors + ' replay errors' } }
+                    }));
+                editor.setDecorations(this.mutationHints, marks);
+            }
+        }
         this.state = { ...this.state, ...patch };
         this.post();
     }

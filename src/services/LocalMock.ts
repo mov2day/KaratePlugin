@@ -1,0 +1,196 @@
+import { createServer, IncomingMessage, ServerResponse } from 'node:http';
+import { synthetic } from '../core/Data';
+import Ajv from 'ajv';
+
+type Schema = Parameters<typeof synthetic>[0];
+type Content = { content?: Record<string, { schema?: Schema }> };
+type Operation = { responses: Record<string, Content>; requestBody?: Content & { required?: boolean } };
+export type Spec = { paths: Record<string, Record<string, Operation>> };
+export type Fault = { route: string; ordinal: number; action: '429' | '503' | 'disconnect' | 'delay' | 'malformed' };
+
+export function mockRoutes(spec: Spec) {
+    const routes = [];
+    for (const [pattern, methods] of Object.entries(spec.paths)) {
+        const parts = pattern.split('/');
+        const literal = parts.filter((p) => !p.startsWith('{')).length;
+        for (const [method, operation] of Object.entries(methods)) {
+            if (!['get', 'post', 'put', 'patch', 'delete'].includes(method)) {
+                continue;
+            }
+            const code = Object.keys(operation.responses).find((c) => /^2\d\d$/.test(c));
+            if (!code) {
+                throw Error('Explicit success status required');
+            }
+            const schema = operation.responses[code].content?.['application/json']?.schema;
+            const input = operation.requestBody?.content?.['application/json']?.schema;
+            if (operation.requestBody && !input) {
+                throw Error('Expected JSON request schema');
+            }
+            const validate = input && new Ajv({ strict: false }).compile({ ...spec, ...input });
+            const body = schema && code !== '204' ? synthetic(schema, 42, spec) : null;
+            routes.push({
+                key: method.toUpperCase() + ' ' + pattern,
+                method,
+                parts,
+                literal,
+                body,
+                validate,
+                required: operation.requestBody?.required,
+                code: Number(code),
+            });
+        }
+    }
+    if (!routes.length) {
+        throw Error('No supported routes');
+    }
+    return routes.sort((a, b) => b.literal - a.literal);
+}
+
+export class LocalMock {
+    private readonly state = new Map<string, unknown>();
+    private readonly counts = new Map<string, number>();
+    private readonly deleted = new Set<string>();
+    private readonly timers = new Set<NodeJS.Timeout>();
+    private readonly server = createServer((req, res) => {
+        this.handle(req, res).catch(() => {
+            if (!res.headersSent) {
+                res.writeHead(400);
+            }
+            res.end();
+        });
+    });
+    private fault?: Fault;
+    private expiry?: NodeJS.Timeout;
+    get expired() {
+        return !this.server.listening;
+    }
+    constructor(readonly routes: ReturnType<typeof mockRoutes>) {}
+    reset() {
+        this.state.clear();
+        this.counts.clear();
+        this.deleted.clear();
+        this.fault = undefined;
+    }
+    inject(fault: Fault) {
+        if (
+            !this.routes.some((r) => r.key === fault.route) ||
+            !Number.isSafeInteger(fault.ordinal) ||
+            fault.ordinal < 1
+        ) {
+            throw Error();
+        }
+        this.fault = { ...fault };
+        this.counts.set(fault.route, 0);
+    }
+    async start(port = 0) {
+        await new Promise<void>((resolve, reject) => {
+            this.server.once('error', reject);
+            this.server.listen(port, '127.0.0.1', () => resolve());
+        });
+        const address = this.server.address();
+        if (!address || typeof address === 'string') {
+            throw Error();
+        }
+        this.expiry = setTimeout(() => this.dispose(), 1800000);
+        return 'http://127.0.0.1:' + address.port;
+    }
+    dispose() {
+        clearTimeout(this.expiry);
+        for (const timer of this.timers) {
+            clearTimeout(timer);
+        }
+        this.timers.clear();
+        this.server.close();
+        this.server.closeAllConnections();
+        this.reset();
+    }
+    private async handle(req: IncomingMessage, res: ServerResponse) {
+        const stop = (code: number) => {
+            res.writeHead(code);
+            res.end();
+        };
+        if (req.headers.origin || !/^127\.0\.0\.1:\d+$/.test(req.headers.host ?? '')) {
+            return stop(403);
+        }
+        const url = new URL(req.url!, 'http://127.0.0.1');
+        const parts = url.pathname.split('/').map(decodeURIComponent);
+        const route = this.routes.find(
+            (r) =>
+                r.method === req.method?.toLowerCase() &&
+                r.parts.length === parts.length &&
+                r.parts.every((p, i) => p === parts[i] || (/^\{[^}]+\}$/.test(p) && parts[i])),
+        );
+        if (!route) {
+            return stop(404);
+        }
+        const count = (this.counts.get(route.key) ?? 0) + 1;
+        this.counts.set(route.key, count);
+        const fault = this.fault;
+        if (fault?.route === route.key && count === fault.ordinal) {
+            switch (fault.action) {
+                case '429':
+                    res.setHeader('Retry-After', '1');
+                    return stop(429);
+                case '503':
+                    return stop(503);
+                case 'disconnect':
+                    req.socket.destroy();
+                    return;
+                case 'malformed':
+                    res.setHeader('Content-Type', 'application/json');
+                    res.end('{');
+                    return;
+                case 'delay':
+                    await new Promise<void>((resolve) => {
+                        const timer = setTimeout(() => {
+                            this.timers.delete(timer);
+                            resolve();
+                        }, 3000);
+                        this.timers.add(timer);
+                    });
+                    if (res.destroyed) {
+                        return;
+                    }
+            }
+        }
+        let raw = '';
+        req.setEncoding('utf8');
+        for await (const chunk of req) {
+            raw += chunk;
+            if (raw.length > 65536) {
+                return stop(413);
+            }
+        }
+        if (raw && !req.headers['content-type']?.startsWith('application/json')) {
+            return stop(415);
+        }
+        const data = raw ? JSON.parse(raw) : undefined;
+        if ((route.required && !raw) || (raw && route.validate && !route.validate(data))) {
+            return stop(400);
+        }
+        let key = url.pathname;
+        if (route.method === 'post' && data?.id !== undefined) {
+            key += '/' + encodeURIComponent(String(data.id));
+        }
+        if (route.method === 'delete') {
+            if (this.deleted.size >= 1000) {
+                return stop(507);
+            }
+            this.state.delete(key);
+            this.deleted.add(key);
+        } else if (['post', 'put', 'patch'].includes(route.method) && raw) {
+            if (this.state.size >= 1000 && !this.state.has(key)) {
+                return stop(507);
+            }
+            this.state.set(key, route.method === 'patch' ? Object.assign({}, this.state.get(key), data) : data);
+            this.deleted.delete(key);
+        } else if (this.deleted.has(key)) {
+            return stop(404);
+        }
+        if (route.code === 204) {
+            return stop(204);
+        }
+        res.writeHead(route.code, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(route.method === 'get' && this.state.has(key) ? this.state.get(key) : route.body));
+    }
+}

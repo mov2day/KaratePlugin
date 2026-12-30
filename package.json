@@ -73,6 +73,14 @@
   ],
   "contributes": {
     "commands": [
+      { "command": "karate-dsl.regressionEvidence", "title": "Karate Workbench: Regression Evidence" },
+      { "command": "karate-dsl.maintenanceStudio", "title": "Karate Workbench: Maintenance Studio" },
+      { "command": "karate-dsl.dataStudio", "title": "Karate Workbench: Data Studio" },
+      { "command": "karate-dsl.mockStudio", "title": "Karate Workbench: Mock Studio" },
+      { "command": "karate-dsl.qualityGates", "title": "Karate Workbench: Evaluate Quality Gates from JSON" },
+      { "command": "karate-dsl.selectiveRegression", "title": "Karate Workbench: Run Selective Regression" },
+      { "command": "karate-dsl.runtimeSetup", "title": "Karate Workbench: Check Runtime Setup" },
+      { "command": "karate-dsl.qualityCenter", "title": "Karate Workbench: Quality Center" },
       {
         "command": "karate-dsl.previewAssertions",
         "title": "Karate: Preview Response Assertions from OpenAPI"
@@ -551,6 +559,25 @@
           "type": "array",
           "default": [],
           "description": "List of health check rules to disable"
+        },
+        "karateDsl.classic.profiles": {
+          "type": "array",
+          "scope": "resource",
+          "default": [],
+          "description": "Selective regression profiles. Use environment variable names only, never credentials.",
+          "items": {
+            "type": "object",
+            "required": ["name", "environment"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {"type": "string"},
+              "environment": {"type": "string"},
+              "runner": {"enum": ["auto", "cli", "gradle", "maven"]},
+              "parallel": {"type": "integer", "minimum": 1, "maximum": 32},
+              "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
+              "requiredVariables": {"type": "array", "items": {"type": "string"}}
+            }
+          }
         },
         "karateDsl.execution.defaultBuildTool": {
           "scope": "resource",
@@ -1236,7 +1263,7 @@
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src --ext ts",
     "verify": "npm run build:webview && node ./scripts/check-webview-assets.cjs && node ./scripts/check-webview-protocol.cjs && node ./scripts/check-management-webview-contract.cjs && node ./scripts/check-contributions.cjs && node ./scripts/test-telemetry-collector.cjs && node ./scripts/test-management-search.cjs && npm run test:execution && npm run test:classic && node ./scripts/test-curl.cjs && node ./scripts/test-runtime-coverage.cjs && npm run test:language && node scripts/test-formatter.cjs && node scripts/test-intelligence.cjs && node scripts/test-management-startup.cjs && npm run test:grammar && npm run test:debug && npm run test:recorder && npm run test:ai-routing && npm run test:scout && npm run test:workbench && npm run test:mutations && npm run test:generation && npm run typecheck && npm run lint && npm run package:check",
-    "test:classic": "node scripts/test-classic-manifest.cjs && node scripts/test-classic-base.cjs",
+    "test:classic": "node scripts/test-classic-manifest.cjs && node scripts/test-classic-base.cjs && node scripts/test-classic-workflows.cjs",
     "test:execution": "npm run compile && node ./scripts/test-execution-engine.cjs",
     "test:evidence": "npm run compile && node ./scripts/test-runtime-coverage.cjs",
     "test:curl": "npm run compile && node ./scripts/test-curl.cjs",

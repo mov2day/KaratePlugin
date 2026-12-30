@@ -27,3 +27,11 @@ esbuild.buildSync({
   format: 'cjs',
   outfile: 'out/mutations.cjs'
 });
+
+esbuild.buildSync({
+  entryPoints: ['src/core/QualityCli.ts'],
+  bundle: true,
+  platform: 'node',
+  target: ['node18'],
+  outfile: 'out/quality.cjs'
+});

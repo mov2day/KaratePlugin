@@ -1,3 +1,5 @@
+import { scenarioManifest } from '../../core/ScenarioManifest';
+import { parseFeature } from '../../generation/quality/FeatureParser';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -102,26 +104,17 @@ export class KarateTestController {
      * Parse scenarios from feature file content
      */
     private parseScenarios(content: string, featureItem: vscode.TestItem, uri: vscode.Uri) {
-        const lines = content.split('\n');
-
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i].trim();
-
-            // Match Scenario or Scenario Outline
-            const scenarioMatch = line.match(/^Scenario(?:\s+Outline)?:\s*(.+)$/);
-            if (scenarioMatch) {
-                const scenarioName = scenarioMatch[1].trim();
-                const scenarioId = `${uri.toString()}:${i + 1}`;
-
-                const scenarioItem = this.controller.createTestItem(
-                    scenarioId,
-                    scenarioName,
-                    uri
-                );
-                scenarioItem.range = new vscode.Range(i, 0, i, line.length);
-
-                featureItem.children.add(scenarioItem);
-            }
+        const parsed = parseFeature(content);
+        const manifest = scenarioManifest([{ rootId: uri.toString(), relativePath: path.basename(uri.fsPath), text: content }]);
+        const names = new Map(parsed.scenarios.map(s => [s.startLine, s.name]));
+        for (const [, , declaration, row] of [...manifest.ids, ...manifest.unresolved]) {
+            const line = row ?? declaration;
+            const label = names.get(declaration) || 'Scenario ' + declaration;
+            const item = this.controller.createTestItem(uri.toString() + ':' + line,
+                row ? label + ' · example line ' + row : label, uri);
+            item.range = new vscode.Range(line - 1, 0, line - 1, parsed.lines[line - 1].length);
+            if (row) { item.description = 'Static example'; }
+            featureItem.children.add(item);
         }
     }
 
@@ -158,9 +151,16 @@ export class KarateTestController {
             this.controller.items.forEach(test => queue.push(test));
         }
 
+        const excluded = new Set(request.exclude?.map(item => item.id));
+        const selected = queue.flatMap(item => {
+            if (excluded.has(item.id) || (item.parent && excluded.has(item.parent.id))) { return []; }
+            const children: vscode.TestItem[] = [];
+            item.children.forEach(child => children.push(child));
+            return children.some(c => excluded.has(c.id)) ? children.filter(c => !excluded.has(c.id)) : [item];
+        });
         // Execute tests
         this.reportedSkips.clear();
-        for (const test of queue) {
+        for (const test of new Set(selected)) {
             if (token.isCancellationRequested) {
                 run.skipped(test);
                 continue;
@@ -194,6 +194,11 @@ export class KarateTestController {
             const isScenario = Boolean(test.parent);
             const settings = readExecutionSettings(featureUri.fsPath);
 
+            const exactExample = test.description === 'Static example';
+            if (exactExample && vscode.workspace.textDocuments.some(d=>d.uri.fsPath===featureUri.fsPath && d.isDirty)) {
+                run.errored(test,new vscode.TestMessage('Save the feature before selecting an example.'));
+                return;
+            }
             const result = await this.testExecutor.execute({
                 type: isScenario ? 'scenario' : 'feature',
                 target: featureUri.fsPath,
@@ -201,7 +206,13 @@ export class KarateTestController {
                 scenarioName: isScenario ? test.label : undefined,
                 buildTool: settings.defaultBuildTool,
                 workingDirectory: workspaceRoot
-            }, token);
+            }, token, {}, exactExample);
+            if (exactExample && result.status !== 'error' && (result.summary.totalScenarios !== 1 ||
+                result.features.length !== 1 || result.features[0].scenarios.length !== 1 ||
+                result.features[0].scenarios[0].line !== test.range!.start.line + 1)) {
+                result.status = 'error';
+                result.error = 'The runner did not report exactly the selected row.';
+            }
 
             await new TestHistoryService(workspaceRoot).saveResult(result);
             if (result.status !== 'error') await this.publishZephyrResult(result);
@@ -229,8 +240,7 @@ export class KarateTestController {
                 const featureResult = result.features[0];
 
                 if (isScenario) {
-                    const scenarioResult = featureResult.scenarios.find(s => s.line === test.range!.start.line + 1)
-                        || featureResult.scenarios.find(s => s.name === test.label);
+                    const scenarioResult = featureResult.scenarios.find(s => s.line === test.range!.start.line + 1);
                     if (!scenarioResult) {
                         run.errored(test, new vscode.TestMessage('The selected scenario was not present in the Karate report.'));
                     } else if (scenarioResult.status === 'passed') {
@@ -252,7 +262,7 @@ export class KarateTestController {
 
                 // Update all scenarios
                 featureTestItem.children.forEach(scenarioItem => {
-                    const scenarioResult = featureResult.scenarios.find(s => s.name === scenarioItem.label);
+                    const scenarioResult = featureResult.scenarios.find(s => s.line === (scenarioItem.range?.start.line ?? -1) + 1);
 
                     if (scenarioResult) {
                         if (scenarioResult.status === 'passed') {

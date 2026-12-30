@@ -1,0 +1,159 @@
+import Ajv from 'ajv';
+import addFormats from 'ajv-formats';
+
+type Value = string | boolean | number | null;
+type Row = Record<string, Value>;
+
+export function pairwise(factors: Record<string, Value[]>, exclude: Row[] = [], cap = 50) {
+    const keys = Object.keys(factors).sort();
+    if (
+        keys.length < 2 ||
+        keys.length > 16 ||
+        !Number.isInteger(cap) ||
+        cap < 0 ||
+        cap > 500 ||
+        keys.some(
+            (k) =>
+                !/^[a-zA-Z]\w*$/.test(k) ||
+                !Array.isArray(factors[k]) ||
+                !factors[k].length ||
+                factors[k].some((v) => v !== null && !['string', 'number', 'boolean'].includes(typeof v)),
+        ) ||
+        keys.reduce((n, k) => n * factors[k].length, 1) > 4096
+    ) {
+        throw Error('Unsupported factor model');
+    }
+    let candidates: Row[] = [{}];
+    for (const k of keys) {
+        candidates = candidates.flatMap((r) => factors[k].map((v) => ({ ...r, [k]: v })));
+    }
+    const pairs = (r: Row) => keys.flatMap((k, i) => keys.slice(i + 1).map((j) => JSON.stringify([k, r[k], j, r[j]])));
+    const allowed = candidates
+        .filter((r) => !exclude.some((e) => Object.entries(e).every(([k, v]) => r[k] === v)))
+        .map((row) => ({ row, pairs: pairs(row) }));
+    if (!allowed.length) {
+        throw Error('No allowed rows');
+    }
+    const remaining = new Set(allowed.flatMap((r) => r.pairs));
+    const total = remaining.size;
+    const rows: Row[] = [];
+    while (remaining.size && rows.length < cap) {
+        let best = allowed[0],
+            score = -1;
+        for (const c of allowed) {
+            const count = c.pairs.reduce((n, p) => n + Number(remaining.has(p)), 0);
+            if (count > score) {
+                best = c;
+                score = count;
+            }
+        }
+        rows.push(best.row);
+        best.pairs.forEach((p) => remaining.delete(p));
+    }
+    return { rows, total, covered: total - remaining.size, missing: [...remaining].map((p) => JSON.parse(p)) };
+}
+
+interface Schema {
+    type?: string;
+    $ref?: string;
+    enum?: Value[];
+    properties?: Record<string, Schema>;
+    required?: string[];
+    items?: Schema;
+    minimum?: number;
+    maximum?: number;
+    minItems?: number;
+    maxItems?: number;
+    minLength?: number;
+    maxLength?: number;
+    format?: string;
+    oneOf?: Schema[];
+    anyOf?: Schema[];
+}
+
+export function synthetic(schema: Schema, seed: number, root: unknown = schema) {
+    if (!Number.isSafeInteger(seed)) {
+        throw Error('Invalid seed');
+    }
+    let state = seed >>> 0,
+        budget = 1000;
+    const next = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0);
+    function build(s: Schema, depth: number): unknown {
+        if (--budget < 0 || depth > 16 || !s) {
+            throw Error('Cycle or size limit');
+        }
+        if (s.$ref) {
+            if (!s.$ref.startsWith('#/')) {
+                throw Error('Local references only');
+            }
+            let target: unknown = root;
+            for (const token of s.$ref.slice(2).split('/')) {
+                const key = token.replace(/~1/g, '/').replace(/~0/g, '~');
+                if (!target || !Object.prototype.hasOwnProperty.call(target, key)) {
+                    throw Error('Missing reference');
+                }
+                target = (target as Record<string, unknown>)[key];
+            }
+            return build(target as Schema, depth + 1);
+        }
+        if (s.oneOf || s.anyOf) {
+            throw Error('Choose a variant');
+        }
+        if (s.enum?.length) {
+            return s.enum[next() % s.enum.length];
+        }
+        if (s.type === 'object' || s.properties) {
+            return Object.fromEntries(
+                (s.required ?? Object.keys(s.properties ?? {})).map((k) => {
+                    if (/password|secret|token|authorization|cookie|api.?key/i.test(k)) {
+                        throw Error('Private binding required');
+                    }
+                    return [k, build(s.properties![k], depth + 1)];
+                }),
+            );
+        }
+        if (s.type === 'array') {
+            const count = s.minItems ?? Math.min(1, s.maxItems ?? 1);
+            if (count > 100) {
+                throw Error('Array limit');
+            }
+            return Array.from({ length: count }, () => build(s.items!, depth + 1));
+        }
+        if (s.type === 'null') {
+            return null;
+        }
+        if (s.type === 'boolean') {
+            return !!(next() % 2);
+        }
+        if (s.type === 'integer' || s.type === 'number') {
+            const lower = s.minimum ?? Math.min(0, s.maximum ?? 0);
+            return s.type === 'integer' ? Math.ceil(lower) : lower;
+        }
+        if (s.type !== 'string' || (s.minLength ?? 0) > 4096) {
+            throw Error('Unsupported schema');
+        }
+        const id = next().toString(16).padStart(8, '0');
+        if (s.format === 'email') {
+            return id + '@example.invalid';
+        }
+        if (s.format === 'uuid') {
+            return id + '-0000-4000-8000-000000000000';
+        }
+        if (s.format === 'date') {
+            return '2026-01-01';
+        }
+        if (s.format === 'date-time') {
+            return '2026-01-01T00:00:00Z';
+        }
+        if (s.format) {
+            throw Error('Unsupported format');
+        }
+        return ('sample-' + id).padEnd(s.minLength ?? 0, 'x').slice(0, s.maxLength);
+    }
+    const value = build(schema, 0);
+    const validator = addFormats(new Ajv({ strict: false, validateFormats: true }));
+    if (!validator.validate(root === schema ? schema : { ...(root as object), ...schema }, value)) {
+        throw Error('Generated data failed validation');
+    }
+    return value;
+}

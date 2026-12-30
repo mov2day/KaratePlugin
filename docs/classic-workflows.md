@@ -1,0 +1,73 @@
+# Classic workflows in development
+
+Use the Command Palette in a trusted, local project. No command here needs an AI account.
+
+| Command under Karate Workbench | Input and behavior |
+| --- | --- |
+| Check Runtime Setup | Check Java on PATH, the selected JAR and build files at the root. Reopen after changing settings. |
+| Run Selective Regression | Compare the worktree, index or a merge base. Review whole features, choose an environment and approve the run. A dynamic link expands the scope. Choose All features if Git history is missing. |
+| Quality Center | Select a recorded run and open a scenario or failed step. Historical paths can move. Timings describe the scenario's requests and are not comparable operation budgets. |
+| Evaluate Quality Gates from JSON | Open the evidence file, run this command and save the selected report from the new editor. |
+| Data Studio | Open a JSON schema or factor model and review synthetic output. Use synthetic values only. |
+| Mock Studio | Open a synthetic OpenAPI document and start an in-memory loopback server. Reopen for URL, reset, stop or one-shot faults. Each root has one server. State expires after 30 minutes. Use only disposable payloads. |
+| Maintenance Studio | Open a saved feature. Trace local variables, preview exact repeated literal setup or JSON, or generate load scripts. Review both changed files before saving. Keep a Git checkpoint. |
+
+Test Explorer labels static examples. Single-row execution requires a successful disposable CLI probe and matching report coordinates.
+Mutation replay annotates visible assertions. Editing the feature clears those annotations.
+
+## Gate input
+
+Run `node out/quality.cjs evidence.json json` after building the extension. Accepts json, junit or html.
+The existing mutations CLI is separate. Exit codes are 0 pass, 1 failure, 2 incomplete and
+3 invalid input or infrastructure error. Use independent expected IDs. Provide one operation
+and one comparable cohort per input. The caller must attest freshness and cohort identity.
+Samples are milliseconds. p95 requires 20 samples and p99 requires 100.
+
+```json
+{
+  "version": 1,
+  "expected": ["shipment-1"],
+  "actual": [{"id":"shipment-1","outcome":"passed"}],
+  "coverage": {"current":true,"covered":9,"total":10},
+  "limits": {"coverage":90,"p95":250},
+  "samples": [100,150]
+}
+```
+
+This example exits 2 because the sample is too small. Other limits are mutation (minimum percent),
+drop (percentage points), p99 and regression (percent increase in p95). Supply mutations as
+objects with id and result (killed, survived or inconclusive). Relative rules need a cohort string
+and a baseline with matching cohort, samples and, for drop, the same mutation IDs and conclusive set.
+
+## Fixtures
+
+For pair coverage, try `{"factors":{"city":["A","B"],"size":[1,2],"paid":[true,false]},"exclude":[{"city":"B","size":1}],"cap":3}`.
+Uncovered pairs are listed. For mocks, use explicit HTTP methods, numeric success responses
+and JSON schemas. A POST body with an id populates the corresponding item URL.
+PUT replaces it, PATCH shallowly updates it and DELETE removes it. GET can return stored
+content in place of generated data. This simulator does not enforce a full OpenAPI contract.
+
+Load export accepts only a literal path, method and expected status per scenario.
+Review the omission list. Save the scripts as smoke.js and KarateSmoke.java in a k6 or
+Gatling Java project respectively. Set PORT to the disposable loopback mock port.
+Run `k6 run smoke.js` or select KarateSmoke in the Gatling runner. No script runs automatically.
+
+## Investigate a selective run
+
+Choose Regression Evidence to see expected and observed counts, export gate input,
+pin a record or investigate grouped failures. New summaries use hashed scenario IDs
+and omit raw payloads. Pinned records survive the 30-day retention window. This
+window applies to the Classic summary store, independent of legacy execution history.
+Trends require matching selected files, indexed feature revisions, execution
+settings and environment alias. External environment contents are not fingerprinted.
+Treat these signals as leads. No scenario is automatically retried or quarantined.
+
+## Optional execution profiles
+
+Set `karateDsl.classic.profiles` per workspace folder, for example
+`[{"name":"Local","environment":"dev","runner":"cli","parallel":1,"timeoutSeconds":600,"requiredVariables":["TEST_LOGIN"]}]`.
+Use variable names only. The extension checks their presence in the extension host
+before running. The project still owns its environment configuration and bindings.
+A fixed karate.env setting takes precedence and conflicts block the run.
+Without profiles the editor uses the existing runner settings. Selective execution
+defaults to a ten-minute timeout. A queued job rechecks settings and saved source.

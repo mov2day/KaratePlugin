@@ -1,3 +1,4 @@
+import { registerClassic } from './services/Classic';
 import { contract } from './services/language/Contracts';
 import { registerIntelligence } from './services/language/Providers';
 import * as vscode from 'vscode';
@@ -320,6 +321,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
 
     const formatter = new KarateFormattingProvider();
     const workspaceFacts = new WorkspaceFactsService(context);
+    registerClassic(context,workspaceFacts,testExecutor);
     registerIntelligence(context, workspaceFacts);
     // Free Karate language mode (highlighting, folding, completion) when the official extension is absent
     context.subscriptions.push(

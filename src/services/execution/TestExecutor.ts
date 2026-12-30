@@ -31,7 +31,8 @@ export class TestExecutor {
     async execute(
         options: TestExecutionOptions,
         cancellationToken?: vscode.CancellationToken,
-        runtimeSystemProperties: Record<string, string> = {}
+        runtimeSystemProperties: Record<string, string> = {},
+        exactExample = false
     ): Promise<TestExecutionResult> {
         const executionId = this.generateExecutionId();
         const startTime = Date.now();
@@ -67,6 +68,9 @@ export class TestExecutor {
                 const blocked = karateV2Preflight(jar.version, jar.bundled, texts);
                 if (blocked) {throw new Error(blocked);}
             }
+            if (exactExample && project.strategy !== 'cli') {
+                throw Error('Select the standalone CLI to verify exact example selection. No build runner was launched.');
+            }
             const resolvedOptions: TestExecutionOptions = {
                 ...options,
                 buildTool: project.strategy,
@@ -80,7 +84,7 @@ export class TestExecutor {
             let processResult: ProcessResult;
             let recordingSkipped: string | undefined;
             if (project.strategy === 'cli') {
-                const cli = await KarateCliExecutor.execute(resolvedOptions, this.extensionPath, project, settings, outputDirectory, cancellationToken);
+                const cli = await KarateCliExecutor.execute(resolvedOptions, this.extensionPath, project, settings, outputDirectory, cancellationToken, exactExample);
                 processResult = cli;
                 recordingSkipped = cli.recordingSkipped;
             } else {

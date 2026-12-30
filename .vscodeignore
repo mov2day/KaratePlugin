@@ -16,6 +16,7 @@ out/debug/**
 out/**
 !out/extension.js
 !out/mutations.cjs
+!out/quality.cjs
 node_modules/**
 api/**
 vercel.json

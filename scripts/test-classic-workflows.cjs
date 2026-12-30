@@ -1,0 +1,240 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { evaluate, reports, latency, flakiness } = require('../out/core/Quality');
+const { impacted, Queue } = require('../out/core/Planner');
+const { pairwise, synthetic } = require('../out/core/Data');
+const { LocalMock, mockRoutes } = require('../out/services/LocalMock');
+const pass = { version: 1, expected: ['a'], actual: [{ id: 'a', outcome: 'passed' }] };
+test('gates distinguish incomplete evidence, failures and infrastructure', () => {
+    assert.equal(evaluate(pass).exit, 0);
+    assert.equal(evaluate({ ...pass, actual: [] }).exit, 2);
+    assert.throws(() => evaluate({ ...pass, expected: ['b'] }));
+    assert.throws(() => evaluate({ ...pass, limits: { typo: 1 } }));
+    const failed = { ...pass, actual: [{ id: 'a', outcome: 'failed' }] };
+    assert.equal(evaluate(failed).exit, 1);
+    assert.equal(evaluate({ ...failed, limits: { coverage: 80 } }).exit, 2);
+    assert.equal(evaluate({ ...failed, infrastructure: true }).exit, 3);
+    const output = reports({ ...failed, secret: 'PRIVATE', limits: { p95: 200 } });
+    for (const text of [output.json, output.html, output.junit]) {
+        assert.match(text, /failures/);
+        assert.match(text, /incomplete/);
+        assert.doesNotMatch(text, /PRIVATE/);
+    }
+});
+test('nearest rank, threshold equality, sample minimum and cohort isolation', () => {
+    assert.deepEqual(latency(Array.from({ length: 100 }, (_, i) => i + 1)), {
+        count: 100,
+        median: 50,
+        p95: 95,
+        p99: 99,
+    });
+    const input = {
+        ...pass,
+        samples: Array(20).fill(250),
+        cohort: 'A',
+        baseline: { cohort: 'A', samples: Array(20).fill(200) },
+        limits: { p95: 250, regression: 25 },
+    };
+    const r = evaluate(input);
+    assert.deepEqual([r.exit, r.delta, r.regression], [0, 50, 25]);
+    assert.equal(evaluate({ ...input, limits: { p95: 249 } }).exit, 1);
+    assert.equal(evaluate({ ...input, cohort: 'B' }).exit, 2);
+    assert.equal(evaluate({ ...input, samples: [250] }).exit, 2);
+    assert.equal(evaluate({ ...input, baseline: { cohort: 'A', samples: Array(20).fill(0) } }).exit, 2);
+    assert.equal(flakiness(['passed', 'failed', 'passed', 'passed', 'passed']).suspect, true);
+    assert.equal(flakiness(['passed', 'failed', 'passed']).suspect, false);
+});
+test('mutation denominators cannot improve by losing a survivor', () => {
+    const set = (n) =>
+        Array.from({ length: 10 }, (_, i) => ({
+            id: String(i),
+            result: i < n ? 'killed' : i === 9 ? 'inconclusive' : 'survived',
+        }));
+    const input = {
+        ...pass,
+        mutations: set(7),
+        cohort: 'A',
+        baseline: { cohort: 'A', samples: [], mutations: set(6) },
+        limits: { drop: 0 },
+    };
+    assert.equal(evaluate(input).score.toFixed(2), '77.78');
+    assert.equal(evaluate({ ...input, mutations: set(6) }).score.toFixed(2), '66.67');
+    input.mutations[7].result = 'inconclusive';
+    assert.equal(evaluate(input).exit, 2);
+});
+test('former and transitive callers, cycles, dynamic fallback', () => {
+    const current = [
+        { file: 'a', calls: ['b'], runnable: true },
+        { file: 'b', calls: ['a'] },
+        { file: 'c', calls: [], runnable: true },
+    ];
+    assert.deepEqual(
+        impacted(current, [{ file: 'b', calls: ['old'] }], ['old']).map((t) => t.file),
+        ['a'],
+    );
+    current[0].unknown = true;
+    assert.equal(impacted(current, [], ['a']).length, 2);
+});
+test('cancellation frees pending jobs without blocking independent roots', async () => {
+    const q = new Queue(),
+        cancel = new AbortController(),
+        live = new AbortController();
+    let finish;
+    const running = q.enqueue(
+        'x',
+        live.signal,
+        () =>
+            new Promise((resolve) => {
+                finish = resolve;
+            }),
+    );
+    const queued = q.enqueue('x', cancel.signal, () => assert.fail());
+    assert.equal(await q.enqueue('y', live.signal, async () => 42), 42);
+    cancel.abort();
+    await assert.rejects(queued);
+    finish();
+    await running;
+    assert.equal(await q.enqueue('x', live.signal, async () => 1), 1);
+});
+test('synthetic constraints and pair coverage', () => {
+    const schema = { type: 'object', properties: { id: { type: 'string', format: 'uuid' } } };
+    assert.deepEqual(synthetic(schema, 42), synthetic(schema, 42));
+    assert.throws(() => synthetic({ type: 'integer', minimum: 3, maximum: 1 }, 2));
+    assert.throws(() => synthetic({ type: 'object', properties: { a: { $ref: '#/properties/a' } } }, 1));
+    const factors = { a: [1, 2], b: [3, 4], c: [true, false] };
+    const result = pairwise(factors, [{ a: 1, b: 3 }]);
+    assert.equal(result.total, 11);
+    assert.equal(result.missing.length, 0);
+    assert.equal(pairwise(factors, [], 1).missing.length, 9);
+});
+test('loopback CRUD, precedence, isolated state, scoped fault and cleanup', async (t) => {
+    const route = (status) => ({ responses: { [status]: {} } });
+    const routes = mockRoutes({
+        paths: {
+            '/items': {
+                post: {
+                    ...route(201),
+                    requestBody: {
+                        required: true,
+                        content: { 'application/json': { schema: { type: 'object', required: ['id'] } } },
+                    },
+                },
+            },
+            '/items/{id}': { get: route(200), delete: route(204), put: route(200) },
+            '/items/me': { get: route(202) },
+        },
+    });
+    const a = new LocalMock(routes),
+        b = new LocalMock(routes);
+    t.after(() => {
+        a.dispose();
+        b.dispose();
+    });
+    const url = await a.start(),
+        other = await b.start();
+    const write = (method, path, body) =>
+        fetch(url + path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal((await write('POST', '/items', {})).status, 400);
+    assert.equal((await write('POST', '/items', { id: 1 })).status, 201);
+    assert.equal((await fetch(url + '/items/me')).status, 202);
+    assert.equal((await fetch(url + '/unknown')).status, 404);
+    assert.equal(await (await fetch(other + '/items/1')).json(), null);
+    a.inject({ route: 'GET /items/{id}', ordinal: 2, action: '429' });
+    assert.deepEqual(await (await fetch(url + '/items/1')).json(), { id: 1 });
+    assert.equal((await fetch(url + '/items/1')).status, 429);
+    assert.equal((await fetch(url + '/items/1')).status, 200);
+    await write('PUT', '/items/1', { id: 2 });
+    assert.deepEqual(await (await fetch(url + '/items/1')).json(), { id: 2 });
+    assert.equal((await fetch(url + '/items/1', { method: 'DELETE' })).status, 204);
+    assert.equal((await fetch(url + '/items/1')).status, 404);
+    a.reset();
+    assert.equal((await fetch(url + '/items/1')).status, 200);
+});
+const { proposals, rewrite, dependencies, loadScripts } = require('../out/core/Maintenance');
+test('maintenance preserves Unicode, quoted numerics and null; dynamic expressions stay put', () => {
+    const row = '* def data = {"city":"東京","n":"007","x":null}';
+    const source = ['Feature: data', 'Scenario: first', row, '* print data', 'Scenario: second', row].join('\r\n');
+    const [proposal] = proposals(source, 'fixture');
+    assert.deepEqual(JSON.parse(proposal.content), { city: '東京', n: '007', x: null });
+    assert.equal(rewrite(source, proposal).split("read('this:fixture-data.json')").length, 3);
+    assert.deepEqual(proposals(source.replaceAll('city', 'token'), 'fixture'), []);
+    assert.deepEqual(proposals(source.replaceAll('007', '#(id)'), 'fixture'), []);
+    assert.deepEqual(dependencies(source)[0].edges, [{ from: 3, to: 4, binding: 'data' }]);
+    const setup = source.replaceAll(row, '* def a = 1\n* def b = 2');
+    assert.equal(proposals(setup, 'fixture')[0].kind, 'helper');
+});
+test('load exporters share route and status and omit unsupported scenarios', () => {
+    const source =
+        "Feature: demo\nScenario: supported\nGiven path 'orders'\nWhen method get\nThen status 200\nScenario: custom\n* def t = Java.type('a')";
+    const scripts = loadScripts(source);
+    assert.deepEqual(scripts.omitted, [6]);
+    for (const text of [scripts.k6, scripts.gatling]) {
+        assert.match(text, /\/orders/);
+        assert.match(text, /200/);
+        assert.doesNotMatch(text, /Java.type/);
+    }
+});
+const { recordRun, retain, investigate } = require('../out/core/RunEvidence');
+test('evidence stores references, isolates cohorts and retains pinned failures', () => {
+    const hash = (s) => require('crypto').createHash('sha256').update(s).digest('hex');
+    const expected = [1, 2].map((n) => hash(JSON.stringify(['a.feature', n])));
+    const runs = [false, true, false, true, false, true].map((failed, i) =>
+        recordRun(
+            {
+                id: String(i),
+                timestamp: i,
+                status: failed ? 'failed' : 'success',
+                summary: { totalScenarios: 2, failed: failed ? 2 : 0 },
+                features: [
+                    {
+                        absolutePath: 'a.feature',
+                        scenarios: [1, 2].map((line) => ({
+                            line,
+                            status: failed ? 'failed' : 'passed',
+                            steps: [
+                                {
+                                    status: failed ? 'failed' : 'passed',
+                                    httpRequest: { url: 'http://local/login?PRIVATE' },
+                                    httpResponse: { status: 401 },
+                                    errorMessage: 'PRIVATE',
+                                },
+                            ],
+                        })),
+                    },
+                ],
+            },
+            'A',
+            expected,
+            false,
+            (s) => s,
+            hash,
+        ),
+    );
+    const unique = retain([...runs, ...runs], 6);
+    assert.equal(unique.length, 6);
+    assert.doesNotMatch(JSON.stringify(unique), /PRIVATE/);
+    const analysis = investigate(unique, unique[0]);
+    assert.equal(analysis.clusters[0].count, 2);
+    assert.equal(analysis.suspects.length, 2);
+    assert.equal(investigate(unique, { ...unique[0], cohort: 'B' }).baseline, null);
+    unique[0].pinned = true;
+    assert.equal(retain(unique, 31 * 86400000).length, 1);
+    assert.equal(evaluate({ ...pass, incomplete: true }).exit, 2);
+});
+test('row targeting needs exactly one successful row with its own line', () => {
+    const { exactReport } = require('../out/services/execution/ExampleProbe');
+    const row = { line: 7, steps: [{ result: { status: 'passed' } }] };
+    assert.equal(exactReport([{ elements: [row] }], 7), true);
+    assert.equal(exactReport([{ elements: [row, row] }], 7), false);
+    assert.equal(exactReport([{ elements: [row] }], 2), false);
+    assert.equal(exactReport([], 7), false);
+});
+test('profile validation rejects conflicts and keeps legacy settings unchanged', () => {
+    const { profiles } = require('../out/core/Profile');
+    const base = { name: 'Local', environment: 'dev' };
+    assert.equal(profiles([base], '', 'auto')[0].parallel, 1);
+    assert.deepEqual(base, { name: 'Local', environment: 'dev' });
+    assert.throws(() => profiles([base, base], '', 'auto'));
+    assert.throws(() => profiles([base], 'qa', 'auto'));
+    assert.throws(() => profiles([{ ...base, timeoutSeconds: -1 }], '', 'auto'));
+});

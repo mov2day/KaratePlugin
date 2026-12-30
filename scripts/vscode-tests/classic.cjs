@@ -10,6 +10,11 @@ exports.run = async function () {
     await extension.activate();
     const waitMs = performance.now() - start;
     assert.ok(extension.isActive);
+    const registered = new Set(await vscode.commands.getCommands(true));
+    for (const id of ['regressionEvidence', 'maintenanceStudio', 'dataStudio', 'mockStudio',
+        'qualityGates', 'qualityCenter', 'runtimeSetup', 'selectiveRegression']) {
+        assert.ok(registered.has('karate-dsl.' + id), 'Missing installed command ' + id);
+    }
     const folders = vscode.workspace.workspaceFolders;
     assert.equal(folders?.length, 2);
     const sources = [];
