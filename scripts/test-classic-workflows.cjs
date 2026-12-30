@@ -519,3 +519,38 @@ test('warmup policy is scoped per operation, excluding failed and unknown-source
         [[2], [3]],
     );
 });
+test('data manifest links returned bindings, stops at shadowing and reports cycles without values', () => {
+    const { dataFlow } = require('../out/core/DataFlow');
+    const main = {
+        file: 'main.feature',
+        source: [
+            'Feature: example',
+            'Scenario: use helper',
+            "* def order = call read('create.feature') { name: 'PRIVATE' }",
+            '* path order.id',
+            '* def order = {}',
+            '* path order.id',
+            '* def other = read(dynamicPath)',
+        ].join('\n'),
+        links: [{ line: 3, target: 'create.feature' }, { line: 7 }],
+    };
+    const helper = {
+        file: 'create.feature',
+        source: [
+            'Feature: create',
+            'Scenario: create',
+            '* method post',
+            '* def id = response.id',
+            "* call read('main.feature')",
+        ].join('\n'),
+        links: [{ line: 5, target: 'main.feature' }],
+    };
+    const graph = dataFlow(main.file, [main, helper], ['free.json']);
+    assert.deepEqual(graph.calls[0].outputs, [{ producer: 4, consumer: 4, binding: 'id' }]);
+    assert.equal(graph.calls[1].cycle, true);
+    assert.deepEqual(graph.unresolved, [{ file: main.file, line: 7 }]);
+    assert.deepEqual(graph.possiblyUnused, ['free.json']);
+    assert.doesNotMatch(JSON.stringify(graph), /PRIVATE|dynamicPath/);
+    const outline = 'Feature: demo\nScenario Outline: example\n* path orderId\nExamples:\n| orderId |\n| 101 |\n';
+    assert.deepEqual(dependencies(outline)[0].edges, [{ from: 5, to: 3, binding: 'orderId' }]);
+});

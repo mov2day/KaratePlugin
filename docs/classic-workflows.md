@@ -161,3 +161,14 @@ A missing baseline, zero denominator or insufficient sample count blocks a
 mandatory comparison. Advisory rules retain their measurements. The gate
 input includes successful timed calls with a known origin and a matching
 historical baseline when available. Run the same JSON in the editor and CLI.
+
+### Follow data between features
+
+Choose **Trace data dependencies** in Maintenance Studio with a saved feature
+open. The manifest includes source lines for local bindings, Examples headers,
+helper outputs and their consumers. Cycles, computed reads and ambiguous calls
+need review. The inventory of possibly unused files covers indexed JSON, XML
+and CSV paths in the selected root. A file can still be read dynamically or
+outside the index. Never use this list as an automatic cleanup instruction.
+The trace omits expression values. Review filenames and binding names before
+sharing a manifest.

@@ -66,11 +66,13 @@ jobs:
   installed-editor:
     needs: verify
     env:
+      KW_TEST_EDITOR: ${{ matrix.editor }}
       CANDIDATE_SHA256: ${{ needs.verify.outputs.digest }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        editor: ['1.108.2', stable]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:

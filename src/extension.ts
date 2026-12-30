@@ -66,12 +66,13 @@ import { registerKarateDebugger } from './debug/registerKarateDebugger';
 import { ReviewPrompt } from './services/growth/ReviewPrompt';
 
 let workbenchHandle: WorkbenchController | undefined;
+let explorerHandle: KarateTestController | undefined;
 let executorHandle: TestExecutor | undefined;
 
 /** The extension's exports are for the end-to-end tests only; they are not a supported API. */
 export async function activate(context: vscode.ExtensionContext) {
     await activateExtension(context);
-    return { workbenchTesting: workbenchHandle?.testing(), executionTesting: executorHandle };
+    return { workbenchTesting: workbenchHandle?.testing(), executionTesting: executorHandle, explorerTesting: () => explorerHandle?.discoveredRows() };
 }
 
 async function activateExtension(context: vscode.ExtensionContext) {
@@ -363,7 +364,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
     const decorationProvider = new TestStatusDecorationProvider(context);
 
     // Register Test Explorer integration
-    const testController = new KarateTestController(context, testExecutor);
+    explorerHandle = new KarateTestController(context, testExecutor);
     context.subscriptions.push(decorationProvider);
 
     // Initialize AI-Powered Test Maintenance

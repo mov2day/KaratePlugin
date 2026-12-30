@@ -108,15 +108,36 @@ export function dependencies(source: string) {
     const feature = parseFeature(source);
     return feature.scenarios.map((s) => {
         const writers = new Map<string, number>();
+        if (s.isOutline) {
+            let header = false;
+            for (let i = s.startLine; i < s.endLine; i++) {
+                const text = feature.lines[i].trim();
+                if (/^Examples\s*:/.test(text)) {
+                    header = true;
+                    continue;
+                }
+                if (!header || !text.startsWith('|')) continue;
+                header = false;
+                for (const cell of text.split('|').slice(1, -1)) {
+                    const name = cell.trim().replace(/!$/, '');
+                    if (/^[a-zA-Z_]\w*$/.test(name)) writers.set(name, i + 1);
+                }
+            }
+        }
         const edges: { from: number; to: number; binding: string }[] = [];
         const dynamic: number[] = [];
         for (const step of [...(feature.background?.steps ?? []), ...s.steps]) {
             const expr = step.text.replace(/'(?:\\.|[^'])*'|"(?:\\.|[^"])*"/g, ' ');
             const def = /^def\s+(\w+)\s*=/.exec(expr);
-            if (/\bread\(\s*\w/.test(expr)) {
+            if (/\bread\s*\(/.test(expr) && !/\bread\s*\(\s*(['"])[^'"]+\1\s*\)/.test(step.text)) {
                 dynamic.push(step.line);
             }
-            for (const word of new Set(expr.slice(def?.[0].length ?? 0).match(/\b\w+\b/g))) {
+            for (const word of new Set(
+                expr
+                    .slice(def?.[0].length ?? 0)
+                    .replace(/\.\w+|\b\w+\s*:/g, ' ')
+                    .match(/\b\w+\b/g),
+            )) {
                 const from = writers.get(word);
                 if (from) {
                     edges.push({ from, to: step.line, binding: word });

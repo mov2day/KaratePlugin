@@ -758,7 +758,7 @@ export function registerClassic(context: vscode.ExtensionContext, facts: Workspa
     command('karate-dsl.runtimeSetup', commands.runtimeSetup);
     command('karate-dsl.dataStudio', commands.dataStudio);
     command('karate-dsl.mockStudio', commands.mockStudio);
-    command('karate-dsl.maintenanceStudio', (root) => maintenance(context, root));
+    command('karate-dsl.maintenanceStudio', (root) => maintenance(context, root, facts));
     command('karate-dsl.recoverMaintenance', (root) => recover(context, root));
 }
 
@@ -927,8 +927,9 @@ function mocks(context: vscode.ExtensionContext) {
     };
 }
 
-import { proposals, rewrite, dependencies, loadScripts } from '../core/Maintenance';
-async function maintenance(context: vscode.ExtensionContext, root: string) {
+import { dataFlow } from '../core/DataFlow';
+import { proposals, rewrite, loadScripts } from '../core/Maintenance';
+async function maintenance(context: vscode.ExtensionContext, root: string, facts: WorkspaceFactsService) {
     const doc = ui.activeTextEditor?.document;
     if (
         !doc ||
@@ -960,7 +961,36 @@ async function maintenance(context: vscode.ExtensionContext, root: string) {
     }
     if (!choice.proposal) {
         if (choice.label.startsWith('Trace')) {
-            await show(JSON.stringify(dependencies(source), null, 2), 'json');
+            await facts.ready;
+            const relative = (file: string) => path.relative(root, file).split(path.sep).join('/');
+            const scoped = [...facts.index.units.values()].filter(
+                (u) => facts.index.roots.get(u.file) === root && u.file.endsWith('.feature'),
+            );
+            if (doc.version !== version || !scoped.some((u) => u.file === doc.fileName && u.source === source))
+                {throw Error('Index changed');}
+            const units = scoped.map((u) => ({
+                file: relative(u.file),
+                source: u.source,
+                links: u.links.map((link) => {
+                    const targets = facts.index.resolve(link);
+                    return {
+                        line: link.line + 1,
+                        target: targets.length === 1 ? relative(targets[0]) : undefined,
+                        tag: link.tag,
+                    };
+                }),
+            }));
+            const fixtures = [...facts.index.roots]
+                .filter(([file, folder]) => folder === root && /\.(?:csv|json|xml)$/i.test(file))
+                .map(([file]) => relative(file));
+            await show(
+                JSON.stringify(
+                    { ...dataFlow(relative(doc.fileName), units, fixtures), partialIndex: facts.incomplete },
+                    null,
+                    2,
+                ),
+                'json',
+            );
             return;
         }
         const { omitted, requests, k6, gatling } = loadScripts(source);

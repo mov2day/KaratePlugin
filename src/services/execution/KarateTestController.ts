@@ -20,6 +20,7 @@ export class KarateTestController {
     private zephyrPublisher: ZephyrScalePublisher;
     private fileWatcher: vscode.FileSystemWatcher;
 
+    private initialScan: Promise<void>;
     private readonly reportedSkips = new Set<string>();
 
     constructor(
@@ -53,7 +54,24 @@ export class KarateTestController {
         context.subscriptions.push(this.fileWatcher);
 
         // Initial scan
-        this.scanWorkspace();
+        this.initialScan = this.scanWorkspace();
+        void this.initialScan.catch(() => logger.info('Test discovery incomplete'));
+    }
+
+    /** Snapshot Test Explorer items, independently of the parser used to populate them. */
+    async discoveredRows() {
+        await this.initialScan;
+        const rows: [string, string, number][] = [];
+        this.controller.items.forEach(feature => {
+            if (!feature.uri) {return;}
+            const root = vscode.workspace.getWorkspaceFolder(feature.uri);
+            if (!root) {return;}
+            const file = path.relative(root.uri.fsPath, feature.uri.fsPath).split(path.sep).join('/');
+            feature.children.forEach(item => {
+                if (item.range) {rows.push([root.name, file, item.range.start.line + 1]);}
+            });
+        });
+        return rows;
     }
 
     /**
@@ -350,6 +368,7 @@ export class KarateTestController {
         this.controller.items.forEach(item => {
             this.controller.items.delete(item.id);
         });
-        this.scanWorkspace();
+        this.initialScan = this.scanWorkspace();
+        void this.initialScan.catch(() => logger.info('Test discovery incomplete'));
     }
 }
