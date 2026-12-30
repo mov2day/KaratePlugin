@@ -344,3 +344,59 @@ test('mock seed reset, collision and response validation', async (t) => {
     a.seedState({ '/items/2': { id: 'bad' } });
     assert.equal((await fetch(url + '/items/2')).status, 422);
 });
+test('approval is single-use, versioned and bound to scope and effect', async () => {
+    const { ActionPolicy } = require('../out/core/ActionPolicy');
+    const policy = new ActionPolicy((r) => r === 'root');
+    policy.register('write', 'apply');
+    const intent = { action: 'write', effect: 'apply', root: 'root', target: 'a', version: 1 };
+    const grant = await policy.approve(intent, async () => true);
+    for (const override of [{ version: 0 }, { effect: 'preview' }, { action: 'unregistered' }, { root: 'other' }]) {
+        assert.throws(() => policy.dispatch({ ...intent, ...override }, grant, () => 42));
+    }
+    assert.throws(() => policy.dispatch(intent, undefined, () => 42));
+    assert.equal(
+        policy.dispatch(intent, grant, () => 42),
+        42,
+    );
+    assert.throws(() => policy.dispatch(intent, grant, () => 42));
+    const other = await policy.approve(intent, async () => true);
+    assert.throws(() => policy.dispatch({ ...intent, target: 'b' }, other, () => 42));
+});
+test('advisory budgets retain evidence and decision identity across reports', () => {
+    const evidence = { ...pass, samples: Array(20).fill(222), limits: { p95: 200 }, warnings: ['p95'] };
+    const result = reports(evidence);
+    const parsed = JSON.parse(result.json);
+    assert.equal(result.exit, 0);
+    for (const report of [result.json, result.html, result.junit]) {
+        assert.ok(
+            report.includes(parsed.decisionId) && report.includes(parsed.evidenceId) && report.includes('warning'),
+        );
+    }
+    const required = evaluate({ ...evidence, warnings: [] });
+    assert.equal(required.exit, 1);
+    assert.equal(required.evidenceId, parsed.evidenceId);
+    assert.notEqual(required.decisionId, parsed.decisionId);
+    assert.throws(() => evaluate({ ...evidence, warnings: ['failures'] }));
+});
+test('export is atomic per scenario and preserves JSON types and response IDs', () => {
+    const source = [
+        'Feature: shipment',
+        'Scenario: create and get',
+        "Given path 'orders'",
+        'And request {"qty":2,"code":"007","x":null}',
+        'When method post',
+        'Then status 201',
+        '* def order = response.id',
+        "Given path 'orders', order",
+        'When method get',
+        'Then status 200',
+    ].join('\n');
+    const output = loadScripts(source);
+    assert.equal(output.requests.length, 2);
+    assert.deepEqual(JSON.parse(output.requests[0].body), { qty: 2, code: '007', x: null });
+    assert.equal(output.requests[0].extractId, output.requests[1].useId);
+    assert.match(output.gatling, /saveAs/);
+    assert.match(output.k6, /encodeURIComponent/);
+    assert.equal(loadScripts(source + '\n* eval unknown()').requests.length, 0);
+    assert.equal(loadScripts(source.replace('qty', 'password')).requests.length, 0);
+});

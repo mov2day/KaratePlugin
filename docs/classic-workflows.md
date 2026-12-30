@@ -47,7 +47,9 @@ and JSON schemas. A POST body with an id populates the corresponding item URL.
 PUT replaces it, PATCH shallowly updates it and DELETE removes it. GET can return stored
 content in place of generated data. This simulator does not enforce a full OpenAPI contract.
 
-Load export accepts only a literal path, method and expected status per scenario.
+Load export accepts sequences of literal path, optional JSON request, method and expected status.
+Capture an ID with `* def orderId = response.id` and reference it in `Given path 'orders', orderId`.
+Unsupported expressions omit the entire scenario.
 Review the omission list. Save the scripts as smoke.js and KarateSmoke.java in a k6 or
 Gatling Java project respectively. Set PORT to the disposable loopback mock port.
 Run `k6 run smoke.js` or select KarateSmoke in the Gatling runner. No script runs automatically.
@@ -102,3 +104,10 @@ check only runs a fixed synthetic feature. Failure never retries outside isolati
   A busy port offers automatic allocation. Seed a running session from a JSON
   object keyed by route, such as `{"/items/1":{"id":1}}`. Reset restores the
   seed. Snapshot displays the current synthetic data. Use disposable data only.
+
+### Report identity
+
+JSON, JUnit and HTML include matching evidence and decision IDs. Use
+`"warnings":["p95"]` alongside a configured p95 ceiling to make that measurement
+advisory. Only p95, p99 and regression can be advisory. Scope and test failures
+always count. Changing a verdict changes its decision identifier.

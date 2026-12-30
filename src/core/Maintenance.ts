@@ -133,48 +133,116 @@ export function dependencies(source: string) {
     });
 }
 
+interface ExportRequest {
+    line: number;
+    method: string;
+    path: string;
+    status: number;
+    body?: string;
+    extractId?: string;
+    useId?: string;
+}
+
+function requestPlan(steps: Step[], line: number): ExportRequest[] | undefined {
+    const plan: ExportRequest[] = [];
+    const variables = new Map<string, string>();
+    let cursor = 0;
+    while (cursor < steps.length) {
+        const route = /^path\s+(['"])([a-zA-Z0-9_./-]+)\1(?:\s*,\s*(\w+))?$/.exec(steps[cursor++].text);
+        if (!route || route[2].includes('..') || sensitive.test(route[2]) || (route[3] && !variables.has(route[3]))) {
+            return;
+        }
+        const request = steps[cursor]?.text.match(/^request\s+(.+)$/);
+        let body: string | undefined;
+        if (request) {
+            try {
+                if (sensitive.test(request[1]) || /#\{|\$\{/.test(request[1])) {
+                    return;
+                }
+                const parsed = JSON.parse(request[1]);
+                if (sensitive.test(JSON.stringify(parsed))) {
+                    return;
+                }
+                body = request[1];
+                cursor++;
+            } catch {
+                return;
+            }
+        }
+        const verb = steps[cursor++]?.text.match(/^method\s+(get|delete|post|put|patch)$/i);
+        const code = steps[cursor++]?.text.match(/^status\s+([1-5]\d\d)$/);
+        if (!verb || !code) {
+            return;
+        }
+        const extract = steps[cursor]?.text.match(/^def\s+(\w+)\s*=\s*response\.id$/);
+        const entry: ExportRequest = {
+            line,
+            method: verb[1].toUpperCase(),
+            path: '/' + route[2].replace(/^\/+/, ''),
+            status: Number(code[1]),
+            body,
+            useId: variables.get(route[3]),
+        };
+        if (extract) {
+            entry.extractId = 'id' + line + '_' + plan.length;
+            variables.set(extract[1], entry.extractId);
+            cursor++;
+        }
+        plan.push(entry);
+    }
+    return plan;
+}
+
 export function loadScripts(source: string) {
     const feature = parseFeature(source);
     const omitted: number[] = [];
-    const requests: { method: string; path: string; status: number; line: number }[] = [];
+    const requests: ExportRequest[] = [];
     for (const scenario of feature.scenarios) {
         if (scenario.ignored) {
             continue;
         }
         const steps = [...(feature.background?.steps ?? []), ...scenario.steps];
-        const [route, method, status] = steps;
-        const endpoint = route && /^path\s+['"]([a-zA-Z0-9_./-]+)['"]$/.exec(route.text);
-        const verb = method && /^method\s+(get|delete|post|put|patch)$/i.exec(method.text);
-        const code = status && /^status\s+([1-5]\d\d)$/.exec(status.text);
-        if (scenario.isOutline || steps.length !== 3 || !endpoint || !verb || !code || endpoint[1].includes('..')) {
+        const plan =
+            scenario.isOutline || steps.some((s) => s.doc.length) ? undefined : requestPlan(steps, scenario.startLine);
+        if (!plan?.length) {
             omitted.push(scenario.startLine);
             continue;
         }
-        requests.push({
-            line: scenario.startLine,
-            method: verb[1].toUpperCase(),
-            path: '/' + endpoint[1].replace(/^\/+/, ''),
-            status: Number(code[1]),
-        });
+        requests.push(...plan);
     }
     const k6 = [
         "import http from 'k6/http';",
         "import { check } from 'k6';",
         "export const options = { vus: 1, iterations: 1, thresholds: { checks: ['rate==1'] } };",
+        "if (!/^\\d{1,5}$/.test(__ENV.PORT) || Number(__ENV.PORT) > 65535) throw Error('Invalid loopback port');",
         "const base = 'http://127.0.0.1:' + __ENV.PORT;",
         'export default function () {',
-        ...requests.map(
-            (r) =>
-                "  check(http.request('" +
-                r.method +
-                "', base + '" +
-                r.path +
-                "', null, {redirects:0}), { 'line " +
-                r.line +
-                "': res => res.status === " +
-                r.status +
-                ' });',
-        ),
+        ...requests.flatMap((r, i) => {
+            const url = JSON.stringify(r.path) + (r.useId ? " + '/' + encodeURIComponent(" + r.useId + ')' : '');
+            const args =
+                r.body === undefined
+                    ? 'null, {redirects:0}'
+                    : JSON.stringify(r.body) + ", {redirects:0, headers:{'Content-Type':'application/json'}}";
+            const rows = [
+                '  const res' + i + " = http.request('" + r.method + "', base + " + url + ', ' + args + ');',
+                '  if (!check(res' +
+                    i +
+                    ", { 'line " +
+                    r.line +
+                    ' step ' +
+                    i +
+                    "': res => res.status === " +
+                    r.status +
+                    ' })) return;',
+            ];
+            if (r.extractId) {
+                rows.push(
+                    '  const ' + r.extractId + ' = res' + i + ".json('id');",
+                    '  if (' + r.extractId + " == null) throw Error('Missing id');",
+                );
+            }
+            return rows;
+        }),
         '}',
     ].join('\n');
     const gatling = [
@@ -185,18 +253,28 @@ export function loadScripts(source: string) {
         '  {',
         '    var httpProtocol = http.baseUrl("http://127.0.0.1:" + Integer.parseInt(System.getenv("PORT"))).disableFollowRedirect();',
         '    var flow = scenario("Karate")',
-        ...requests.map(
-            (r) =>
+        ...requests.map((r, i) => {
+            const url = JSON.stringify(r.path + (r.useId ? '/#{' + r.useId + '}' : ''));
+            const body = r.body === undefined ? '' : '.body(StringBody(' + JSON.stringify(r.body) + ')).asJson()';
+            const check = r.extractId ? '.check(jsonPath("$.id").saveAs("' + r.extractId + '"))' : '';
+            return (
                 '      .exec(http("line ' +
                 r.line +
+                ' step ' +
+                i +
                 '").' +
                 r.method.toLowerCase() +
-                '("' +
-                r.path +
-                '").check(status().is(' +
+                '(' +
+                url +
+                ')' +
+                body +
+                '.check(status().is(' +
                 r.status +
-                ')))',
-        ),
+                '))' +
+                check +
+                ').exitHereIfFailed()'
+            );
+        }),
         '      ;',
         '    setUp(flow.injectOpen(atOnceUsers(1))).protocols(httpProtocol);',
         '  }',

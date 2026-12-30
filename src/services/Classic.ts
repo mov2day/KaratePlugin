@@ -1,3 +1,4 @@
+import { ActionPolicy } from '../core/ActionPolicy';
 import { applyGroup, recover } from './Recovery';
 import { prepare } from '../core/Patch';
 import { randomUUID } from 'crypto';
@@ -25,6 +26,14 @@ import { latency, reports, Evidence } from '../core/Quality';
 const ui = vscode.window;
 const workspace = vscode.workspace;
 const queue = new Queue();
+const policy = new ActionPolicy(
+    (root) =>
+        workspace.isTrusted &&
+        !!workspace.workspaceFolders?.some((f) => f.uri.fsPath === root && f.uri.scheme === 'file'),
+);
+policy.register('regression.run', 'execute');
+policy.register('maintenance.apply', 'apply');
+policy.register('mock.start', 'execute');
 const execute = promisify(execFile);
 const show = async (content: string, language = 'markdown') =>
     ui.showTextDocument(await workspace.openTextDocument({ content, language }), { preview: false });
@@ -363,13 +372,15 @@ async function regression(
             expected.push(digest(JSON.stringify([name, row ?? line])));
         }
     }
+    const contractDigest = () => (facts.selected(root) ? digest(fs.readFileSync(facts.selected(root)!, 'utf8')) : null);
+    const contract = contractDigest();
     const cohort = digest(
         JSON.stringify([
             root,
             config,
             environment,
             strategy,
-            facts.selected(root) ? digest(fs.readFileSync(facts.selected(root)!, 'utf8')) : null,
+            contract,
             current.map((n) => [n.file, n.digest]).sort(),
             expected,
         ]),
@@ -391,6 +402,8 @@ async function regression(
     if (!confirmation) {
         return;
     }
+    const intent = { version: 1, action: 'regression.run', effect: 'execute', root, target: cohort } as const;
+    const grant = await policy.approve(intent, async () => confirmation === 'Run');
     await context.workspaceState.update(profileKey, environment);
     await ui.withProgress(
         { location: vscode.ProgressLocation.Notification, title: 'Karate regression', cancellable: true },
@@ -408,6 +421,7 @@ async function regression(
                             token.isCancellationRequested ||
                             !workspace.isTrusted ||
                             context.workspaceState.get(profileKey) !== environment ||
+                            contractDigest() !== contract ||
                             !bound() ||
                             digest(JSON.stringify([readExecutionSettings(root), readProfiles(), profile])) !== config
                         ) {
@@ -429,17 +443,21 @@ async function regression(
                         const cancellation = new vscode.CancellationTokenSource();
                         const subscription = token.onCancellationRequested(() => cancellation.cancel());
                         const timer = setTimeout(() => cancellation.cancel(), (profile?.timeoutSeconds ?? 600) * 1000);
-                        const result = await runner
-                            .execute(
-                                {
-                                    type: 'features',
-                                    target: files,
-                                    workingDirectory: root,
-                                    environment: environment || undefined,
-                                    buildTool: strategy,
-                                    parallel: profile?.parallel ?? 1,
-                                },
-                                cancellation.token,
+                        const result = await Promise.resolve()
+                            .then(() =>
+                                policy.dispatch(intent, grant, () =>
+                                    runner.execute(
+                                        {
+                                            type: 'features',
+                                            target: files,
+                                            workingDirectory: root,
+                                            environment: environment || undefined,
+                                            buildTool: strategy,
+                                            parallel: profile?.parallel ?? 1,
+                                        },
+                                        cancellation.token,
+                                    ),
+                                ),
                             )
                             .finally(() => {
                                 clearTimeout(timer);
@@ -670,9 +688,20 @@ function mocks(context: vscode.ExtensionContext) {
                 return;
             }
             const mock = new LocalMock(routes);
+            const start = async (portNumber: number, approved: boolean) => {
+                const intent = {
+                    version: 1,
+                    action: 'mock.start',
+                    effect: 'execute',
+                    root,
+                    target: digest(JSON.stringify([portNumber, routes])),
+                } as const;
+                const grant = await policy.approve(intent, async () => approved);
+                return policy.dispatch(intent, grant, () => mock.start(portNumber));
+            };
             let url: string;
             try {
-                url = await mock.start(Number(port));
+                url = await start(Number(port), ok === 'Start');
             } catch (error) {
                 if (
                     (error as NodeJS.ErrnoException).code !== 'EADDRINUSE' ||
@@ -683,7 +712,7 @@ function mocks(context: vscode.ExtensionContext) {
                 ) {
                     return;
                 }
-                url = await mock.start();
+                url = await start(0, true);
             }
             if (sessions.has(root)) {
                 mock.dispose();
@@ -832,5 +861,15 @@ async function maintenance(context: vscode.ExtensionContext, root: string) {
         { path: relative(target.fsPath), before: null, after: proposal.content },
         { path: relative(doc.fileName), before: source, after: updated },
     ]);
-    await applyGroup(context, root, group, () => valid() && after.getText() === updated, edit);
+    const intent = {
+        version: 1,
+        action: 'maintenance.apply',
+        effect: 'apply',
+        root,
+        target: digest(JSON.stringify(group)),
+    } as const;
+    const grant = await policy.approve(intent, async () => ok === 'Apply');
+    await policy.dispatch(intent, grant, () =>
+        applyGroup(context, root, group, () => valid() && after.getText() === updated, edit),
+    );
 }

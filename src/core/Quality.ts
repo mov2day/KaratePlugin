@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 export type Outcome = 'passed' | 'failed' | 'skipped';
 export interface Evidence {
     version: 1;
     expected: string[];
     actual: { id: string; outcome: Outcome }[];
+    warnings?: ('p95' | 'p99' | 'regression')[];
     infrastructure?: boolean;
     incomplete?: boolean;
     coverage?: { covered: number; total: number; current: boolean };
@@ -57,6 +59,13 @@ export function evaluate(input: Evidence) {
     ) {
         throw Error('Invalid evidence');
     }
+    if (
+        input.warnings !== undefined &&
+        (!Array.isArray(input.warnings) ||
+            input.warnings.some((w) => !['p95', 'p99', 'regression'].includes(w) || !(w in limits)))
+    ) {
+        throw Error('Invalid warning rule');
+    }
     const remaining = new Set(expected);
     for (const row of actual) {
         if (!remaining.delete(row.id) || !['passed', 'failed', 'skipped'].includes(row.outcome)) {
@@ -74,7 +83,7 @@ export function evaluate(input: Evidence) {
             id,
             threshold,
             actual: value,
-            result,
+            result: result !== 'passed' && input.warnings?.some((w) => w === id) ? 'warning' : result,
             reason: value === null ? reason : floor ? 'minimum' : 'maximum',
         });
     }
@@ -148,8 +157,23 @@ export function evaluate(input: Evidence) {
           : rules.some((r) => r.result === 'failed')
             ? 1
             : 0;
+    const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    const evidenceId = hash([
+        expected,
+        actual,
+        input.cohort,
+        coverage,
+        mutations,
+        input.samples,
+        baseline,
+        input.infrastructure,
+        input.incomplete,
+    ]);
+    const decisionId = hash([evidenceId, rules, exit]);
     return {
         version: 1,
+        evidenceId,
+        decisionId,
         exit,
         expected: expected.length,
         observed: actual.length,
@@ -164,6 +188,7 @@ export function evaluate(input: Evidence) {
 export function reports(input: Evidence) {
     const decision = evaluate(input);
     // Only controlled labels and numeric observations leave the evaluator.
+    const provenance = 'Decision ' + decision.decisionId + ' Evidence ' + decision.evidenceId;
     const rows = decision.rules.map((r) => [r.id, r.result, r.actual ?? 'unknown', r.reason, r.threshold].join(' '));
     const cases = decision.rules.map((r, i) => {
         const tag = r.result === 'failed' ? 'failure' : 'error';
@@ -171,7 +196,7 @@ export function reports(input: Evidence) {
             '<testcase name="' +
             r.id +
             '">' +
-            (r.result === 'passed' ? '' : '<' + tag + ' message="' + rows[i] + '"/>') +
+            (['passed', 'warning'].includes(r.result) ? '' : '<' + tag + ' message="' + rows[i] + '"/>') +
             '<system-out>' +
             rows[i] +
             '</system-out></testcase>'
@@ -184,6 +209,8 @@ export function reports(input: Evidence) {
         json: JSON.stringify(decision, null, 2),
         html:
             '<!doctype html><meta charset="utf-8"><title>Karate quality</title><h1>Quality gates</h1><pre>' +
+            provenance +
+            '\n' +
             rows.join('\n') +
             '</pre>',
         junit:
@@ -194,6 +221,11 @@ export function reports(input: Evidence) {
             '" errors="' +
             errors +
             '">' +
+            '<properties><property name="decision" value="' +
+            decision.decisionId +
+            '"/><property name="evidence" value="' +
+            decision.evidenceId +
+            '"/></properties>' +
             cases.join('') +
             '</testsuite>',
     };
