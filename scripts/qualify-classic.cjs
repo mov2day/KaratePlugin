@@ -14,6 +14,14 @@ try {
     const base = { version: 1, expected: ['a'], actual: [{ id: 'a', outcome: 'passed' }] };
     for (const [code, evidence] of [
         [0, base],
+        [
+            1,
+            {
+                ...base,
+                operations: [{ service: 'a'.repeat(64), operation: 'b'.repeat(64), values: Array(20).fill(201) }],
+                budgets: [{ service: 'a'.repeat(64), metric: 'p95', ceiling: 200 }],
+            },
+        ],
         [1, { ...base, actual: [{ id: 'a', outcome: 'failed' }] }],
         [2, { ...base, limits: { p95: 100 } }],
         [3, { ...base, infrastructure: true, limits: { p95: 100 } }],
@@ -48,7 +56,7 @@ try {
     const times = Array.from({ length: 5 }, run).sort((a, b) => a - b);
     console.log(
         JSON.stringify({
-            cliCases: 12,
+            cliCases: 15,
             features: 1000,
             scenarios: 10000,
             manifestMedianMs: times[2],

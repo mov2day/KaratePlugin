@@ -140,3 +140,24 @@ Profiles may include `"tags":["smoke","regression"]`. The one-run prompt
 accepts comma-separated alternatives. Clearing it selects all scenarios
 without changing the saved profile. Static selection uses feature and
 scenario tags. Dynamic or unverified execution counts remain incomplete.
+
+### Operation budgets
+
+Set `warmupRequests` on a selective profile to exclude the first N requests per
+operation in report order. With parallel runners this order may differ from
+wall-clock order. Open **Regression evidence → Open gate input** and copy the
+service and optional operation digests from `operations` into `budgets`.
+For example, replace the placeholder below with the service digest.
+
+```json
+{"service":"<service digest>","metric":"p95","ceiling":250,"minimum":30,"warning":false}
+```
+
+Use milliseconds for p95 and p99 or percent for p95 regression (`regression`).
+An operation rule replaces its service default for that metric. Every observed
+operation gets a separate check. Name required operations explicitly to catch
+a missing route. Minimum counts are 20 for p95 and regression and 100 for p99.
+A missing baseline, zero denominator or insufficient sample count blocks a
+mandatory comparison. Advisory rules retain their measurements. The gate
+input includes successful timed calls with a known origin and a matching
+historical baseline when available. Run the same JSON in the editor and CLI.

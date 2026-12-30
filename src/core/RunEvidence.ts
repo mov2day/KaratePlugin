@@ -24,10 +24,12 @@ export function recordRun(
     unresolved: boolean,
     relative: (path: string) => string,
     hash: (text: string) => string,
+    warmupRequests = 0,
 ): RunRecord {
     const actual: Evidence['actual'] = [];
     const failures: RunRecord['failures'] = [];
     const samples: Sample[] = [];
+    const counts = new Map<string, number>();
     const seen = new Set<string>();
     const allowed = new Set(expected);
     let incomplete = unresolved || !expected.length || result.summary.totalScenarios !== expected.length;
@@ -46,18 +48,25 @@ export function recordRun(
                     continue;
                 }
                 let source: Sample['source'] = 'unknown';
+                let service = hash(file);
                 let identity = file + ':' + (step.line ?? scenario.line);
                 try {
                     const url = new URL(step.httpRequest.url);
                     source = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ? 'loopback' : 'remote';
+                    service = hash(url.origin);
                     identity = url.origin + url.pathname;
                 } catch {
                     /* Relative URLs stay scoped to the source step. */
                 }
                 const duration = step.httpResponse?.duration;
                 const status = step.httpResponse?.status;
+                const operation = hash(JSON.stringify([step.httpRequest.method, identity]));
+                const position = counts.get(operation) ?? 0;
+                counts.set(operation, position + 1);
                 samples.push({
-                    operation: hash(JSON.stringify([step.httpRequest.method, identity])),
+                    operation,
+                    service,
+                    warmup: position < warmupRequests,
                     source,
                     duration:
                         duration !== undefined && Number.isFinite(duration) && duration >= 0 ? duration : undefined,

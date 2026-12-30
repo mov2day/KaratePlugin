@@ -18,7 +18,7 @@ the supported subset and [baseline](classic-baseline.md) for provenance.
 | MA02, MA03, MA04 | Literal proposals, preview and guarded workspace edits | Parameterized blocks, XML and Examples, conflict recovery and pre/post execution comparison |
 | TD01, TD02, TD04 | Validated synthetic subset, pair coverage, decimal boundaries, negative cases and local trace | Cross-feature dependencies, broader schema support and cleanup |
 | SV01, SV02, SV03, SV04 | Loopback CRUD, reset, precedence, snapshot, collision, fault injection and Karate preview | Execute generated Karate mocks and verify full request and response conformance |
-| PF01, PF02, PF03 | Operation sampling, source separation, regression and advisory budgets | Warm-up capture and operation-specific threshold overrides |
+| PF01, PF02, PF03 | Report-order warm-ups, scoped overrides, regression and advisory budgets | Verify parallel runner ordering and setup separation in installed editors |
 | QI01, QI02, QI03 | History navigation, comparable evidence and assertion hints | Trend visualization across all quality sources, decoration lifecycle and verified remapping |
 | PF04 | Literal JSON bodies, response.id correlation and omissions | Compile and one-user smoke tests for both targets |
 | FI01, FI02, FI03 | Cohort filtering, failure grouping and transitions | Recorder and CI identity joins, retries, split/merge and contradictory evidence |

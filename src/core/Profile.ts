@@ -3,6 +3,7 @@ export interface Profile {
     environment: string;
     runner: 'auto' | 'cli' | 'gradle' | 'maven';
     parallel: number;
+    warmupRequests?: number;
     timeoutSeconds: number;
     priority?: number;
     tags?: string[];
@@ -24,6 +25,9 @@ export function profiles(input: unknown, fixed: string, runner: Profile['runner'
             !alias(profile.environment) ||
             (fixed && fixed !== profile.environment) ||
             !['auto', 'cli', 'gradle', 'maven'].includes(profile.runner) ||
+            !Number.isInteger(profile.warmupRequests ?? 0) ||
+            (profile.warmupRequests ?? 0) < 0 ||
+            (profile.warmupRequests ?? 0) > 10000 ||
             !Number.isInteger(profile.parallel) ||
             profile.parallel < 1 ||
             profile.parallel > 32 ||

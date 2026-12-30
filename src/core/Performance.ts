@@ -3,6 +3,7 @@ import type { RunRecord } from './RunEvidence';
 
 export interface Sample {
     operation: string;
+    service?: string;
     source: 'loopback' | 'remote' | 'unknown';
     outcome: 'success' | 'failed' | 'timeout' | 'unknown';
     duration?: number;
@@ -32,6 +33,23 @@ export function distributions(samples: Sample[]) {
             ...latency(values),
         };
     });
+}
+
+export function measurements(samples: Sample[]) {
+    const groups = new Map<string, { service: string; operation: string; values: number[] }>();
+    for (const sample of samples) {
+        if (!sample.service || sample.source === 'unknown') continue;
+        const key = JSON.stringify([sample.service, sample.operation]);
+        const group = groups.get(key) ?? {
+            service: sample.service,
+            operation: sample.operation,
+            values: [] as number[],
+        };
+        if (!sample.warmup && sample.outcome === 'success' && sample.duration !== undefined)
+            {group.values.push(sample.duration);}
+        groups.set(key, group);
+    }
+    return [...groups.values()];
 }
 
 export function trends(records: RunRecord[], selected: RunRecord) {

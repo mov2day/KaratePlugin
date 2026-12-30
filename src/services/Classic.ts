@@ -3,7 +3,7 @@ import { applyGroup, recover } from './Recovery';
 import { prepare } from '../core/Patch';
 import { randomUUID } from 'crypto';
 import { isolatedFeature } from './RestrictedWorker';
-import { trends, recommendations } from '../core/Performance';
+import { trends, recommendations, measurements } from '../core/Performance';
 import { profiles, environments, resolveTags } from '../core/Profile';
 import { ProjectExecutionResolver } from './execution/ProjectExecutionResolver';
 import { ConfigDiscovery } from './execution/ConfigDiscovery';
@@ -113,11 +113,25 @@ async function evidenceHistory(context: vscode.ExtensionContext, root: string, f
         );
     } else {
         const analysis = investigate(records, r);
+        const baselineId = trends(records, r).baseline;
+        const baseline = records.find((x) => x.id === baselineId);
         await show(
             JSON.stringify(
                 action === 'Investigate'
                     ? { ...analysis, baseline: analysis.baseline ?? 'No comparable passing run' }
-                    : { ...r.evidence, incomplete: r.incomplete || freshness(r) !== 'Index matches' },
+                    : {
+                          ...r.evidence,
+                          operations: measurements(r.samples ?? []),
+                          budgets: [],
+                          baseline: baseline
+                              ? {
+                                    cohort: baseline.cohort,
+                                    samples: [],
+                                    operations: measurements(baseline.samples ?? []),
+                                }
+                              : undefined,
+                          incomplete: r.incomplete || freshness(r) !== 'Index matches',
+                      },
                 null,
                 2,
             ),
@@ -586,6 +600,7 @@ async function regression(
                             unresolved || token.isCancellationRequested,
                             (file) => relative(path.resolve(root, file)),
                             digest,
+                            profile?.warmupRequests,
                         );
                         record.revision = index.revision;
                         record.contract = contract;

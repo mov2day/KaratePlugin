@@ -1,6 +1,21 @@
 import { createHash } from 'node:crypto';
 export type Outcome = 'passed' | 'failed' | 'skipped';
+interface Measurement {
+    service: string;
+    operation: string;
+    values: number[];
+}
+interface Budget {
+    service: string;
+    operation?: string;
+    metric: 'p95' | 'p99' | 'regression';
+    ceiling: number;
+    minimum?: number;
+    warning?: boolean;
+}
 export interface Evidence {
+    operations?: Measurement[];
+    budgets?: Budget[];
     version: 1;
     expected: string[];
     actual: { id: string; outcome: Outcome }[];
@@ -11,7 +26,7 @@ export interface Evidence {
     mutations?: { id: string; result: 'killed' | 'survived' | 'inconclusive' }[];
     samples?: number[];
     cohort?: string;
-    baseline?: { cohort: string; samples: number[]; mutations?: Evidence['mutations'] };
+    baseline?: { operations?: Measurement[]; cohort: string; samples: number[]; mutations?: Evidence['mutations'] };
     limits?: { coverage?: number; mutation?: number; drop?: number; p95?: number; p99?: number; regression?: number };
 }
 
@@ -73,7 +88,14 @@ export function evaluate(input: Evidence) {
         }
     }
     const rules: { id: string; threshold: number; actual: number | null; result: string; reason: string }[] = [];
-    function check(id: string, threshold: number, value: number | null, floor = false, reason = 'Missing measurement') {
+    function check(
+        id: string,
+        threshold: number,
+        value: number | null,
+        floor = false,
+        reason = 'Missing measurement',
+        advisory = false,
+    ) {
         if (!Number.isFinite(threshold) || threshold < 0 || (floor && threshold > 100)) {
             throw Error('Invalid threshold');
         }
@@ -83,7 +105,7 @@ export function evaluate(input: Evidence) {
             id,
             threshold,
             actual: value,
-            result: result !== 'passed' && input.warnings?.some((w) => w === id) ? 'warning' : result,
+            result: result !== 'passed' && (advisory || input.warnings?.some((w) => w === id)) ? 'warning' : result,
             reason: value === null ? reason : floor ? 'minimum' : 'maximum',
         });
     }
@@ -150,6 +172,9 @@ export function evaluate(input: Evidence) {
                 throw Error('Unknown rule');
         }
     }
+    for (const rule of scopedBudgets(input, !!comparable)) {
+        check(rule.id, rule.ceiling, rule.value, false, 'Missing or insufficient comparable samples', rule.warning);
+    }
     const exit = input.infrastructure
         ? 3
         : rules.some((r) => r.result === 'incomplete')
@@ -165,6 +190,7 @@ export function evaluate(input: Evidence) {
         coverage,
         mutations,
         input.samples,
+        input.operations,
         baseline,
         input.infrastructure,
         input.incomplete,
@@ -235,4 +261,64 @@ export function flakiness(history: Outcome[]) {
     const runs = history.filter((o) => o !== 'skipped');
     const transitions = runs.filter((o, i) => i && runs[i - 1] !== o).length;
     return { count: runs.length, transitions, suspect: runs.length >= 5 && transitions >= 2 };
+}
+
+function scopedBudgets(input: Evidence, comparable: boolean) {
+    const digest = (s: unknown) => typeof s === 'string' && /^(?:sha256:)?[0-9a-f]{64}$/.test(s);
+    function index(rows: Measurement[] = []) {
+        if (!Array.isArray(rows)) throw Error('Invalid operation measurements');
+        const result = new Map<string, Measurement>();
+        for (const row of rows) {
+            if (!digest(row.service) || !digest(row.operation) || result.has(row.operation))
+                {throw Error('Invalid operation identity');}
+            latency(row.values);
+            result.set(row.operation, row);
+        }
+        return result;
+    }
+    const current = index(input.operations);
+    const previous = index(input.baseline?.operations);
+    const policies = input.budgets === undefined ? [] : input.budgets;
+    if (!Array.isArray(policies)) throw Error('Invalid budgets');
+    const key = (b: Budget, operation = b.operation) => JSON.stringify([b.service, operation, b.metric]);
+    const defined = new Set<string>();
+    for (const b of policies) {
+        if (
+            !digest(b.service) ||
+            (b.operation !== undefined && !digest(b.operation)) ||
+            !['p95', 'p99', 'regression'].includes(b.metric) ||
+            !Number.isFinite(b.ceiling) ||
+            b.ceiling < 0 ||
+            (b.minimum !== undefined && (!Number.isSafeInteger(b.minimum) || b.minimum < 1)) ||
+            (b.warning !== undefined && typeof b.warning !== 'boolean') ||
+            defined.has(key(b)) ||
+            Object.keys(b).some((k) => !['service', 'operation', 'metric', 'ceiling', 'minimum', 'warning'].includes(k))
+        )
+            {throw Error('Invalid or duplicate budget');}
+        defined.add(key(b));
+    }
+    const rules = [];
+    for (const b of policies) {
+        const matches = [...current.values()].filter(
+            (r) => r.service === b.service && (!b.operation || r.operation === b.operation),
+        );
+        for (const row of matches.length ? matches : [undefined]) {
+            if (!b.operation && row && defined.has(key(b, row.operation))) continue;
+            const minimum = Math.max(b.minimum ?? 0, b.metric === 'p99' ? 100 : 20);
+            const id = [b.metric, b.service, row?.operation ?? b.operation ?? 'missing'].join('.');
+            let value: number | null = null;
+            if (row && row.values.length >= minimum) {
+                const currentMetrics = latency(row.values);
+                if (b.metric === 'regression') {
+                    const base = previous.get(row.operation);
+                    if (comparable && base?.service === row.service && base.values.length >= minimum) {
+                        const before = latency(base.values).p95;
+                        if (before) value = (100 * (currentMetrics.p95! - before)) / before;
+                    }
+                } else value = currentMetrics[b.metric];
+            }
+            rules.push({ id, value, ceiling: b.ceiling, warning: b.warning });
+        }
+    }
+    return rules;
 }

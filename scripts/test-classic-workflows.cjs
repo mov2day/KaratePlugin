@@ -462,3 +462,60 @@ test('environment bindings and one-run tag filters preserve saved profile', () =
     assert.equal(environments([{ ...row, environment: 'prod' }]).get('local').production, true);
     assert.throws(() => environments([{ ...row, requiredVariables: ['BAD=SECRET'] }]));
 });
+test('service budgets resolve per operation, with mandatory missing and advisory measurements', () => {
+    const service = 'sha256:' + 'a'.repeat(64);
+    const operation = 'b'.repeat(64);
+    const other = 'c'.repeat(64);
+    const row = { service, operation, values: Array(20).fill(250) };
+    const rule = { service, metric: 'p95', ceiling: 200 };
+    const input = {
+        ...pass,
+        cohort: 'A',
+        operations: [row, { ...row, operation: other, values: Array(20).fill(200) }],
+        budgets: [
+            rule,
+            { ...rule, operation, ceiling: 250 },
+            { ...rule, operation, metric: 'regression', ceiling: 25 },
+        ],
+        baseline: { cohort: 'A', samples: [], operations: [{ ...row, values: Array(20).fill(200) }] },
+    };
+    const result = evaluate(input);
+    assert.equal(result.exit, 0);
+    assert.deepEqual(
+        result.rules.slice(2).map((r) => r.actual),
+        [200, 250, 25],
+    );
+    assert.equal(evaluate({ ...input, budgets: [rule] }).exit, 1);
+    assert.equal(evaluate({ ...input, budgets: [{ ...rule, warning: true }] }).exit, 0);
+    assert.equal(evaluate({ ...input, budgets: [{ ...rule, minimum: 21 }] }).exit, 2);
+    assert.equal(evaluate({ ...input, operations: [] }).exit, 2);
+    assert.equal(evaluate({ ...input, cohort: 'B' }).exit, 2);
+    assert.throws(() => evaluate({ ...input, budgets: [rule, rule] }));
+    assert.throws(() => evaluate({ ...input, budgets: [{ ...rule, service: '<secret>' }] }));
+});
+test('warmup policy is scoped per operation, excluding failed and unknown-source measurements', () => {
+    const { measurements } = require('../out/core/Performance');
+    const { profiles } = require('../out/core/Profile');
+    assert.throws(() => profiles([{ name: 'test', environment: 'dev', warmupRequests: -1 }], '', 'cli'));
+    const steps = ['/a', '/b', '/a', '/b', '/a', 'relative'].map((url, i) => ({
+        httpRequest: { method: 'GET', url: i === 5 ? url : 'https://example.test' + url },
+        httpResponse: { status: i === 4 ? 500 : 200, duration: i },
+    }));
+    const r = recordRun(
+        {
+            id: 'run',
+            summary: { totalScenarios: 1, failed: 0 },
+            features: [{ relativePath: 'x', scenarios: [{ line: 1, status: 'passed', steps }] }],
+        },
+        'A',
+        ['["x",1]'],
+        false,
+        (s) => s,
+        (s) => s,
+        1,
+    );
+    assert.deepEqual(
+        measurements(r.samples).map((m) => m.values),
+        [[2], [3]],
+    );
+});

@@ -592,6 +592,7 @@
               "environment": {"type": "string"},
               "runner": {"enum": ["auto", "cli", "gradle", "maven"]},
               "parallel": {"type": "integer", "minimum": 1, "maximum": 32},
+              "warmupRequests": {"type":"integer","minimum":0,"maximum":10000,"description":"Exclude this many initial requests per operation in report order from latency percentiles."},
               "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
               "priority": {"type":"integer","minimum":-100,"maximum":100},
               "tags": {"type":"array","items":{"type":"string"}},
