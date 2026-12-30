@@ -126,3 +126,17 @@ configuration. A detected source change invalidates approval. An index match
 does not establish that externally supplied data or credentials are unchanged.
 Historical summaries without revision metadata remain viewable but the
 editor marks their exported gate inputs incomplete.
+
+### Environment aliases and tag overrides
+
+Set `karateDsl.classic.environments` to an array such as
+`[{"alias":"local","environment":"dev","requiredVariables":["TEST_LOGIN"]}]`.
+When aliases are configured, set the profile's environment to the alias.
+The resolved name is passed to Karate. Duplicate aliases and missing bindings
+block the run. Use `"production":true` for production aliases.
+Selective runs still require explicit review.
+
+Profiles may include `"tags":["smoke","regression"]`. The one-run prompt
+accepts comma-separated alternatives. Clearing it selects all scenarios
+without changing the saved profile. Static selection uses feature and
+scenario tags. Dynamic or unverified execution counts remain incomplete.

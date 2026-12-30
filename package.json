@@ -561,6 +561,23 @@
           "default": [],
           "description": "List of health check rules to disable"
         },
+        "karateDsl.classic.environments": {
+          "type": "array",
+          "scope": "resource",
+          "default": [],
+          "description": "Root-specific Karate environment aliases and required environment variable names.",
+          "items": {
+            "type": "object",
+            "required": ["alias", "environment"],
+            "additionalProperties": false,
+            "properties": {
+              "alias": {"type": "string"},
+              "environment": {"type": "string"},
+              "production": {"type": "boolean"},
+              "requiredVariables": {"type": "array", "items": {"type": "string"}}
+            }
+          }
+        },
         "karateDsl.classic.profiles": {
           "type": "array",
           "scope": "resource",
@@ -577,6 +594,7 @@
               "parallel": {"type": "integer", "minimum": 1, "maximum": 32},
               "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
               "priority": {"type":"integer","minimum":-100,"maximum":100},
+              "tags": {"type":"array","items":{"type":"string"}},
               "resources": {"type":"array","items":{"type":"string"}},
               "requiredVariables": {"type": "array", "items": {"type": "string"}}
             }
@@ -1266,7 +1284,7 @@
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src --ext ts",
     "verify": "npm run build:webview && node ./scripts/check-webview-assets.cjs && node ./scripts/check-webview-protocol.cjs && node ./scripts/check-management-webview-contract.cjs && node ./scripts/check-contributions.cjs && node ./scripts/test-telemetry-collector.cjs && node ./scripts/test-management-search.cjs && npm run test:execution && npm run test:classic && node ./scripts/test-curl.cjs && node ./scripts/test-runtime-coverage.cjs && npm run test:language && node scripts/test-formatter.cjs && node scripts/test-intelligence.cjs && node scripts/test-management-startup.cjs && npm run test:grammar && npm run test:debug && npm run test:recorder && npm run test:ai-routing && npm run test:scout && npm run test:workbench && npm run test:mutations && npm run test:generation && npm run typecheck && npm run lint && npm run package:check",
-    "test:classic": "node scripts/test-classic-manifest.cjs && node scripts/test-classic-base.cjs && node scripts/test-classic-workflows.cjs",
+    "test:classic": "node scripts/test-classic-manifest.cjs && node scripts/test-classic-base.cjs && node scripts/test-classic-workflows.cjs && node scripts/test-classic-git.cjs && node scripts/test-classic-adapter.cjs",
     "test:execution": "npm run compile && node ./scripts/test-execution-engine.cjs",
     "test:evidence": "npm run compile && node ./scripts/test-runtime-coverage.cjs",
     "test:curl": "npm run compile && node ./scripts/test-curl.cjs",

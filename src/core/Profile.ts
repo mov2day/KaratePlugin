@@ -5,6 +5,7 @@ export interface Profile {
     parallel: number;
     timeoutSeconds: number;
     priority?: number;
+    tags?: string[];
     resources?: string[];
     requiredVariables: string[];
 }
@@ -29,6 +30,8 @@ export function profiles(input: unknown, fixed: string, runner: Profile['runner'
             !Number.isInteger(profile.timeoutSeconds) ||
             profile.timeoutSeconds < 1 ||
             profile.timeoutSeconds > 86400 ||
+            !Array.isArray(profile.tags ?? []) ||
+            profile.tags?.some((t) => typeof t !== 'string' || !/^@?\w[\w.-]{0,63}$/.test(t)) ||
             !Number.isInteger(profile.priority ?? 0) ||
             Math.abs(profile.priority ?? 0) > 100 ||
             !Array.isArray(profile.resources ?? []) ||
@@ -41,4 +44,47 @@ export function profiles(input: unknown, fixed: string, runner: Profile['runner'
         names.add(profile.name.toLowerCase());
         return Object.freeze(profile);
     });
+}
+
+export function resolveTags(value: string) {
+    if (!value.trim()) {
+        return [];
+    }
+    const names = value.split(',').map((t) => t.trim().replace(/^@/, ''));
+    if (names.some((t) => !/^\w[\w.-]{0,63}$/.test(t))) {
+        throw Error('Use comma-separated tag names');
+    }
+    return [...new Set(names)].map((t) => '@' + t);
+}
+
+export function environments(input: unknown) {
+    if (!Array.isArray(input)) {
+        throw Error('Invalid environments');
+    }
+    const result = new Map<
+        string,
+        { alias: string; environment: string; requiredVariables: string[]; production: boolean }
+    >();
+    for (const row of input) {
+        if (
+            !row ||
+            typeof row.alias !== 'string' ||
+            typeof row.environment !== 'string' ||
+            !/^[\w.-]{1,64}$/.test(row.alias) ||
+            !/^[\w.-]{1,64}$/.test(row.environment) ||
+            result.has(row.alias.toLowerCase()) ||
+            !Array.isArray(row.requiredVariables ?? []) ||
+            (row.requiredVariables ?? []).some((v: unknown) => typeof v !== 'string' || !/^[A-Za-z_]\w*$/.test(v)) ||
+            (row.production !== undefined && typeof row.production !== 'boolean')
+        ) {
+            throw Error('Duplicate or invalid environment');
+        }
+        result.set(row.alias.toLowerCase(), {
+            alias: row.alias,
+            environment: row.environment,
+            requiredVariables: row.requiredVariables ?? [],
+            production: row.production === true || /^(prod|production|live)$/i.test(row.environment),
+        });
+    }
+    return result;
 }

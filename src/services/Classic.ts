@@ -4,7 +4,7 @@ import { prepare } from '../core/Patch';
 import { randomUUID } from 'crypto';
 import { isolatedFeature } from './RestrictedWorker';
 import { trends, recommendations } from '../core/Performance';
-import { profiles } from '../core/Profile';
+import { profiles, environments, resolveTags } from '../core/Profile';
 import { ProjectExecutionResolver } from './execution/ProjectExecutionResolver';
 import { ConfigDiscovery } from './execution/ConfigDiscovery';
 import { RunRecord, investigate, retain, recordRun } from '../core/RunEvidence';
@@ -334,7 +334,11 @@ async function regression(
     const readProfiles = () =>
         workspace.getConfiguration('karateDsl', vscode.Uri.file(root)).get('classic.profiles', []);
     const rows = readProfiles();
-    const available = profiles(rows, fixed, settings.defaultBuildTool ?? 'auto');
+    const readCatalog = () =>
+        workspace.getConfiguration('karateDsl', vscode.Uri.file(root)).get('classic.environments', []);
+    const catalog = readCatalog();
+    const aliases = environments(catalog);
+    const available = profiles(rows, '', settings.defaultBuildTool ?? 'auto');
     const chosen = available.length
         ? await ui.showQuickPick(
               available.map((p) => ({ label: p.name, description: p.runner + ' · ' + p.environment, profile: p })),
@@ -345,26 +349,64 @@ async function regression(
         return;
     }
     const profile = chosen?.profile;
-    const environment =
+    const alias =
         profile?.environment ??
-        (fixed ||
-            (await ui.showInputBox({
-                prompt: 'Karate environment · empty uses project default',
-                value: context.workspaceState.get(profileKey, ''),
-                validateInput: (v) => (/^[\w.-]*$/.test(v) ? undefined : 'Invalid alias'),
-            })));
-    if (environment === undefined) {
+        (aliases.size
+            ? await ui
+                  .showQuickPick(
+                      [...aliases.values()].map((e) => ({
+                          label: e.alias,
+                          description: [
+                              e.environment,
+                              e.production ? 'production' : '',
+                              e.requiredVariables.length + ' required bindings',
+                          ].join(' · '),
+                      })),
+                      { title: 'Select environment' },
+                  )
+                  .then((x) => x?.label)
+            : fixed ||
+              (await ui.showInputBox({
+                  prompt: 'Karate environment · empty uses project default',
+                  value: context.workspaceState.get(profileKey, ''),
+                  validateInput: (v) => (/^[\w.-]*$/.test(v) ? undefined : 'Invalid alias'),
+              })));
+    if (alias === undefined) {
         return;
     }
+    const binding = aliases.get(alias.toLowerCase());
+    const environment = binding?.environment ?? alias;
+    if ((aliases.size && !binding) || (fixed && fixed !== environment)) {
+        await ui.showWarningMessage('Unknown alias or conflicting karate.env override.');
+        return;
+    }
+    const tagsInput = profile
+        ? await ui.showInputBox({
+              prompt: 'One-run tag filter · comma-separated OR, empty runs all',
+              value: profile.tags?.join(',') ?? '',
+              validateInput: (v) => {
+                  try {
+                      resolveTags(v);
+                      return undefined;
+                  } catch {
+                      return 'Invalid tags';
+                  }
+              },
+          })
+        : '';
+    if (tagsInput === undefined) {
+        return;
+    }
+    const tags = resolveTags(tagsInput);
     const bound = () =>
-        (profile?.requiredVariables ?? []).every(
+        [...(profile?.requiredVariables ?? []), ...(binding?.requiredVariables ?? [])].every(
             (k) => Object.prototype.hasOwnProperty.call(process.env, k) && !!process.env[k],
         );
     if (!bound()) {
         await ui.showWarningMessage('Required environment variable missing. No process started.');
         return;
     }
-    const config = digest(JSON.stringify([settings, rows, profile]));
+    const config = digest(JSON.stringify([settings, rows, profile, catalog, tags]));
     const files = selected.map((t) => path.join(root, t.label));
     const buildTool = profile?.runner ?? settings.defaultBuildTool ?? 'auto';
     const project = ProjectExecutionResolver.resolve({ type: 'features', target: files, buildTool }, root, settings);
@@ -374,7 +416,13 @@ async function regression(
         project.strategy === 'cli' ? 0 : ConfigDiscovery.findRunnerClasses(project.projectRoot).length,
     ).strategy;
     const selectedFeatures = selected.map((t) => byName.get(t.label)!);
-    const expected = selectedFeatures.flatMap((n) => n.scenarios.map((s) => s.id));
+    const expected = selectedFeatures.flatMap((n) =>
+        n.scenarios.filter((s) => !tags.length || tags.some((t) => s.tags.includes(t))).map((s) => s.id),
+    );
+    if (tags.length && !expected.length) {
+        await ui.showWarningMessage('No static scenarios match the tag selection.');
+        return;
+    }
     const unresolved = selectedFeatures.some((n) => n.unresolvedOutlines.length > 0);
     const dependencies = new Set<string>();
     const pending = selectedFeatures.map((n) => n.file);
@@ -424,7 +472,8 @@ async function regression(
             detail: [
                 project.projectRoot,
                 strategy,
-                environment || 'default',
+                (binding?.production ? 'PRODUCTION · ' : '') + (environment || 'default'),
+                tags.join(', ') || 'No tag filter',
                 (profile?.parallel ?? 1) + ' threads · ' + (profile?.timeoutSeconds ?? 600) + 's',
                 ...selected.map((t) => t.label),
             ].join('\n'),
@@ -457,7 +506,15 @@ async function regression(
                             inputDigest() !== inputs ||
                             snapshot(facts, root).revision !== index.revision ||
                             !bound() ||
-                            digest(JSON.stringify([readExecutionSettings(root), readProfiles(), profile])) !== config
+                            digest(
+                                JSON.stringify([
+                                    readExecutionSettings(root),
+                                    readProfiles(),
+                                    profile,
+                                    readCatalog(),
+                                    tags,
+                                ]),
+                            ) !== config
                         ) {
                             throw Error();
                         }
@@ -474,6 +531,7 @@ async function regression(
                                             target: files,
                                             workingDirectory: root,
                                             environment: environment || undefined,
+                                            tags,
                                             buildTool: strategy,
                                             parallel: profile?.parallel ?? 1,
                                         },

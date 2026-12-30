@@ -1,3 +1,4 @@
+import { parseFeature } from '../generation/quality/FeatureParser';
 import { scenarioManifest } from './ScenarioManifest';
 import type { NodeFacts } from './Planner';
 
@@ -10,7 +11,14 @@ export interface IndexedInput {
 }
 export interface IndexedFeature extends NodeFacts {
     dependencies: IndexedInput['dependencies'];
-    scenarios: { id: string; line: number; declaration: number; assertions: number[]; operations: string[] }[];
+    scenarios: {
+        id: string;
+        line: number;
+        declaration: number;
+        tags: string[];
+        assertions: number[];
+        operations: string[];
+    }[];
     unresolved: number[];
     unresolvedOutlines: number[];
 }
@@ -34,6 +42,10 @@ export function projectIndex(
             ...input.dependencies.filter((d) => !d.target).map((d) => d.line),
             ...input.operations.filter((op) => !op.key).map((op) => op.line),
         ];
+        const parsed = parseFeature(input.source);
+        const tags = new Map(
+            parsed.scenarios.map((s) => [s.startLine, [...parsed.tags, ...s.tags].map((t) => t.name)]),
+        );
         const scenarios = manifest.ids.map(([, file, declaration, row]) => {
             const line = row ?? declaration;
             const belongs = (item: { scope: number }) => item.scope === 0 || item.scope === declaration;
@@ -41,6 +53,7 @@ export function projectIndex(
                 id: hash(JSON.stringify([file, line])),
                 line,
                 declaration,
+                tags: tags.get(declaration) ?? [],
                 assertions: input.assertions.filter(belongs).map((a) => a.line),
                 operations: input.operations.filter(belongs).flatMap((op) => (op.key ? [op.key] : [])),
             };

@@ -450,3 +450,15 @@ test('coverage projection keeps stale and unknown operations out of the numerato
         ['stale', 'unknown'],
     );
 });
+test('environment bindings and one-run tag filters preserve saved profile', () => {
+    const { resolveTags, profiles, environments } = require('../out/core/Profile');
+    const config = { name: 'Local', environment: 'dev', tags: ['smoke'] };
+    const profile = profiles([config], '', 'cli')[0];
+    assert.deepEqual(resolveTags(' regression,@smoke,regression'), ['@regression', '@smoke']);
+    assert.throws(() => resolveTags('a,b;'));
+    assert.deepEqual(profile.tags, ['smoke']);
+    const row = { alias: 'Local', environment: 'dev', requiredVariables: ['DEMO_NAME'] };
+    assert.throws(() => environments([row, { ...row, alias: 'local' }]));
+    assert.equal(environments([{ ...row, environment: 'prod' }]).get('local').production, true);
+    assert.throws(() => environments([{ ...row, requiredVariables: ['BAD=SECRET'] }]));
+});
