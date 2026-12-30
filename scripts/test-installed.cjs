@@ -49,6 +49,20 @@ async function main() {
         extensionTestsEnv: { EXPECTED_VERSION: require('../package.json').version },
         launchArgs: [ws, ...profile, '--disable-gpu']
     });
+    const fixture = path.join(dir, 'classic');
+    fs.cpSync(path.join(__dirname, 'fixtures/classic'), fixture, { recursive: true });
+    const core = path.join(dir, 'classic-core.cjs');
+    require('esbuild').buildSync({
+        entryPoints: [path.resolve(__dirname, '../src/core/ScenarioManifest.ts')],
+        platform: 'node', bundle: true, outfile: core
+    });
+    await runTests({
+        vscodeExecutablePath,
+        extensionDevelopmentPath: probe,
+        extensionTestsPath: path.resolve(__dirname, 'vscode-tests/classic.cjs'),
+        extensionTestsEnv: { EXPECTED_VERSION: require('../package.json').version, CLASSIC_CORE: core },
+        launchArgs: [path.join(fixture, 'shipments.code-workspace'), ...profile, '--disable-gpu']
+    });
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 }
 main().catch((e) => {

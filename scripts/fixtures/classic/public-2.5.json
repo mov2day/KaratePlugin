@@ -1,0 +1,911 @@
+{
+  "extension": "MuthuKumarKoodalingam.karate-test-generator",
+  "activation": [
+    "workspaceContains:**/*.feature"
+  ],
+  "commands": [
+    "karate-dsl.analyzeProjectHealth",
+    "karate-dsl.browseRecordedRuns",
+    "karate-dsl.checkSpecChanges",
+    "karate-dsl.clearCopilotActivity",
+    "karate-dsl.clearKarateCache",
+    "karate-dsl.compareOpenAPIVersions",
+    "karate-dsl.compareRecordedRuns",
+    "karate-dsl.configureAI",
+    "karate-dsl.contractImpact",
+    "karate-dsl.copilotSuggest",
+    "karate-dsl.createMockFromRun",
+    "karate-dsl.debugFeature",
+    "karate-dsl.dependencies",
+    "karate-dsl.enableRunRecording",
+    "karate-dsl.exportRecorderForCi",
+    "karate-dsl.generateCombined",
+    "karate-dsl.generateFromConfluence",
+    "karate-dsl.generateFromDirectory",
+    "karate-dsl.generateFromExplorer",
+    "karate-dsl.generateFromExplorerDirect",
+    "karate-dsl.generateFromGraphQL",
+    "karate-dsl.generateFromJira",
+    "karate-dsl.generateFromOpenAPI",
+    "karate-dsl.huntApiBugs",
+    "karate-dsl.importCurl",
+    "karate-dsl.importHar",
+    "karate-dsl.importPostmanCollection",
+    "karate-dsl.insertJsonAssertions",
+    "karate-dsl.learnStyleFromExplorer",
+    "karate-dsl.learnStyleFromExplorerDirect",
+    "karate-dsl.migrateFeatureToV2",
+    "karate-dsl.openCiRecording",
+    "karate-dsl.openPanel",
+    "karate-dsl.openRecordingFile",
+    "karate-dsl.openRunInspector",
+    "karate-dsl.previewAssertions",
+    "karate-dsl.reportBug",
+    "karate-dsl.runByTags",
+    "karate-dsl.runFeature",
+    "karate-dsl.runFolder",
+    "karate-dsl.runScenario",
+    "karate-dsl.runtimeCoverage",
+    "karate-dsl.scout.open",
+    "karate-dsl.selectContract",
+    "karate-dsl.selectCopilotModel",
+    "karate-dsl.setClaudeApiKey",
+    "karate-dsl.setGitHubToken",
+    "karate-dsl.setZephyrToken",
+    "karate-dsl.showCIBridgeGuide",
+    "karate-dsl.showCopilotActivity",
+    "karate-dsl.showCoverageDashboard",
+    "karate-dsl.showExecutionReport",
+    "karate-dsl.showMcpConnectionInfo",
+    "karate-dsl.showTestHistory",
+    "karate-dsl.startRecording",
+    "karate-dsl.stopRecording",
+    "karate-dsl.synthesizeSession",
+    "karate-dsl.useKarateLanguage",
+    "karate-dsl.viewTrackedSpecs",
+    "karate-dsl.workbench.mutateWorkspace",
+    "karate-dsl.workbench.restart",
+    "karate-dsl.workbench.runStep",
+    "karate-dsl.workbench.runToCursor",
+    "karate-dsl.workbench.selectEnvironment",
+    "karate-dsl.workbench.stop"
+  ],
+  "settings": {
+    "karateDsl.outputPath": {
+      "type": "string",
+      "default": "src/test/karate",
+      "markdownDeprecationMessage": "Deprecated. Use `layout.outputRoot` in `.karate-generator.json` instead.",
+      "deprecationMessage": "Deprecated. Use layout.outputRoot in .karate-generator.json instead."
+    },
+    "karateDsl.confluence.baseUrl": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.confluence.email": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.confluence.authType": {
+      "type": "string",
+      "enum": [
+        "basic",
+        "bearer"
+      ],
+      "default": "basic",
+      "enumDescriptions": [
+        "Basic Auth (Cloud): Uses email:token encoded as Base64",
+        "Bearer Token (Data Center/Server): Uses PAT token with Bearer scheme"
+      ]
+    },
+    "karateDsl.testTemplate": {
+      "type": "string",
+      "enum": [
+        "standard",
+        "detailed",
+        "minimal"
+      ],
+      "default": "standard",
+      "markdownDeprecationMessage": "Deprecated. Use `scenarios` and `style` in `.karate-generator.json` (`karateDsl.generation.configFile`) instead.",
+      "deprecationMessage": "Deprecated. Use scenarios and style in .karate-generator.json (karateDsl.generation.configFile) instead."
+    },
+    "karateDsl.useCopilot": {
+      "type": "boolean",
+      "default": false
+    },
+    "karate.copilot.logging.enabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "karate.copilot.logging.redactSensitiveData": {
+      "type": "boolean",
+      "default": true
+    },
+    "karate.copilot.logging.showTokenUsage": {
+      "type": "boolean",
+      "default": true
+    },
+    "karateDsl.agentSkills.enabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "karateDsl.agentSkills.autoSuggest": {
+      "type": "boolean",
+      "default": true
+    },
+    "karateDsl.agentSkills.showInStatusBar": {
+      "type": "boolean",
+      "default": true
+    },
+    "karateDsl.copilot.model": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.generation.structuringStrategy": {
+      "type": "string",
+      "default": "domain",
+      "enum": [
+        "domain",
+        "flat",
+        "method"
+      ],
+      "enumDescriptions": [
+        "Domain grouping — one feature file per API domain (e.g., orders.feature, payments.feature)",
+        "Flat — all scenarios in a single feature file (classic behavior)",
+        "Method grouping — one feature file per HTTP method (e.g., get.feature, post.feature)"
+      ],
+      "markdownDeprecationMessage": "Deprecated. Use `layout.strategy` in `.karate-generator.json` instead.",
+      "deprecationMessage": "Deprecated. Use layout.strategy in .karate-generator.json instead."
+    },
+    "karateDsl.generation.autoTag": {
+      "type": "boolean",
+      "default": true,
+      "markdownDeprecationMessage": "Deprecated. Use `tags.auto` in `.karate-generator.json` instead.",
+      "deprecationMessage": "Deprecated. Use tags.auto in .karate-generator.json instead."
+    },
+    "karateDsl.health.disabledRules": {
+      "type": "array",
+      "default": []
+    },
+    "karateDsl.execution.defaultBuildTool": {
+      "scope": "resource",
+      "type": "string",
+      "enum": [
+        "auto",
+        "cli",
+        "maven",
+        "gradle"
+      ],
+      "default": "auto"
+    },
+    "karateDsl.execution.parallelThreads": {
+      "scope": "resource",
+      "type": "number",
+      "default": 1,
+      "minimum": 1,
+      "maximum": 16
+    },
+    "karateDsl.execution.historyLimit": {
+      "scope": "resource",
+      "type": "number",
+      "default": 50,
+      "minimum": 10,
+      "maximum": 200
+    },
+    "karateDsl.execution.autoOpenReport": {
+      "scope": "resource",
+      "type": "boolean",
+      "default": true
+    },
+    "karateDsl.execution.configPath": {
+      "scope": "resource",
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.execution.runnerClass": {
+      "scope": "resource",
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.execution.runnerMethod": {
+      "scope": "resource",
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.execution.mavenGoal": {
+      "scope": "resource",
+      "type": "string",
+      "default": "test"
+    },
+    "karateDsl.execution.gradleTask": {
+      "scope": "resource",
+      "type": "string",
+      "default": "test"
+    },
+    "karateDsl.execution.additionalClasspath": {
+      "scope": "resource",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "karateDsl.execution.jvmArgs": {
+      "scope": "resource",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "karateDsl.execution.karateArgs": {
+      "scope": "resource",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "karateDsl.execution.recordRuns": {
+      "scope": "resource",
+      "type": "boolean",
+      "default": false
+    },
+    "karateDsl.execution.keepRecordings": {
+      "scope": "resource",
+      "type": "number",
+      "default": 20,
+      "minimum": 1
+    },
+    "karateDsl.execution.jarPath": {
+      "scope": "resource",
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.execution.karateVersion": {
+      "scope": "resource",
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.execution.systemProperties": {
+      "scope": "resource",
+      "type": "object",
+      "default": {},
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "karateDsl.session.proxyPort": {
+      "type": "number",
+      "default": 8081,
+      "minimum": 1024,
+      "maximum": 65535
+    },
+    "karate.linter.enabledRules": {
+      "type": "object",
+      "default": {},
+      "additionalProperties": {
+        "type": "boolean"
+      }
+    },
+    "karateDsl.ai.provider": {
+      "type": "string",
+      "enum": [
+        "copilot",
+        "vscode-lm",
+        "claude-api",
+        "ollama",
+        "auto"
+      ],
+      "default": "copilot",
+      "enumDescriptions": [
+        "GitHub Copilot (requires Copilot subscription)",
+        "Another language model provider registered with VS Code",
+        "Claude API (requires Anthropic API key)",
+        "Ollama (local inference, requires Ollama running)",
+        "Legacy alias for GitHub Copilot; retained for compatibility and never switches providers"
+      ]
+    },
+    "karateDsl.ai.modelMode": {
+      "type": "string",
+      "enum": [
+        "efficient",
+        "balanced",
+        "highest-quality"
+      ],
+      "default": "efficient",
+      "enumDescriptions": [
+        "Efficient: fast families for lightweight analysis and balanced families for production Karate generation",
+        "Balanced: balanced-capability live families for every AI task without automatic premium escalation",
+        "Highest quality: deep-reasoning live families; use only when explicitly requested"
+      ]
+    },
+    "karateDsl.ai.copilotModelId": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.ai.vscodeVendor": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.ai.vscodeModelId": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.ai.claudeApiModel": {
+      "type": "string",
+      "default": "claude-sonnet-4-6"
+    },
+    "karateDsl.ai.ollamaEndpoint": {
+      "type": "string",
+      "default": "http://localhost:11434"
+    },
+    "karateDsl.ai.ollamaModel": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.ciRepair.enabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "karateDsl.ciRepair.mode": {
+      "type": "string",
+      "enum": [
+        "pull",
+        "webhook",
+        "both"
+      ],
+      "default": "pull"
+    },
+    "karateDsl.ciRepair.github.owner": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.ciRepair.github.repo": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.ciRepair.github.workflow": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.ciRepair.github.branch": {
+      "type": "string",
+      "default": "main"
+    },
+    "karateDsl.ciRepair.github.pollIntervalSec": {
+      "type": "number",
+      "default": 90,
+      "minimum": 30,
+      "maximum": 3600
+    },
+    "karateDsl.ciRepair.github.artifactNamePattern": {
+      "type": "string",
+      "default": "karate|junit|test|report"
+    },
+    "karateDsl.ciRepair.github.lookbackMinutes": {
+      "type": "number",
+      "default": 120,
+      "minimum": 5,
+      "maximum": 10080
+    },
+    "karateDsl.ciRepair.webhookPort": {
+      "type": "number",
+      "default": 47392,
+      "minimum": 1024,
+      "maximum": 65535
+    },
+    "karateDsl.ciRepair.autoApply": {
+      "type": "boolean",
+      "default": false
+    },
+    "karateDsl.ciRepair.backupBeforeRepair": {
+      "type": "boolean",
+      "default": true
+    },
+    "karateDsl.flakiness.enabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "karateDsl.flakiness.windowSize": {
+      "type": "number",
+      "default": 20,
+      "minimum": 5,
+      "maximum": 100
+    },
+    "karateDsl.flakiness.threshold": {
+      "type": "number",
+      "default": 0.15,
+      "minimum": 0,
+      "maximum": 1
+    },
+    "karateDsl.flakiness.thresholds": {
+      "type": "object",
+      "default": {
+        "watch": 0.2,
+        "flaky": 0.5,
+        "broken": 0.8
+      },
+      "properties": {
+        "watch": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "flaky": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "broken": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "karateDsl.flakiness.showInStatusBar": {
+      "type": "boolean",
+      "default": true
+    },
+    "karateDsl.generation.smartTestData": {
+      "type": "boolean",
+      "default": true,
+      "markdownDeprecationMessage": "Deprecated. Use `data.smart` in `.karate-generator.json` instead.",
+      "deprecationMessage": "Deprecated. Use data.smart in .karate-generator.json instead."
+    },
+    "karateDsl.generation.scenarioOutlineThreshold": {
+      "type": "number",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 10,
+      "markdownDeprecationMessage": "Deprecated. Use `scenarios.outlineThreshold` in `.karate-generator.json` instead.",
+      "deprecationMessage": "Deprecated. Use scenarios.outlineThreshold in .karate-generator.json instead."
+    },
+    "karateDsl.generation.sharedStylePath": {
+      "type": "string",
+      "default": "",
+      "markdownDeprecationMessage": "Deprecated. Use `style` in `.karate-generator.json` instead.",
+      "deprecationMessage": "Deprecated. Use style in .karate-generator.json instead."
+    },
+    "karateDsl.generation.configFile": {
+      "type": "string",
+      "default": ".karate-generator.json"
+    },
+    "karateDsl.generation.exploratory": {
+      "type": "boolean",
+      "default": false
+    },
+    "karateDsl.generation.configMode": {
+      "type": "string",
+      "default": "standard",
+      "enum": [
+        "standard",
+        "env-json"
+      ],
+      "enumDescriptions": [
+        "Standard karate-config.js (an existing one is adopted, never overwritten)",
+        "Per-environment JSON files under config/"
+      ]
+    },
+    "karateDsl.mcp.enabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "karateDsl.mcp.host": {
+      "type": "string",
+      "default": "127.0.0.1"
+    },
+    "karateDsl.mcp.port": {
+      "type": "number",
+      "default": 47393,
+      "minimum": 1024,
+      "maximum": 65535
+    },
+    "karateDsl.mcp.tokenAuthEnabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "karateDsl.jira.baseUrl": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.jira.email": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.jira.authType": {
+      "type": "string",
+      "enum": [
+        "basic",
+        "bearer"
+      ],
+      "default": "basic",
+      "enumDescriptions": [
+        "Basic Auth (Cloud): Uses email:token encoded as Base64",
+        "Bearer Token (Data Center/Server): Uses PAT token with Bearer scheme"
+      ]
+    },
+    "karateDsl.zephyr.enabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "karateDsl.zephyr.baseUrl": {
+      "type": "string",
+      "default": "https://eu.api.zephyrscale.smartbear.com/v2"
+    },
+    "karateDsl.zephyr.projectKey": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.zephyr.cycleName": {
+      "type": "string",
+      "default": "Karate Regression"
+    },
+    "karateDsl.zephyr.status.pass": {
+      "type": "string",
+      "default": "Pass"
+    },
+    "karateDsl.zephyr.status.fail": {
+      "type": "string",
+      "default": "Fail"
+    },
+    "karateDsl.zephyr.status.skipped": {
+      "type": "string",
+      "default": "Not Executed"
+    },
+    "karateDsl.bugHunter.safeMode": {
+      "type": "boolean",
+      "default": true
+    },
+    "karateDsl.bugHunter.allowedHosts": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "karateDsl.bugHunter.maxRequests": {
+      "type": "number",
+      "default": 100,
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "karateDsl.bugHunter.timeoutMs": {
+      "type": "number",
+      "default": 5000,
+      "minimum": 500,
+      "maximum": 60000
+    },
+    "karateDsl.bugHunter.concurrency": {
+      "type": "number",
+      "default": 2,
+      "minimum": 1,
+      "maximum": 10
+    },
+    "karateDsl.bugHunter.includeDestructiveMethods": {
+      "type": "boolean",
+      "default": false
+    },
+    "karateDsl.scout.chromePath": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.scout.edgePath": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.scout.authFixture": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.scout.resetFixture": {
+      "type": "string",
+      "default": ""
+    },
+    "karateDsl.workbench.codeLens": {
+      "type": "boolean",
+      "default": true
+    },
+    "karateDsl.workbench.karateVersion": {
+      "type": "string",
+      "default": "2.1.4"
+    },
+    "karateDsl.workbench.javaPath": {
+      "type": "string",
+      "default": "java"
+    },
+    "karateDsl.workbench.requestTimeoutSeconds": {
+      "type": "number",
+      "default": 120,
+      "minimum": 5
+    },
+    "karateDsl.workbench.productionPattern": {
+      "type": "string",
+      "default": "prod"
+    },
+    "karateDsl.workbench.buildArgs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "karateDsl.language.autoDetect": {
+      "type": "boolean",
+      "default": true
+    },
+    "karateDsl.reviewPrompt.enabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "karateDsl.format.embedded": {
+      "type": "boolean",
+      "default": false
+    },
+    "karateDsl.format.alignTables": {
+      "type": "boolean",
+      "default": true
+    },
+    "karateDsl.format.blankLines": {
+      "type": "string",
+      "enum": [
+        "single",
+        "preserve"
+      ],
+      "default": "single"
+    },
+    "karateDsl.language.diagnostics": {
+      "type": "boolean",
+      "default": true
+    },
+    "karateDsl.language.smartSuggestions": {
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "profiles": [
+    [
+      "'Run'",
+      "vscode.TestRunProfileKind.Run",
+      "true"
+    ]
+  ],
+  "reports": {
+    "TestExecutionOptions": {
+      "type": "'feature' | 'features' | 'folder' | 'tags' | 'scenario'",
+      "target": "string | string[]",
+      "tags?": "string[]",
+      "environment?": "string",
+      "buildTool?": "'auto' | 'maven' | 'gradle' | 'cli'",
+      "parallel?": "number",
+      "workingDirectory?": "string",
+      "scenarioLine?": "number",
+      "scenarioName?": "string",
+      "runnerClass?": "string",
+      "runnerMethod?": "string",
+      "configDir?": "string"
+    },
+    "TestExecutionResult": {
+      "id": "string",
+      "timestamp": "number",
+      "options": "TestExecutionOptions",
+      "summary": "TestSummary",
+      "features": "FeatureResult[]",
+      "duration": "number",
+      "status": "'success' | 'failed' | 'error'",
+      "error?": "string",
+      "errorSummary?": "string",
+      "flakiness?": "FlakinessSummary",
+      "recording?": "string",
+      "recordingNotSetUp?": "boolean",
+      "recordingSkipped?": "string"
+    },
+    "TestSummary": {
+      "totalFeatures": "number",
+      "totalScenarios": "number",
+      "passed": "number",
+      "failed": "number",
+      "skipped": "number",
+      "passPercentage": "number",
+      "executionTime": "string"
+    },
+    "FeatureResult": {
+      "name": "string",
+      "relativePath": "string",
+      "absolutePath": "string",
+      "scenarios": "ScenarioResult[]",
+      "duration": "number",
+      "passed": "number",
+      "failed": "number",
+      "skipped": "number",
+      "status": "'passed' | 'failed' | 'skipped'",
+      "error?": "string"
+    },
+    "ScenarioResult": {
+      "name": "string",
+      "line": "number",
+      "status": "'passed' | 'failed' | 'skipped'",
+      "steps": "StepResult[]",
+      "duration": "number",
+      "error?": "string",
+      "tags?": "string[]"
+    },
+    "StepResult": {
+      "keyword": "string",
+      "text": "string",
+      "line?": "number",
+      "status": "'passed' | 'failed' | 'skipped'",
+      "duration": "number",
+      "error?": "string",
+      "errorMessage?": "string",
+      "log?": "string",
+      "httpRequest?": "HTTPRequestDetails",
+      "httpResponse?": "HTTPResponseDetails"
+    },
+    "HTTPRequestDetails": {
+      "method": "string",
+      "url": "string",
+      "headers?": "Record<string, string>",
+      "body?": "string"
+    },
+    "HTTPResponseDetails": {
+      "status?": "number",
+      "headers?": "Record<string, string>",
+      "body?": "string",
+      "duration?": "number"
+    }
+  },
+  "tools": [
+    {
+      "name": "generate_tests",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "spec_path": {
+            "type": "string",
+            "description": "Workspace-relative or absolute path to OpenAPI spec file."
+          },
+          "options": {
+            "type": "object",
+            "properties": {
+              "scenario_types": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "http_methods": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "structuring_strategy": {
+                "type": "string",
+                "enum": [
+                  "flat",
+                  "domain",
+                  "method"
+                ]
+              },
+              "include_background": {
+                "type": "boolean",
+                "description": "Ignored: the shared Karate v2 pipeline always emits a safe Background."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "spec_path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "check_coverage",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "spec_path": {
+            "type": "string"
+          },
+          "feature_dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec_path",
+          "feature_dir"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "repair_test",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "feature_path": {
+            "type": "string"
+          },
+          "scenario_name": {
+            "type": "string"
+          },
+          "scenario_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scenario_line": {
+            "type": "number",
+            "minimum": 1
+          },
+          "error_message": {
+            "type": "string"
+          },
+          "ci_run_id": {
+            "type": "string"
+          },
+          "apply": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "feature_path",
+          "scenario_name",
+          "error_message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_flaky",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "feature_dir": {
+            "type": "string"
+          },
+          "min_runs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "feature_dir"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_run_evidence",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "run_feature",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "feature_path": {
+            "type": "string"
+          },
+          "feature_dir": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ]
+}
