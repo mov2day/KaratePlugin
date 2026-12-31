@@ -107,9 +107,19 @@ const runner = {
     assert.doesNotMatch(JSON.stringify(record), /PRIVATE/);
     const saved = fs.readFileSync(p.join(root, '.karate-test-management/runs/a123.json'), 'utf8');
     assert.doesNotMatch(saved, /PRIVATE/);
+    const quickPick=vscode.window.showQuickPick;
+    vscode.window.showQuickPick=async(items,opts)=>opts.title.startsWith('Selective regression')?'One scenario or example':items[0];
+    const original=runner.execute;
+    let selected;
+    runner.execute=async options=>{selected=options;return original(options);};
+    await commands['karate-dsl.selectiveRegression']();
+    assert.equal(selected.type,'scenario');
+    assert.equal(selected.scenarioLine,2);
+    assert.equal(selected.target,p.join(root,'a.feature'));
+    vscode.window.showQuickPick=quickPick;
     change = true;
     await commands['karate-dsl.selectiveRegression']();
-    assert.equal(runs, 1);
+    assert.equal(runs, 2);
     assert.equal(warnings.length, 1);
     assert.ok(![...state.keys()].some((k) => k.startsWith('classic.pending')));
     console.log(

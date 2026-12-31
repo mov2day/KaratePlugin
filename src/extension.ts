@@ -89,7 +89,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
     // Complete the one-time history migration before any management UI can read run state.
     for (const folder of vscode.workspace.workspaceFolders || []) {
         const legacyHistory = path.join(folder.uri.fsPath, '.karate-test-history');
-        if (!fs.existsSync(legacyHistory)) continue;
+        if (!vscode.workspace.isTrusted || !fs.existsSync(legacyHistory)) continue;
         const store = new WorkspaceEntityStore(folder.uri.fsPath);
         await vscode.window.withProgress({
             location: vscode.ProgressLocation.Notification,
@@ -102,6 +102,8 @@ async function activateExtension(context: vscode.ExtensionContext) {
             if (result.corrupted.length > 0) {
                 vscode.window.showWarningMessage(`Karate history migration skipped ${result.corrupted.length} corrupted record(s) in ${folder.name}.`);
             }
+        }).then(undefined, () => {
+            void vscode.window.showWarningMessage('History migration stopped for ' + folder.name + '. Original history retained.');
         });
     }
 

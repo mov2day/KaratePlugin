@@ -251,3 +251,18 @@ the pinned Karate 2.1.4 digest. The worker selects the cached image by ID and
 does not pull an image. It runs without a network or project mount, as a
 non-root user with a read-only snapshot and disposable output. A failed
 check never switches to unrestricted execution.
+
+### Scope and target review
+
+Use **One scenario or example** in Selective Regression with a standard CLI
+profile. The selected line is shown before launch. A static example requires
+a successful disposable probe. For a selection spanning build modules, review
+the module paths and select one module per run.
+
+Use **Compare environments** in Quality Center to review variable names and
+availability without values. In an environment entry, use `baseUrlVariable`
+for a credential-free URL from the local process or `mock: true` for the
+running Mock Studio session. Read the selected URL in project configuration
+through `karate.properties['classic.baseUrl']`. Required secret inputs remain
+environment variable names in `requiredVariables`. Neither option automatically
+rewrites existing feature URLs.

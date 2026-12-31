@@ -67,7 +67,14 @@ export function environments(input: unknown) {
     }
     const result = new Map<
         string,
-        { alias: string; environment: string; requiredVariables: string[]; production: boolean }
+        {
+            alias: string;
+            environment: string;
+            requiredVariables: string[];
+            production: boolean;
+            baseUrlVariable?: string;
+            mock: boolean;
+        }
     >();
     for (const row of input) {
         if (
@@ -79,16 +86,44 @@ export function environments(input: unknown) {
             result.has(row.alias.toLowerCase()) ||
             !Array.isArray(row.requiredVariables ?? []) ||
             (row.requiredVariables ?? []).some((v: unknown) => typeof v !== 'string' || !/^[A-Za-z_]\w*$/.test(v)) ||
+            (row.baseUrlVariable !== undefined &&
+                (typeof row.baseUrlVariable !== 'string' || !/^[A-Za-z_]\w*$/.test(row.baseUrlVariable))) ||
+            (row.mock !== undefined && typeof row.mock !== 'boolean') ||
+            (row.mock && row.baseUrlVariable) ||
             (row.production !== undefined && typeof row.production !== 'boolean')
         ) {
             throw Error('Duplicate or invalid environment');
         }
         result.set(row.alias.toLowerCase(), {
             alias: row.alias,
+            baseUrlVariable: row.baseUrlVariable,
+            mock: row.mock === true,
             environment: row.environment,
             requiredVariables: row.requiredVariables ?? [],
             production: row.production === true || /^(prod|production|live)$/i.test(row.environment),
         });
     }
     return result;
+}
+
+export function resolveBase(
+    variable: string | undefined,
+    mock: boolean,
+    local: string | undefined,
+    env: NodeJS.ProcessEnv = process.env,
+) {
+    if (!variable && !mock) return '';
+    const raw = mock ? local : env[variable!];
+    if (!raw) throw Error('Missing base URL binding');
+    const url = new URL(raw);
+    if (
+        !['http:', 'https:'].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        (mock && (url.hostname !== '127.0.0.1' || url.protocol !== 'http:'))
+    )
+        {throw Error('Invalid base URL binding');}
+    return url.toString();
 }

@@ -792,3 +792,48 @@ test('recorder and CI compare attempts without duplicating failures or changing 
     );
     assert.deepEqual(reports(record.evidence), original);
 });
+test('migration restarts after interruption, keeps original files and refuses future schemas', (t) => {
+    const { WorkspaceEntityStore } = require('../out/services/workspace/WorkspaceEntityStore');
+    const fs = require('node:fs'),
+        path = require('node:path');
+    const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'kw migration '));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const store = new WorkspaceEntityStore(root);
+    const legacy = path.join(root, '.karate-test-history');
+    fs.mkdirSync(legacy);
+    const bytes = JSON.stringify({ id: 'old', timestamp: 42, summary: {} });
+    for (const file of ['a.json', 'b.json']) fs.writeFileSync(path.join(legacy, file), bytes);
+    assert.throws(
+        () =>
+            store.migrateLegacyHistory((i) => {
+                if (i === 2) throw Error('interrupted');
+            }),
+        /interrupted/,
+    );
+    const id = store.list('runs')[0].id;
+    const target = path.join(store.rootPath, 'runs', id + '.json');
+    const edited = JSON.stringify({ ...store.list('runs')[0], note: 'local' });
+    fs.writeFileSync(target, edited);
+    assert.equal(store.migrateLegacyHistory().migrated, 2);
+    assert.equal(fs.readFileSync(target, 'utf8'), edited);
+    assert.equal(fs.readFileSync(path.join(store.rootPath, 'backups', 'history-v1', 'a.json'), 'utf8'), bytes);
+    assert.equal(fs.readFileSync(path.join(legacy, 'a.json'), 'utf8'), bytes);
+    const manifest = path.join(store.rootPath, 'manifest.json');
+    fs.writeFileSync(manifest, '{"schemaVersion":999}');
+    assert.throws(() => store.migrateLegacyHistory(), /Unsupported/);
+    assert.equal(fs.readFileSync(manifest, 'utf8'), '{"schemaVersion":999}');
+});
+test('base aliases require explicit sources and refuse credentials or a missing loopback session', () => {
+    const { resolveBase, environments } = require('../out/core/Profile');
+    assert.equal(
+        resolveBase('BASE', false, undefined, { BASE: 'https://example.test/api' }),
+        'https://example.test/api',
+    );
+    assert.equal(resolveBase(undefined, true, 'http://127.0.0.1:8000'), 'http://127.0.0.1:8000/');
+    for (const url of ['https://user:pass@example.test', 'https://example.test/?token=PRIVATE', 'file:///tmp']) {
+        assert.throws(() => resolveBase('BASE', false, undefined, { BASE: url }));
+    }
+    assert.throws(() => resolveBase(undefined, true, undefined));
+    assert.throws(() => resolveBase(undefined, true, 'http://example.test'));
+    assert.throws(() => environments([{ alias: 'qa', environment: 'qa', baseUrlVariable: 'BASE', mock: true }]));
+});

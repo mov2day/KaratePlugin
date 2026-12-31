@@ -574,6 +574,8 @@
               "alias": {"type": "string"},
               "environment": {"type": "string"},
               "production": {"type": "boolean"},
+              "baseUrlVariable": {"type": "string", "pattern": "^[A-Za-z_]\\w*$", "description": "Environment variable holding a credential-free URL for karate.properties['classic.baseUrl']."},
+              "mock": {"type": "boolean", "description": "Bind classic.baseUrl to the current Mock Studio session in this workspace root."},
               "requiredVariables": {"type": "array", "items": {"type": "string"}}
             }
           }

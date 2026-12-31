@@ -21,6 +21,19 @@ exports.run = async function () {
     const rows = await api.explorerTesting();
     assert.deepEqual(rows.sort(), expected.sort());
     const root = folders.find(folder => folder.name === 'returns');
+    if (process.env.KARATE_TEST_JAR) {
+        const folder = folders.find(f => f.name === 'shipping');
+        const config = vscode.workspace.getConfiguration('karateDsl', folder.uri);
+        await config.update('execution.jarPath', process.env.KARATE_TEST_JAR, vscode.ConfigurationTarget.WorkspaceFolder);
+        const result = await api.executionTesting.execute({
+            type:'scenario', target:vscode.Uri.joinPath(folder.uri,'shipments.feature').fsPath,
+            scenarioLine:12, buildTool:'cli',workingDirectory:folder.uri.fsPath
+        }, undefined, {}, true);
+        assert.equal(result.status, 'success', result.error);
+        assert.equal(result.summary.totalScenarios,1);
+        assert.equal(result.features[0].scenarios[0].line,12);
+        console.log('Installed execution returned only example line 12');
+    }
     const original = vscode.Uri.joinPath(root.uri, 'shipments.feature');
     const moved = vscode.Uri.joinPath(root.uri, 'renamed.feature');
     async function expectRows(wanted) {

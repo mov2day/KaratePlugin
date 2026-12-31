@@ -7,7 +7,7 @@ import { randomUUID } from 'crypto';
 import { containerFeature, workerImage } from './ContainerWorker';
 import { isolatedFeature } from './RestrictedWorker';
 import { trends, recommendations, measurements } from '../core/Performance';
-import { profiles, environments, resolveTags } from '../core/Profile';
+import { profiles, environments, resolveTags, resolveBase } from '../core/Profile';
 import { ProjectExecutionResolver } from './execution/ProjectExecutionResolver';
 import { ConfigDiscovery } from './execution/ConfigDiscovery';
 import { RunRecord, investigate, retain, recordRun } from '../core/RunEvidence';
@@ -326,7 +326,14 @@ async function regression(
     const current = index.features;
     const byName = new Map(current.map((n) => [n.file, n]));
     const mode = await ui.showQuickPick(
-        ['Working tree and staged changes', 'Staged changes', 'Compare branch', 'Contract operation', 'All features'],
+        [
+            'Working tree and staged changes',
+            'Staged changes',
+            'Compare branch',
+            'Contract operation',
+            'One scenario or example',
+            'All features',
+        ],
         { title: 'Selective regression · ' + root },
     );
     if (!mode) {
@@ -348,7 +355,7 @@ async function regression(
         changes = current
             .filter((n) => n.scenarios.some((s) => s.operations.includes(operation)) || n.unresolved.length)
             .map((n) => n.file);
-    } else if (mode !== 'All features') {
+    } else if (mode !== 'All features' && mode !== 'One scenario or example') {
         let base = 'HEAD';
         if (mode === 'Compare branch') {
             const branch = await ui.showInputBox({ prompt: 'Base branch or commit' });
@@ -387,10 +394,28 @@ async function regression(
         await ui.showWarningMessage('No runnable scope. Check indexing and the selected project.');
         return;
     }
-    const selected = await ui.showQuickPick(
-        targets.map((t) => ({ label: t.file, description: t.reason, picked: true })),
-        { canPickMany: true, title: 'Review whole features · ' + targets.length + ' selected' },
-    );
+    const exact =
+        mode === 'One scenario or example'
+            ? await ui.showQuickPick(
+                  current.flatMap((n) =>
+                      n.scenarios.map((s) => ({
+                          label: n.file + ':' + s.line,
+                          description:
+                              s.line === s.declaration ? 'Scenario' : 'Example from outline at ' + s.declaration,
+                          file: n.file,
+                          scenario: s,
+                      })),
+                  ),
+                  { title: 'Select one exact source line' },
+              )
+            : undefined;
+    if (mode === 'One scenario or example' && !exact) return;
+    let selected = exact
+        ? [{ label: exact.file, description: exact.description, picked: true }]
+        : await ui.showQuickPick(
+              targets.map((t) => ({ label: t.file, description: t.reason, picked: true })),
+              { canPickMany: true, title: 'Review whole features · ' + targets.length + ' selected' },
+          );
     if (!selected?.length) {
         return;
     }
@@ -472,9 +497,42 @@ async function regression(
         await ui.showWarningMessage('Required environment variable missing. No process started.');
         return;
     }
-    const config = digest(JSON.stringify([settings, rows, profile, catalog, tags]));
-    const files = selected.map((t) => path.join(root, t.label));
+    const base = () => {
+        const session = sessions.get(root);
+        return resolveBase(
+            binding?.baseUrlVariable,
+            binding?.mock ?? false,
+            session && !session.mock.expired ? session.url : undefined,
+        );
+    };
+    const baseUrl = base();
+    const config = digest(JSON.stringify([settings, rows, profile, catalog, tags, baseUrl]));
     const buildTool = profile?.runner ?? settings.defaultBuildTool ?? 'auto';
+    const modules = new Map<string, typeof selected>();
+    for (const entry of selected) {
+        const module = ProjectExecutionResolver.resolve(
+            { type: 'feature', target: path.join(root, entry.label), buildTool },
+            root,
+            settings,
+        );
+        const members = modules.get(module.projectRoot) ?? [];
+        members.push(entry);
+        modules.set(module.projectRoot, members);
+    }
+    if (modules.size > 1) {
+        const choice = await ui.showQuickPick(
+            [...modules].map(([folder, members]) => ({
+                label: relative(folder) || '.',
+                description: members.length + ' features',
+                detail: members.map((m) => m.label).join(', '),
+                members,
+            })),
+            { title: 'Choose a single module for this run · other modules are excluded' },
+        );
+        if (!choice) return;
+        selected = choice.members;
+    }
+    const files = selected.map((t) => path.join(root, t.label));
     const project = ProjectExecutionResolver.resolve({ type: 'features', target: files, buildTool }, root, settings);
     const strategy = ProjectExecutionResolver.chooseRunnableStrategy(
         project,
@@ -482,14 +540,22 @@ async function regression(
         project.strategy === 'cli' ? 0 : ConfigDiscovery.findRunnerClasses(project.projectRoot).length,
     ).strategy;
     const selectedFeatures = selected.map((t) => byName.get(t.label)!);
-    const expected = selectedFeatures.flatMap((n) =>
-        n.scenarios.filter((s) => !tags.length || tags.some((t) => s.tags.includes(t))).map((s) => s.id),
-    );
+    if (exact && (strategy !== 'cli' || tags.length || settings.karateArgs.length || settings.jvmArgs.length)) {
+        await ui.showWarningMessage(
+            'Choose an unfiltered CLI profile for an exact line. No broader scope was launched.',
+        );
+        return;
+    }
+    const expected = exact
+        ? [exact.scenario.id]
+        : selectedFeatures.flatMap((n) =>
+              n.scenarios.filter((s) => !tags.length || tags.some((t) => s.tags.includes(t))).map((s) => s.id),
+          );
     if (tags.length && !expected.length) {
         await ui.showWarningMessage('No static scenarios match the tag selection.');
         return;
     }
-    const unresolved = selectedFeatures.some((n) => n.unresolvedOutlines.length > 0);
+    const unresolved = !exact && selectedFeatures.some((n) => n.unresolvedOutlines.length > 0);
     const dependencies = new Set<string>();
     const pending = selectedFeatures.map((n) => n.file);
     for (const name of pending) {
@@ -541,7 +607,12 @@ async function regression(
                 (binding?.production ? 'PRODUCTION · ' : '') + (environment || 'default'),
                 tags.join(', ') || 'No tag filter',
                 (profile?.parallel ?? 1) + ' threads · ' + (profile?.timeoutSeconds ?? 600) + 's',
-                ...selected.map((t) => t.label),
+                baseUrl
+                    ? binding?.mock
+                        ? 'Mock Studio loopback'
+                        : 'Base URL from ' + binding?.baseUrlVariable
+                    : 'Project URL configuration',
+                ...selected.map((t) => t.label + (exact ? ':' + exact.scenario.line : '')),
             ].join('\n'),
         },
         'Run',
@@ -582,6 +653,7 @@ async function regression(
                                     profile,
                                     readCatalog(),
                                     tags,
+                                    base(),
                                 ]),
                             ) !== config
                         ) {
@@ -605,8 +677,9 @@ async function regression(
                                 policy.dispatch(intent, grant, () =>
                                     runner.execute(
                                         {
-                                            type: 'features',
-                                            target: files,
+                                            type: exact ? 'scenario' : 'features',
+                                            target: exact ? files[0] : files,
+                                            scenarioLine: exact?.scenario.line,
                                             workingDirectory: root,
                                             environment: environment || undefined,
                                             tags,
@@ -614,6 +687,8 @@ async function regression(
                                             parallel: profile?.parallel ?? 1,
                                         },
                                         cancellation.token,
+                                        baseUrl ? { 'classic.baseUrl': baseUrl } : {},
+                                        !!exact && exact.scenario.declaration !== exact.scenario.line,
                                     ),
                                 ),
                             )
@@ -774,11 +849,30 @@ export function registerClassic(context: vscode.ExtensionContext, facts: Workspa
     command('karate-dsl.regressionEvidence', (root) => evidenceHistory(context, root, facts));
     command('karate-dsl.qualityCenter', async (root) => {
         const choice = await ui.showQuickPick(
-            ['Execution history', 'Regression evidence', 'Contract coverage', 'Project index'],
+            ['Execution history', 'Regression evidence', 'Contract coverage', 'Project index', 'Compare environments'],
             {
                 title: 'Quality Center · ' + path.basename(root),
             },
         );
+        if (choice === 'Compare environments') {
+            const catalog = environments(
+                workspace.getConfiguration('karateDsl', vscode.Uri.file(root)).get('classic.environments', []),
+            );
+            const rows = [...catalog.values()].map((e) => ({
+                alias: e.alias,
+                environment: e.environment,
+                production: e.production,
+                source: e.mock ? 'Mock Studio' : (e.baseUrlVariable ?? 'project'),
+                required: e.requiredVariables.map((name) => ({ name, available: !!process.env[name] })),
+                ready:
+                    e.requiredVariables.every((name) => !!process.env[name]) &&
+                    (e.mock
+                        ? sessions.get(root)?.mock.expired === false
+                        : !e.baseUrlVariable || !!process.env[e.baseUrlVariable]),
+            }));
+            await show(JSON.stringify(rows, null, 2), 'json');
+            return;
+        }
         if (choice === 'Execution history') {
             await history(root);
         }
@@ -880,8 +974,8 @@ async function dataStudio() {
     }
 }
 
+const sessions = new Map<string, { mock: LocalMock; url: string }>();
 function mocks(context: vscode.ExtensionContext) {
-    const sessions = new Map<string, { mock: LocalMock; url: string }>();
     context.subscriptions.push({
         dispose() {
             for (const session of sessions.values()) {
