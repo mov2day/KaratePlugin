@@ -188,3 +188,17 @@ line. A complete feature uses one feature run. Selecting an outline or excluding
 a child uses individual targets and requires runner support for exact rows.
 Select a complete feature for **Debug Feature**. Debugging a partial selection
 is unavailable. Saved edits, renames and deletions update the tree.
+
+### Setup extraction and mock inputs
+
+Maintenance Studio distinguishes identical and parameterized pairs of adjacent
+scalar definitions at scenario entry. The latter pass literal arguments to
+a separate helper for each call. Check the preview and retain a checkpoint.
+XML extraction supports repeated single literal elements without attributes,
+nested markup, substitutions or entities. Existing target files block apply.
+
+Mock Studio accepts one explicit success status and one inline JSON response
+example per operation. If a schema is supplied, the example must validate.
+Use only synthetic examples. Resolve ambiguous responses before starting.
+Schedule multiple faults by counting matching requests from the moment each
+fault is added. Reopen Mock Studio to see remaining counts. Reset clears them.

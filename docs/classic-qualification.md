@@ -15,9 +15,9 @@ the supported subset and [baseline](classic-baseline.md) for provenance.
 | TM02, TM03, TD03 | Runtime inspector, profiles, alias and variable validation | Offline remediation tests, secret references, environment diffs and bindings |
 | TM01, TM04 | Manifest integration, disposable CLI row probe, resource locks, priority ordering, shared subscribers and interrupted job detection | Prove exact rows in an installed editor, dependency UI and installed cancellation tests |
 | MA01, MA05 | Reverse traversal, previous index, staged and merge-base selections | Row filters, multi-module preview, expanded Git history coverage |
-| MA02, MA03, MA04 | Literal proposals, preview and guarded workspace edits | Parameterized blocks, XML and Examples, conflict recovery and pre/post execution comparison |
+| MA02, MA03, MA04 | Literal and parameterized setup, simple XML, preview and guarded edits | Examples tables, nested XML, conflict recovery and broader caller comparison |
 | TD01, TD02, TD04 | Validated synthetic subset, pair coverage, decimal boundaries, negative cases and cross-feature output trace | Dynamic argument mapping, broader schema support and cleanup |
-| SV01, SV02, SV03, SV04 | Loopback CRUD, reset, precedence, snapshot, collision, fault injection and Karate preview | Execute generated Karate mocks and verify full request and response conformance |
+| SV01, SV02, SV03, SV04 | Loopback CRUD, reset, precedence, snapshot, collision, multiple one-shot faults, validated JSON examples and Karate preview | Execute generated Karate mocks and verify full request and response conformance |
 | PF01, PF02, PF03 | Report-order warm-ups, scoped overrides, regression and advisory budgets | Verify parallel runner ordering and setup separation in installed editors |
 | QI01, QI02, QI03 | History navigation, comparable evidence and assertion hints | Trend visualization across all quality sources, decoration lifecycle and verified remapping |
 | PF04 | Literal JSON bodies, response.id correlation and omissions | Compile and one-user smoke tests for both targets |

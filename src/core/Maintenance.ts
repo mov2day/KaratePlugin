@@ -1,7 +1,7 @@
 import { parseFeature, Step } from '../generation/quality/FeatureParser';
 
 interface Proposal {
-    kind: 'helper' | 'data';
+    kind: 'helper' | 'data' | 'xml' | 'parameterized';
     content: string;
     replacements: { line: number; text: string }[];
 }
@@ -14,7 +14,7 @@ function literal(step: Step) {
     }
     try {
         const value = JSON.parse(match[2]);
-        if (typeof value === 'number' && !Number.isSafeInteger(value)) {
+        if (sensitive.test(JSON.stringify(value)) || (typeof value === 'number' && !Number.isSafeInteger(value))) {
             return;
         }
         return { name: match[1], raw: match[2], complex: value !== null && typeof value === 'object' };
@@ -30,11 +30,26 @@ export function proposals(source: string, stem: string) {
     const feature = parseFeature(source);
     const groups = new Map<string, Proposal>();
     const helper = stem + '-setup.feature';
+    const variants = new Map<string, { proposal: Proposal; values: Set<string> }>();
     for (const scenario of feature.scenarios) {
         if (scenario.ignored || scenario.isOutline) {
             continue;
         }
         for (const step of scenario.steps) {
+            // Restrict XML extraction to a single, attribute-free literal element.
+            const xml = /^def\s+([a-zA-Z_]\w*)\s*=\s*(<([A-Za-z_][\w.-]*)>[^<>&#{}]*<\/\3>)$/.exec(step.text);
+            if (xml && !step.doc.length && !sensitive.test(step.text.replace(/[<>]/g, ' '))) {
+                const group = groups.get(xml[2]) ?? {
+                    kind: 'xml' as const,
+                    content: xml[2] + '\n',
+                    replacements: [] as Proposal['replacements'],
+                };
+                group.replacements.push({
+                    line: step.line,
+                    text: '* def ' + xml[1] + " = read('this:" + stem + "-data.xml')",
+                });
+                groups.set(xml[2], group);
+            }
             const item = literal(step);
             if (!item?.complex) {
                 continue;
@@ -63,12 +78,57 @@ export function proposals(source: string, stem: string) {
         if (!a || !b || a.name === b.name || a.complex || b.complex || /\bclassicSetup\b/.test(source)) {
             continue;
         }
+        if (
+            [a, b].some(
+                (v) =>
+                    ['__arg', '__loop', 'karate', 'response', 'responseStatus'].includes(v.name) ||
+                    scenario.steps.slice(2).some((step) => new RegExp('^def\\s+' + v.name + '\\s*=').test(step.text)),
+            )
+        ) {
+            continue;
+        }
+        const values = JSON.stringify({ inputA: JSON.parse(a.raw), inputB: JSON.parse(b.raw) });
+        if (![a.raw, b.raw].includes('null') && !/\b(?:inputA|inputB|__arg)\b/.test(source)) {
+            const key = JSON.stringify([a.name, b.name, typeof JSON.parse(a.raw), typeof JSON.parse(b.raw)]);
+            const variant = variants.get(key) ?? {
+                values: new Set<string>(),
+                proposal: {
+                    kind: 'parameterized' as const,
+                    content: [
+                        '@ignore',
+                        'Feature: Shared setup',
+                        '  Scenario: Set values',
+                        '    * def ' + a.name + ' = __arg.inputA',
+                        '    * def ' + b.name + ' = __arg.inputB',
+                        '',
+                    ].join('\n'),
+                    replacements: [] as Proposal['replacements'],
+                },
+            };
+            variant.values.add(values);
+            variant.proposal.replacements.push(
+                {
+                    line: first.line,
+                    text:
+                        "* def classicSetup = call read('this:" +
+                        helper +
+                        "') " +
+                        values +
+                        '\n* def ' +
+                        a.name +
+                        ' = classicSetup.' +
+                        a.name,
+                },
+                { line: second.line, text: '* def ' + b.name + ' = classicSetup.' + b.name },
+            );
+            variants.set(key, variant);
+        }
         const content = [
             '@ignore',
             'Feature: Shared setup',
             '  Scenario: Set values',
-            '    * ' + first.text,
-            '    * ' + second.text,
+            '    * def ' + a.name + ' = ' + a.raw,
+            '    * def ' + b.name + ' = ' + b.raw,
             '',
         ].join('\n');
         const group = groups.get(content) ?? {
@@ -91,7 +151,8 @@ export function proposals(source: string, stem: string) {
         );
         groups.set(content, group);
     }
-    return [...groups.values()].filter((g) => g.replacements.length >= (g.kind === 'helper' ? 4 : 2));
+    const exact = [...groups.values()].filter((g) => g.replacements.length >= (g.kind === 'helper' ? 4 : 2));
+    return [...exact, ...[...variants.values()].filter((v) => v.values.size > 1).map((v) => v.proposal)];
 }
 
 export function rewrite(source: string, proposal: Proposal) {

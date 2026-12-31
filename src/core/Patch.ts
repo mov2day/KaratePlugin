@@ -20,7 +20,7 @@ export function prepare(files: PatchEntry[]): Journal {
             f.before === f.after ||
             /[\\:\0]/.test(f.path) ||
             f.path.split('/').some((p) => !p || p === '.' || p === '..') ||
-            !/\.(?:json|feature)$/.test(f.path)
+            !/\.(?:json|xml|feature)$/.test(f.path)
         ) {
             throw Error('Invalid edit');
         }

@@ -1,9 +1,37 @@
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { synthetic } from '../core/Data';
 import Ajv from 'ajv';
+import addFormats from 'ajv-formats';
 
 type Schema = Parameters<typeof synthetic>[0];
-type Content = { content?: Record<string, { schema?: Schema }> };
+type Media = { schema?: Schema; example?: unknown; examples?: Record<string, { value?: unknown }> };
+type Content = { content?: Record<string, Media> };
+
+function example(media?: Media) {
+    if (!media) return undefined;
+    const named = Object.values(media.examples ?? {});
+    if (named.length > 1 || (named.length && Object.prototype.hasOwnProperty.call(media, 'example'))) {
+        throw Error('Select one response example');
+    }
+    if (named.length && !Object.prototype.hasOwnProperty.call(named[0], 'value')) {
+        throw Error('An inline example value is required');
+    }
+    const value = named.length ? named[0].value : media.example;
+    if (value === undefined) return undefined;
+    const text = JSON.stringify(value);
+    if (
+        text.length > 65536 ||
+        /password|authorization|cookie|secret|token|api[-_]?key|credential|bearer |#\(/i.test(text)
+    ) {
+        throw Error('Use a small synthetic example without credentials or expressions');
+    }
+    return JSON.parse(text);
+}
+function validator(spec: Spec, schema: Schema) {
+    const ajv = new Ajv({ strict: false });
+    addFormats(ajv);
+    return ajv.compile({ ...spec, ...schema });
+}
 type Operation = { responses: Record<string, Content>; requestBody?: Content & { required?: boolean } };
 export type Spec = { paths: Record<string, Record<string, Operation>> };
 export type Fault = { route: string; ordinal: number; action: '429' | '503' | 'disconnect' | 'delay' | 'malformed' };
@@ -17,18 +45,26 @@ export function mockRoutes(spec: Spec) {
             if (!['get', 'post', 'put', 'patch', 'delete'].includes(method)) {
                 continue;
             }
-            const code = Object.keys(operation.responses).find((c) => /^2\d\d$/.test(c));
-            if (!code) {
-                throw Error('Explicit success status required');
-            }
-            const schema = operation.responses[code].content?.['application/json']?.schema;
+            const codes = Object.keys(operation.responses).filter((c) => /^2\d\d$/.test(c));
+            if (codes.length !== 1) throw Error('Select exactly one explicit success status');
+            const code = codes[0];
+            const response = operation.responses[code];
+            if ('$ref' in response) throw Error('Resolve response references before preview');
+            const media = response.content?.['application/json'];
+            if (!media && Object.keys(response.content ?? {}).length) throw Error('Expected JSON response');
+            const schema = media?.schema;
+            const explicit = example(media);
             const input = operation.requestBody?.content?.['application/json']?.schema;
             if (operation.requestBody && !input) {
                 throw Error('Expected JSON request schema');
             }
-            const validate = input && new Ajv({ strict: false }).compile({ ...spec, ...input });
-            const responseValidator = schema && new Ajv({ strict: false }).compile({ ...spec, ...schema });
-            const body = schema && code !== '204' ? synthetic(schema, 42, spec) : null;
+            const validate = input && validator(spec, input);
+            const responseValidator = schema && validator(spec, schema);
+            const body =
+                code === '204' ? null : explicit !== undefined ? explicit : schema ? synthetic(schema, 42, spec) : null;
+            if (code !== '204' && responseValidator && !responseValidator(body)) {
+                throw Error('Response does not match schema');
+            }
             routes.push({
                 key: method.toUpperCase() + ' ' + pattern,
                 method,
@@ -54,6 +90,7 @@ export class LocalMock {
         return JSON.parse(JSON.stringify(Object.fromEntries(this.state)));
     }
     seedState(values: Record<string, unknown>) {
+        if (this.closed) throw Error('Session unavailable');
         const rows = Object.entries(values);
         if (
             rows.length > 1000 ||
@@ -80,7 +117,11 @@ export class LocalMock {
             res.end();
         });
     });
-    private fault?: Fault;
+    private readonly faults = new Map<string, Fault>();
+    private closed = false;
+    get pendingFaults() {
+        return [...this.faults.values()].map((f) => ({ ...f, ordinal: f.ordinal - (this.counts.get(f.route) ?? 0) }));
+    }
     private expiry?: NodeJS.Timeout;
     get expired() {
         return !this.server.listening;
@@ -93,20 +134,28 @@ export class LocalMock {
         }
         this.counts.clear();
         this.deleted.clear();
-        this.fault = undefined;
+        this.faults.clear();
     }
     inject(fault: Fault) {
         if (
             !this.routes.some((r) => r.key === fault.route) ||
             !Number.isSafeInteger(fault.ordinal) ||
+            this.closed ||
+            this.faults.size >= 100 ||
+            !['429', '503', 'disconnect', 'delay', 'malformed'].includes(fault.action) ||
             fault.ordinal < 1
         ) {
             throw Error();
         }
-        this.fault = { ...fault };
-        this.counts.set(fault.route, 0);
+        const ordinal = (this.counts.get(fault.route) ?? 0) + fault.ordinal;
+        const id = JSON.stringify([fault.route, ordinal]);
+        if (!Number.isSafeInteger(ordinal) || this.faults.has(id)) {
+            throw Error('Fault already scheduled or out of range');
+        }
+        this.faults.set(id, { ...fault, ordinal });
     }
     async start(port = 0) {
+        if (this.closed || this.server.listening) throw Error('Session unavailable');
         await new Promise<void>((resolve, reject) => {
             this.server.once('error', reject);
             this.server.listen(port, '127.0.0.1', () => resolve());
@@ -119,6 +168,7 @@ export class LocalMock {
         return 'http://127.0.0.1:' + address.port;
     }
     dispose() {
+        this.closed = true;
         clearTimeout(this.expiry);
         for (const timer of this.timers) {
             clearTimeout(timer);
@@ -150,8 +200,10 @@ export class LocalMock {
         }
         const count = (this.counts.get(route.key) ?? 0) + 1;
         this.counts.set(route.key, count);
-        const fault = this.fault;
-        if (fault?.route === route.key && count === fault.ordinal) {
+        const faultId = JSON.stringify([route.key, count]);
+        const fault = this.faults.get(faultId);
+        if (fault) {
+            this.faults.delete(faultId);
             switch (fault.action) {
                 case '429':
                     res.setHeader('Retry-After', '1');
@@ -167,10 +219,14 @@ export class LocalMock {
                     return;
                 case 'delay':
                     await new Promise<void>((resolve) => {
-                        const timer = setTimeout(() => {
+                        const finish = () => {
+                            clearTimeout(timer);
                             this.timers.delete(timer);
+                            res.off('close', finish);
                             resolve();
-                        }, 3000);
+                        };
+                        const timer = setTimeout(finish, 3000);
+                        res.once('close', finish);
                         this.timers.add(timer);
                     });
                     if (res.destroyed) {
@@ -186,7 +242,8 @@ export class LocalMock {
                 return stop(413);
             }
         }
-        if (raw && !req.headers['content-type']?.startsWith('application/json')) {
+        if (this.closed || res.destroyed) return;
+        if (raw && req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
             return stop(415);
         }
         const data = raw ? JSON.parse(raw) : undefined;
@@ -207,7 +264,7 @@ export class LocalMock {
             if (this.state.size >= 1000 && !this.state.has(key)) {
                 return stop(507);
             }
-            this.state.set(key, route.method === 'patch' ? Object.assign({}, this.state.get(key), data) : data);
+            this.state.set(key, route.method === 'patch' ? { ...(this.state.get(key) as object), ...data } : data);
             this.deleted.delete(key);
         } else if (this.deleted.has(key)) {
             return stop(404);

@@ -622,3 +622,120 @@ test('pending subscribers share execution and cancellation belongs to the final 
     await assert.rejects(secondJob, /cancel/i);
     assert.equal(stopped, true);
 });
+test('mock compiler prefers a validated example and rejects ambiguous or invalid inputs', () => {
+    const make = (media) =>
+        mockRoutes({
+            paths: { '/orders': { get: { responses: { 200: { content: { 'application/json': media } } } } } },
+        });
+    const schema = { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] };
+    assert.deepEqual(make({ schema, example: { id: 99 } })[0].body, { id: 99 });
+    assert.equal(make({ examples: { first: { value: false } } })[0].body, false);
+    assert.throws(() => make({ schema, example: { id: 'wrong' } }));
+    assert.throws(() => make({ example: { password: 'PRIVATE' } }));
+    assert.throws(() => make({ examples: { first: { value: 1 }, second: { value: 2 } } }));
+    assert.throws(() => mockRoutes({ paths: { '/x': { get: { responses: { 200: {}, 204: {} } } } } }));
+});
+test('a session can schedule distinct one-shot faults without interfering with another tenant', async (t) => {
+    const routes = mockRoutes({ paths: { '/orders': { get: { responses: { 200: {} } } } } });
+    const a = new LocalMock(routes),
+        b = new LocalMock(routes);
+    t.after(() => {
+        a.dispose();
+        b.dispose();
+    });
+    const url = await a.start(),
+        other = await b.start();
+    const fault = { route: 'GET /orders', action: '429', ordinal: 1 };
+    a.inject(fault);
+    a.inject({ ...fault, action: 'delay', ordinal: 2 });
+    assert.throws(() => a.inject(fault));
+    assert.equal((await fetch(other + '/orders')).status, 200);
+    const first = await fetch(url + '/orders');
+    assert.equal(first.status, 429);
+    assert.equal(first.headers.get('retry-after'), '1');
+    assert.equal(a.pendingFaults[0].ordinal, 1);
+    await assert.rejects(fetch(url + '/orders', { signal: AbortSignal.timeout(500) }), { name: 'TimeoutError' });
+    assert.deepEqual(a.pendingFaults, []);
+    assert.equal((await fetch(url + '/orders')).status, 200);
+    a.inject(fault);
+    a.reset();
+    assert.equal((await fetch(url + '/orders')).status, 200);
+    a.dispose();
+    await assert.rejects(a.start());
+});
+const setupSource = [
+    'Feature: repeated setup',
+    ...[1, 2].flatMap((id) => [
+        'Scenario: order ' + id,
+        '* def orderId = ' + id,
+        '* def region = "DE"',
+        '* match orderId == ' + id,
+        '* match region == "DE"',
+    ]),
+].join('\n');
+test('maintenance separates parameterized and identical setup, refuses shadowing and dynamic XML', () => {
+    const [proposal] = proposals(setupSource, 'orders');
+    assert.equal(proposal.kind, 'parameterized');
+    assert.match(proposal.content, /__arg.inputA/);
+    const updated = rewrite(setupSource, proposal);
+    assert.equal(updated.match(/call read/g).length, 2);
+    assert.match(updated, /"inputA":2/);
+    assert.deepEqual(
+        proposals(setupSource.replaceAll('* match region', '* def orderId = 3\n* match region'), 'orders'),
+        [],
+    );
+    assert.deepEqual(proposals(setupSource.replace('orderId = 1', 'orderId = nextId()'), 'orders'), []);
+    const xml = setupSource.replaceAll('* def region = "DE"', '* def region = <name>東京</name>');
+    assert.equal(proposals(xml, 'orders')[0].kind, 'xml');
+    assert.deepEqual(proposals(xml.replaceAll('東京', '#(region)'), 'orders'), []);
+});
+test(
+    'Karate executes both callers before and after parameterized setup extraction',
+    { skip: !process.env.KARATE_TEST_JAR },
+    () => {
+        const fs = require('node:fs'),
+            path = require('node:path');
+        const cwd = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'kw setup '));
+        try {
+            const [proposal] = proposals(setupSource, 'orders');
+            for (const [name, source] of [
+                ['original', setupSource],
+                ['changed', rewrite(setupSource, proposal)],
+            ]) {
+                if (name === 'changed') fs.writeFileSync(path.join(cwd, 'orders-setup.feature'), proposal.content);
+                fs.writeFileSync(path.join(cwd, 'orders.feature'), source);
+                const result = require('node:child_process').spawnSync(
+                    'java',
+                    [
+                        '-cp',
+                        path.resolve(process.env.KARATE_TEST_JAR),
+                        'com.intuit.karate.Main',
+                        '--workdir',
+                        cwd,
+                        '--output',
+                        path.join(cwd, name),
+                        '-f',
+                        'cucumber:json',
+                        path.join(cwd, 'orders.feature'),
+                    ],
+                    { cwd, encoding: 'utf8', timeout: 60000 },
+                );
+                assert.equal(result.status, 0, result.stdout + result.stderr);
+                const folder = path.join(cwd, name);
+                const scenarios = fs
+                    .readdirSync(folder, { recursive: true })
+                    .filter((file) => file.endsWith('.json') && file.includes('cucumber-json'))
+                    .flatMap((file) => JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8')))
+                    .flatMap((feature) => feature.elements ?? [])
+                    .filter((s) => s.name?.startsWith('order '));
+                assert.deepEqual(scenarios.map((s) => s.name).sort(), ['order 1', 'order 2']);
+                for (const scenario of scenarios) {
+                    assert.ok(scenario.steps.length >= 4);
+                    assert.ok(scenario.steps.every((step) => step.result?.status === 'passed'));
+                }
+            }
+        } finally {
+            fs.rmSync(cwd, { recursive: true, force: true });
+        }
+    },
+);

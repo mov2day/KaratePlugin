@@ -821,7 +821,7 @@ async function dataStudio() {
 }
 
 function mocks(context: vscode.ExtensionContext) {
-    const sessions = new Map<string, { mock: LocalMock; url: string; fault?: string }>();
+    const sessions = new Map<string, { mock: LocalMock; url: string }>();
     context.subscriptions.push({
         dispose() {
             for (const session of sessions.values()) {
@@ -895,12 +895,15 @@ function mocks(context: vscode.ExtensionContext) {
         const action = await ui.showQuickPick(
             ['Stop', 'Reset', 'Inject fault', 'Copy URL', 'Seed from active JSON', 'Snapshot synthetic state'],
             {
-                title: current.url + ' · ' + (current.fault ?? 'No fault'),
+                title:
+                    current.url +
+                    ' · ' +
+                    (current.mock.pendingFaults.map((f) => f.route + ' #' + f.ordinal + ' ' + f.action).join(', ') ||
+                        'No fault'),
             },
         );
         if (action === 'Seed from active JSON') {
             current.mock.seedState(activeInput() as Record<string, unknown>);
-            current.fault = undefined;
         }
         if (action === 'Snapshot synthetic state') {
             await show(JSON.stringify(current.mock.snapshot(), null, 2), 'json');
@@ -911,7 +914,6 @@ function mocks(context: vscode.ExtensionContext) {
         }
         if (action === 'Reset') {
             current.mock.reset();
-            current.fault = undefined;
         }
         if (action === 'Copy URL') {
             await vscode.env.clipboard.writeText(current.url);
@@ -925,7 +927,7 @@ function mocks(context: vscode.ExtensionContext) {
             if (!fault) {
                 return;
             }
-            const ordinal = await ui.showInputBox({ prompt: 'Matching request number', value: '2' });
+            const ordinal = await ui.showInputBox({ prompt: 'Matching request number from now', value: '2' });
             if (!ordinal) {
                 return;
             }
@@ -934,7 +936,6 @@ function mocks(context: vscode.ExtensionContext) {
                 ordinal: Number(ordinal),
                 action: fault as import('./LocalMock').Fault['action'],
             });
-            current.fault = route + ' #' + ordinal + ' ' + fault;
         }
     };
 }
@@ -956,7 +957,12 @@ async function maintenance(context: vscode.ExtensionContext, root: string, facts
         version = doc.version;
     const stem = path.basename(doc.fileName, '.feature');
     const choices = proposals(source, stem).map((p) => ({
-        label: p.kind === 'data' ? 'Extract JSON' : 'Extract setup',
+        label: {
+            data: 'Extract JSON',
+            xml: 'Extract XML',
+            helper: 'Extract identical setup',
+            parameterized: 'Extract parameterized setup',
+        }[p.kind],
         description: 'Lines ' + p.replacements.map((r) => r.line).join(', '),
         proposal: p,
     }));
@@ -1018,7 +1024,8 @@ async function maintenance(context: vscode.ExtensionContext, root: string, facts
         return;
     }
     const proposal = choice.proposal;
-    const name = stem + (proposal.kind === 'data' ? '-data.json' : '-setup.feature');
+    const name =
+        stem + (proposal.kind === 'data' ? '-data.json' : proposal.kind === 'xml' ? '-data.xml' : '-setup.feature');
     const target = vscode.Uri.file(path.join(path.dirname(doc.fileName), name));
     const updated = rewrite(source, proposal);
     const valid = () => {
