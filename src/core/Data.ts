@@ -71,7 +71,7 @@ interface Schema {
     anyOf?: Schema[];
 }
 
-export function synthetic(schema: Schema, seed: number, root: unknown = schema) {
+export function synthetic(schema: Schema, seed: number, root: unknown = schema, variant?: number) {
     if (!Number.isSafeInteger(seed)) {
         throw Error('Invalid seed');
     }
@@ -97,7 +97,14 @@ export function synthetic(schema: Schema, seed: number, root: unknown = schema) 
             return build(target as Schema, depth + 1);
         }
         if (s.oneOf || s.anyOf) {
-            throw Error('Choose a variant');
+            const options = s.oneOf ?? s.anyOf!;
+            if (depth !== 0 || variant === undefined || !Number.isInteger(variant) || !options[variant]) {
+                throw Error('Choose a variant');
+            }
+            const common = { ...s };
+            delete common.oneOf;
+            delete common.anyOf;
+            return build({ ...common, ...options[variant] }, depth + 1);
         }
         if (s.enum?.length) {
             return s.enum[next() % s.enum.length];
@@ -158,11 +165,11 @@ export function synthetic(schema: Schema, seed: number, root: unknown = schema) 
     return value;
 }
 
-export function partitions(schema: Schema, seed: number, precision: number) {
+export function partitions(schema: Schema, seed: number, precision: number, variant?: number) {
     if (!Number.isInteger(precision) || precision < 0 || precision > 8) {
         throw Error('Unsupported precision');
     }
-    const positive = synthetic(schema, seed);
+    const positive = synthetic(schema, seed, schema, variant);
     const validate = addFormats(new Ajv({ strict: false, allErrors: true })).compile(schema);
     const cases: { field: string; rule: string; value: unknown; valid: boolean; violations: string[] }[] = [];
     const append = (field: string, rule: string, value: unknown) => {
@@ -209,4 +216,24 @@ export function partitions(schema: Schema, seed: number, precision: number) {
         bounds(schema, '$', (v) => v);
     }
     return { seed, positive, cases };
+}
+
+export function karateExamples(rows: Row[]) {
+    if (!rows.length) throw Error('No rows');
+    const keys = Object.keys(rows[0]);
+    if (keys.some((k) => !/^[A-Za-z]\w*$/.test(k))) throw Error('Unsupported column');
+    const header = '| ' + keys.map((k) => k + '!').join(' | ') + ' |';
+    const body = rows.map(
+        (row) =>
+            '| ' +
+            keys
+                .map((k) => {
+                    const text = JSON.stringify(row[k]);
+                    if (text === undefined || /\||#\(|\$\{|<[^>]*>/.test(text)) throw Error('Unsafe table value');
+                    return text;
+                })
+                .join(' | ') +
+            ' |',
+    );
+    return ['Examples:', header, ...body].join('\n');
 }

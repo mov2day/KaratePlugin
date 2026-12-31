@@ -1,7 +1,7 @@
 import { parseFeature, Step } from '../generation/quality/FeatureParser';
 
 interface Proposal {
-    kind: 'helper' | 'data' | 'xml' | 'parameterized';
+    kind: 'helper' | 'data' | 'xml' | 'parameterized' | 'examples';
     content: string;
     replacements: { line: number; text: string }[];
 }
@@ -23,6 +23,78 @@ function literal(step: Step) {
     }
 }
 
+// Only literal, balanced elements. Leave entities, attributes, embedded
+// expressions and mixed documents in place instead of reparsing them.
+function literalXml(value: string) {
+    const stack: string[] = [];
+    const token = /<(\/?)([A-Za-z_][\w.-]*)(\/?)>|[^<>&#{}$]+/gy;
+    let offset = 0;
+    while (offset < value.length) {
+        const part = token.exec(value);
+        if (!part) return false;
+        if (part[2]) {
+            if (part[1]) {
+                if (part[3] || stack.pop() !== part[2]) return false;
+            } else if (!part[3]) stack.push(part[2]);
+        } else if (!stack.length) return false;
+        offset = token.lastIndex;
+        if (!stack.length && offset !== value.length) return false;
+    }
+    return offset > 0 && !stack.length;
+}
+
+function exampleGroups(source: string, stem: string): Proposal[] {
+    const feature = parseFeature(source);
+    const groups = new Map<string, Proposal>();
+    for (const scenario of feature.scenarios) {
+        if (!scenario.isOutline || scenario.ignored) continue;
+        const last = scenario.steps[scenario.steps.length - 1];
+        if (!last) continue;
+        const end = Math.max(last.line, ...last.doc.map((d) => d.line));
+        const lines = feature.lines.slice(end, scenario.endLine);
+        if (lines.filter((l) => /^\s*Examples\s*:/.test(l)).length !== 1) continue;
+        const index = lines.findIndex((l) => /^\s*Examples\s*:\s*$/.test(l));
+        if (index < 0) continue;
+        const table = lines.slice(index + 1);
+        while (table.length && !table[table.length - 1].trim()) table.pop();
+        if (
+            table.length < 2 ||
+            table.some((l) => !/^\s*\|.+\|\s*$/.test(l) || sensitive.test(l) || /[\\{}!#]/.test(l))
+        ) {
+            continue;
+        }
+        const [headers, ...rows] = table.map((l) =>
+            l
+                .trim()
+                .slice(1, -1)
+                .split('|')
+                .map((v) => v.trim()),
+        );
+        if (
+            headers.some((h) => !/^\w+$/.test(h) || h.startsWith('__')) ||
+            new Set(headers).size !== headers.length ||
+            rows.some((row) => row.length !== headers.length || row.some((v) => !v || /["'`]/.test(v)))
+        ) {
+            continue;
+        }
+        const data = rows.map((row) => Object.fromEntries(headers.map((h, i) => [h, row[i]])));
+        const content = JSON.stringify(data, null, 2) + '\n';
+        const group = groups.get(content) ?? {
+            kind: 'examples' as const,
+            content,
+            replacements: [] as Proposal['replacements'],
+        };
+        table.forEach((_, i) =>
+            group.replacements.push({
+                line: end + index + 2 + i,
+                text: i ? '' : "| read('this:" + stem + "-data.json') |",
+            }),
+        );
+        groups.set(content, group);
+    }
+    return [...groups.values()].filter((g) => g.replacements.filter((r) => r.text).length >= 2);
+}
+
 export function proposals(source: string, stem: string) {
     if (!/^[\w-]+$/.test(stem)) {
         return [];
@@ -36,9 +108,8 @@ export function proposals(source: string, stem: string) {
             continue;
         }
         for (const step of scenario.steps) {
-            // Restrict XML extraction to a single, attribute-free literal element.
-            const xml = /^def\s+([a-zA-Z_]\w*)\s*=\s*(<([A-Za-z_][\w.-]*)>[^<>&#{}]*<\/\3>)$/.exec(step.text);
-            if (xml && !step.doc.length && !sensitive.test(step.text.replace(/[<>]/g, ' '))) {
+            const xml = /^def\s+([a-zA-Z_]\w*)\s*=\s*(<.*>)$/.exec(step.text);
+            if (xml && literalXml(xml[2]) && !step.doc.length && !sensitive.test(step.text.replace(/[<>]/g, ' '))) {
                 const group = groups.get(xml[2]) ?? {
                     kind: 'xml' as const,
                     content: xml[2] + '\n',
@@ -152,7 +223,11 @@ export function proposals(source: string, stem: string) {
         groups.set(content, group);
     }
     const exact = [...groups.values()].filter((g) => g.replacements.length >= (g.kind === 'helper' ? 4 : 2));
-    return [...exact, ...[...variants.values()].filter((v) => v.values.size > 1).map((v) => v.proposal)];
+    return [
+        ...exact,
+        ...exampleGroups(source, stem),
+        ...[...variants.values()].filter((v) => v.values.size > 1).map((v) => v.proposal),
+    ];
 }
 
 export function rewrite(source: string, proposal: Proposal) {

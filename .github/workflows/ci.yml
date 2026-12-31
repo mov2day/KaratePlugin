@@ -166,5 +166,6 @@ jobs:
           echo "KARATE_TEST_JAR=$RUNNER_TEMP/karate-2.1.4.jar" >> "$GITHUB_ENV"
 
       - run: npm run compile
+      - run: node scripts/check-classic-row.cjs
       - run: docker pull eclipse-temurin:21-jre-jammy
       - run: node scripts/test-classic-worker.cjs

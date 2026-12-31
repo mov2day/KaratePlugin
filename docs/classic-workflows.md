@@ -194,8 +194,8 @@ is unavailable. Saved edits, renames and deletions update the tree.
 Maintenance Studio distinguishes identical and parameterized pairs of adjacent
 scalar definitions at scenario entry. The latter pass literal arguments to
 a separate helper for each call. Check the preview and retain a checkpoint.
-XML extraction supports repeated single literal elements without attributes,
-nested markup, substitutions or entities. Existing target files block apply.
+XML extraction supports repeated literal elements without attributes,
+substitutions or entities. Existing target files block apply.
 
 Mock Studio accepts one explicit success status and one inline JSON response
 example per operation. If a schema is supplied, the example must validate.
@@ -275,3 +275,16 @@ the table below each chart for timestamps and exact measurements. The view
 reads passing mutation baselines from the selected root's local
 `.karate-mutations/history.json` and separates them by scope. It does not infer
 a gate improvement from a changed set of mutations.
+
+### Data variants and Examples
+
+Choose a top-level oneOf or anyOf branch in Data Studio. Validation still uses
+the original schema, so overlapping oneOf branches can prevent generation.
+A pairwise factor report can also open a typed Examples table. Review values
+before copying it to your feature.
+
+Maintenance Studio can extract repeated literal Examples tables to JSON.
+Use simple string columns with unique names. Computed cells and typed headers
+are left alone. External tables are dynamic and no longer have individually
+selectable static rows. Nested XML supports balanced literal elements without
+attributes, expressions or entities.

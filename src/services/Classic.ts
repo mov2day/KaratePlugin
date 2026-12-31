@@ -956,7 +956,7 @@ export function registerClassic(context: vscode.ExtensionContext, facts: Workspa
 }
 
 import { LocalMock, mockRoutes, renderMock } from './LocalMock';
-import { synthetic, pairwise, partitions } from '../core/Data';
+import { synthetic, pairwise, partitions, karateExamples } from '../core/Data';
 import { load, JSON_SCHEMA } from 'js-yaml';
 
 function activeInput() {
@@ -973,9 +973,28 @@ async function dataStudio() {
         cap?: number;
     };
     if (model.factors) {
-        await show(JSON.stringify(pairwise(model.factors, model.exclude, model.cap), null, 2), 'json');
+        const result = pairwise(model.factors, model.exclude, model.cap);
+        await show(JSON.stringify(result, null, 2), 'json');
+        if (
+            result.rows.length &&
+            (await ui.showQuickPick(['Preview Karate Examples', 'Keep report only'])) === 'Preview Karate Examples'
+        ) {
+            await show(karateExamples(result.rows), 'karate-dsl');
+        }
         return;
     }
+    const alternatives = model.oneOf ?? model.anyOf;
+    const variant = alternatives
+        ? await ui.showQuickPick(
+              alternatives.map((s, i) => ({
+                  label: 'Variant ' + (i + 1),
+                  description: s.type ?? s.$ref ?? 'schema',
+                  i,
+              })),
+              { title: 'Select a schema branch' },
+          )
+        : undefined;
+    if (alternatives && !variant) return;
     const seed = await ui.showInputBox({
         prompt: 'Synthetic dataset seed',
         value: '42',
@@ -987,7 +1006,7 @@ async function dataStudio() {
             return;
         }
         if (mode === 'Valid example') {
-            await show(JSON.stringify(synthetic(model, Number(seed)), null, 2), 'json');
+            await show(JSON.stringify(synthetic(model, Number(seed), model, variant?.i), null, 2), 'json');
             return;
         }
         const precision = await ui.showInputBox({
@@ -996,7 +1015,7 @@ async function dataStudio() {
             validateInput: (v) => (/^[0-8]$/.test(v) ? undefined : 'Choose 0–8'),
         });
         if (precision !== undefined) {
-            await show(JSON.stringify(partitions(model, Number(seed), Number(precision)), null, 2), 'json');
+            await show(JSON.stringify(partitions(model, Number(seed), Number(precision), variant?.i), null, 2), 'json');
         }
     }
 }
@@ -1141,6 +1160,7 @@ async function maintenance(context: vscode.ExtensionContext, root: string, facts
         label: {
             data: 'Extract JSON',
             xml: 'Extract XML',
+            examples: 'Extract repeated Examples tables',
             helper: 'Extract identical setup',
             parameterized: 'Extract parameterized setup',
         }[p.kind],
@@ -1206,7 +1226,12 @@ async function maintenance(context: vscode.ExtensionContext, root: string, facts
     }
     const proposal = choice.proposal;
     const name =
-        stem + (proposal.kind === 'data' ? '-data.json' : proposal.kind === 'xml' ? '-data.xml' : '-setup.feature');
+        stem +
+        (proposal.kind === 'data' || proposal.kind === 'examples'
+            ? '-data.json'
+            : proposal.kind === 'xml'
+              ? '-data.xml'
+              : '-setup.feature');
     const target = vscode.Uri.file(path.join(path.dirname(doc.fileName), name));
     const updated = rewrite(source, proposal);
     const valid = () => {

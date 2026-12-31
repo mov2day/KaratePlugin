@@ -858,3 +858,46 @@ test('quality charts separate cohorts, omit arbitrary text and expose unknown va
     assert.match(html, /Unknown/);
     assert.doesNotMatch(html, /PRIVATE|<script/);
 });
+test('nested XML and repeated static Examples preserve literal text and reject unsafe substitutions', () => {
+    const setup = setupSource.replaceAll(
+        '* def region = "DE"',
+        '* def region = <data><id>007</id><city>東京</city></data>',
+    );
+    assert.equal(proposals(setup, 'orders')[0].kind, 'xml');
+    assert.deepEqual(proposals(setup.replaceAll('</city>', '</mismatch>'), 'orders'), []);
+    const rows = [
+        'Feature: data',
+        ...['one', 'two'].flatMap((label) => [
+            'Scenario Outline: ' + label,
+            '* match city == "東京"',
+            'Examples:',
+            '| city | code |',
+            '| 東京 | 007 |',
+        ]),
+    ].join('\n');
+    const [proposal] = proposals(rows, 'orders');
+    assert.equal(proposal.kind, 'examples');
+    assert.deepEqual(JSON.parse(proposal.content), [{ city: '東京', code: '007' }]);
+    assert.equal(rewrite(rows, proposal).match(/read\('this:orders-data.json'\)/g).length, 2);
+    assert.deepEqual(proposals(rows.replaceAll('007', '#(id)'), 'orders'), []);
+    assert.deepEqual(proposals(rows.replaceAll('code', 'password'), 'orders'), []);
+});
+test('explicit schema variants still validate against the original union and typed Examples preserve null', () => {
+    const { karateExamples } = require('../out/core/Data');
+    const schema = {
+        oneOf: [
+            { type: 'integer', minimum: 2 },
+            { type: 'string', minLength: 3 },
+        ],
+    };
+    assert.throws(() => synthetic(schema, 1));
+    assert.equal(synthetic(schema, 1, schema, 0), 2);
+    assert.equal(typeof synthetic(schema, 1, schema, 1), 'string');
+    const ambiguous = { oneOf: [{ type: 'number' }, { type: 'integer' }] };
+    assert.throws(() => synthetic(ambiguous, 1, ambiguous, 1));
+    assert.equal(
+        karateExamples([{ id: '007', count: 2, n: null }]),
+        'Examples:\n| id! | count! | n! |\n| "007" | 2 | null |',
+    );
+    assert.throws(() => karateExamples([{ name: '#(x)' }]));
+});

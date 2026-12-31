@@ -12,10 +12,11 @@ export const workerImage = 'eclipse-temurin:21-jre-jammy';
 
 // Only this one-shot, explicit worker may use the local Docker daemon. No
 // workspace mount, remote daemon, image pull, user flags or inherited secrets.
-export async function containerFeature(jar: string, source: string, signal: AbortSignal) {
+export async function containerFeature(jar: string, source: string, signal: AbortSignal, mock?: string) {
     if (
         process.platform !== 'linux' ||
         !source.trim() ||
+        (mock !== undefined && (!mock.trim() || Buffer.byteLength(mock) > 1024 * 1024)) ||
         Buffer.byteLength(source) > 1024 * 1024 ||
         signal.aborted ||
         !process.getuid?.() ||
@@ -42,6 +43,9 @@ export async function containerFeature(jar: string, source: string, signal: Abor
         }
         await fs.writeFile(path.join(stage, 'runtime.jar'), runtime, { flag: 'wx', mode: 0o400 });
         await fs.writeFile(path.join(stage, 'case.feature'), source, { flag: 'wx', mode: 0o400 });
+        if (mock !== undefined) {
+            await fs.writeFile(path.join(stage, 'mock.feature'), mock, { flag: 'wx', mode: 0o400 });
+        }
         const image = (
             await run(docker, ['image', 'inspect', '--format', '{{.Id}}', workerImage], options)
         ).stdout.trim();
@@ -74,8 +78,8 @@ export async function containerFeature(jar: string, source: string, signal: Abor
             image,
             '-ec',
             'test ! -w /input && test ! -w / && test -w /tmp && test ! -e /var/run/docker.sock || exit 91; ' +
-            'test "$(ls /sys/class/net)" = lo || exit 92; ' +
-            'java -Xmx256m -Duser.home=/tmp -cp /input/runtime.jar com.intuit.karate.Main --output /tmp/reports -f cucumber:json /input/case.feature > /tmp/log 2>&1; ' +
+                'test "$(ls /sys/class/net)" = lo || exit 92; ' +
+                'java -Xmx256m -Duser.home=/tmp -cp /input/runtime.jar com.intuit.karate.Main --output /tmp/reports -f cucumber:json /input/case.feature > /tmp/log 2>&1; ' +
                 'find /tmp/reports -path "*/cucumber-json/*.json" -type f -exec cat {} \\;',
         ];
         attempted = true;

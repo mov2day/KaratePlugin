@@ -27,6 +27,35 @@ async function main() {
         const result = await containerFeature(jar, source, controller.signal);
         assert.equal(result.scenarios, 1);
         console.log('Isolated Karate fixture passed', result.image);
+        const { renderMock, mockRoutes } = require('../out/services/LocalMock');
+        const mock = renderMock(
+            mockRoutes({
+                paths: {
+                    '/orders/{id}': {
+                        get: { responses: { 200: { content: { 'application/json': { example: { id: 42 } } } } } },
+                    },
+                    '/orders/me': { get: { responses: { 204: {} } } },
+                },
+            }),
+        );
+        const fixture = [
+            'Feature: Verify generated mock',
+            'Scenario: Exercise routes',
+            "* def server = karate.start('mock.feature')",
+            "* url 'http://127.0.0.1:' + server.port",
+            "* path 'orders', '42'",
+            '* method get',
+            '* status 200',
+            '* match response.id == 42',
+            "* path 'orders', 'me'",
+            '* method get',
+            '* status 204',
+            "* path 'unmatched'",
+            '* method get',
+            '* status 404',
+        ].join('\n');
+        assert.equal((await containerFeature(jar, fixture, controller.signal, mock)).scenarios, 1);
+        console.log('Generated Karate mock matched literal, template and unmatched routes');
         assert.equal(fs.readFileSync(marker, 'utf8'), 'fixture');
         await assert.rejects(
             containerFeature(jar, 'Feature: failure\nScenario: reject\n* match 1 == 2', controller.signal),
