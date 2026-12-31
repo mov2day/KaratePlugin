@@ -20,6 +20,8 @@ export class KarateTestController {
     private zephyrPublisher: ZephyrScalePublisher;
     private fileWatcher: vscode.FileSystemWatcher;
 
+    private readonly loading = new Map<string, symbol>();
+    private readonly fullFeature = new vscode.TestTag('karate.feature');
     private initialScan: Promise<void>;
     private readonly reportedSkips = new Set<string>();
 
@@ -45,6 +47,20 @@ export class KarateTestController {
             true
         );
         context.subscriptions.push(runProfile);
+        context.subscriptions.push(this.controller.createRunProfile(
+            'Debug Feature', vscode.TestRunProfileKind.Debug,
+            async (request, token) => {
+                const feature = request.include?.length === 1 ? request.include[0] : undefined;
+                if (!feature?.uri || !feature.tags.some(tag => tag.id === this.fullFeature.id) || request.exclude?.length) {
+                    void vscode.window.showInformationMessage('Select one complete feature to debug.');
+                    return;
+                }
+                if (!token.isCancellationRequested && vscode.workspace.isTrusted) {
+                    await vscode.commands.executeCommand('karate-dsl.debugFeature', feature.uri);
+                }
+            }, true, this.fullFeature
+        ));
+        context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => this.refresh()));
 
         // Watch for feature file changes
         this.fileWatcher = vscode.workspace.createFileSystemWatcher('**/*.feature');
@@ -61,16 +77,19 @@ export class KarateTestController {
     /** Snapshot Test Explorer items, independently of the parser used to populate them. */
     async discoveredRows() {
         await this.initialScan;
-        const rows: [string, string, number][] = [];
-        this.controller.items.forEach(feature => {
+        const rows: [string, string, number, number | null][] = [];
+        this.controller.items.forEach(folder => folder.children.forEach(feature => {
             if (!feature.uri) {return;}
             const root = vscode.workspace.getWorkspaceFolder(feature.uri);
             if (!root) {return;}
             const file = path.relative(root.uri.fsPath, feature.uri.fsPath).split(path.sep).join('/');
-            feature.children.forEach(item => {
-                if (item.range) {rows.push([root.name, file, item.range.start.line + 1]);}
+            this.leaves(feature).forEach(item => {
+                if (!item.range) {return;}
+                const line = item.range.start.line + 1;
+                const outline = item.parent?.range;
+                rows.push([folder.label, file, outline ? outline.start.line + 1 : line, outline ? line : null]);
             });
-        });
+        }));
         return rows;
     }
 
@@ -91,13 +110,14 @@ export class KarateTestController {
      * Add a feature file to test tree
      */
     private async addFeatureFile(uri: vscode.Uri) {
+        const ticket = Symbol();
+        this.loading.set(uri.toString(), ticket);
         try {
             const content = await fs.promises.readFile(uri.fsPath, 'utf-8');
             const fileName = path.basename(uri.fsPath);
             const workspaceFolder = vscode.workspace.getWorkspaceFolder(uri);
-            const relativePath = workspaceFolder
-                ? path.relative(workspaceFolder.uri.fsPath, uri.fsPath)
-                : fileName;
+            if (!workspaceFolder || this.loading.get(uri.toString()) !== ticket) {return;}
+            const relativePath = path.relative(workspaceFolder.uri.fsPath, uri.fsPath);
 
             // Create feature test item
             const featureItem = this.controller.createTestItem(
@@ -106,15 +126,23 @@ export class KarateTestController {
                 uri
             );
             featureItem.description = relativePath;
-            featureItem.canResolveChildren = true;
+            featureItem.tags = [this.fullFeature];
 
             // Parse scenarios
             this.parseScenarios(content, featureItem, uri);
 
-            // Add to root
-            this.controller.items.add(featureItem);
+            if (!featureItem.children.size) {return;}
+            const folderId = workspaceFolder.uri.toString();
+            let folder = this.controller.items.get(folderId);
+            if (!folder) {
+                folder = this.controller.createTestItem(folderId, workspaceFolder.name);
+                this.controller.items.add(folder);
+            }
+            folder.children.add(featureItem);
         } catch (error) {
             logger.error(`Failed to add feature file: ${uri.fsPath}`, error as Error);
+        } finally {
+            if (this.loading.get(uri.toString()) === ticket) {this.loading.delete(uri.toString());}
         }
     }
 
@@ -131,8 +159,19 @@ export class KarateTestController {
             const item = this.controller.createTestItem(uri.toString() + ':' + line,
                 row ? label + ' · example line ' + row : label, uri);
             item.range = new vscode.Range(line - 1, 0, line - 1, parsed.lines[line - 1].length);
-            if (row) { item.description = 'Static example'; }
-            featureItem.children.add(item);
+            if (row) {
+                const id = uri.toString() + ':outline:' + declaration;
+                let outline = featureItem.children.get(id);
+                if (!outline) {
+                    outline = this.controller.createTestItem(id, label, uri);
+                    outline.range = new vscode.Range(declaration - 1, 0, declaration - 1, parsed.lines[declaration - 1].length);
+                    featureItem.children.add(outline);
+                }
+                item.description = 'Static example';
+                outline.children.add(item);
+            } else {
+                featureItem.children.add(item);
+            }
         }
     }
 
@@ -149,7 +188,18 @@ export class KarateTestController {
      * Remove feature file from test tree
      */
     private removeFeatureFile(uri: vscode.Uri) {
-        this.controller.items.delete(uri.toString());
+        this.loading.delete(uri.toString());
+        this.controller.items.forEach(folder => {
+            folder.children.delete(uri.toString());
+            if (!folder.children.size) {this.controller.items.delete(folder.id);}
+        });
+    }
+
+    private leaves(item: vscode.TestItem): vscode.TestItem[] {
+        if (!item.children.size) {return [item];}
+        const result: vscode.TestItem[] = [];
+        item.children.forEach(child => result.push(...this.leaves(child)));
+        return result;
     }
 
     /**
@@ -160,25 +210,34 @@ export class KarateTestController {
         token: vscode.CancellationToken
     ) {
         const run = this.controller.createTestRun(request);
+        await this.initialScan.catch(() => undefined);
         const queue: vscode.TestItem[] = [];
-
-        // Collect tests to run
-        if (request.include) {
-            request.include.forEach(test => queue.push(test));
-        } else {
-            this.controller.items.forEach(test => queue.push(test));
-        }
-
+        if (request.include) {queue.push(...request.include);}
+        else {this.controller.items.forEach(test => queue.push(test));}
         const excluded = new Set(request.exclude?.map(item => item.id));
-        const selected = queue.flatMap(item => {
-            if (excluded.has(item.id) || (item.parent && excluded.has(item.parent.id))) { return []; }
-            const children: vscode.TestItem[] = [];
-            item.children.forEach(child => children.push(child));
-            return children.some(c => excluded.has(c.id)) ? children.filter(c => !excluded.has(c.id)) : [item];
-        });
+        const blocked = (item: vscode.TestItem): boolean =>
+            excluded.has(item.id) || (!!item.parent && blocked(item.parent));
+        const selected = new Set<vscode.TestItem>();
+        const collect = (item: vscode.TestItem) => {
+            if (blocked(item)) {return;}
+            if (!item.uri) {item.children.forEach(collect); return;}
+            const leaves = this.leaves(item);
+            if (item.tags.some(tag => tag.id === this.fullFeature.id) && !leaves.some(blocked)) {
+                selected.add(item);
+            } else {
+                for (const leaf of leaves) {
+                    if (!blocked(leaf)) {selected.add(leaf);}
+                }
+            }
+        };
+        queue.forEach(collect);
+        for (const item of selected) {
+            if (item.range && item.uri && item.parent && (selected.has(item.parent) ||
+                (item.parent.parent && selected.has(item.parent.parent)))) {selected.delete(item);}
+        }
         // Execute tests
         this.reportedSkips.clear();
-        for (const test of new Set(selected)) {
+        for (const test of selected) {
             if (token.isCancellationRequested) {
                 run.skipped(test);
                 continue;
@@ -201,18 +260,21 @@ export class KarateTestController {
         run.started(test);
 
         try {
-            const featureItem = test.parent || test;
-            const featureUri = featureItem.uri || test.uri;
+            const featureUri = test.uri;
             const workspaceRoot = featureUri ? vscode.workspace.getWorkspaceFolder(featureUri)?.uri.fsPath : undefined;
             if (!workspaceRoot || !featureUri) {
                 run.errored(test, new vscode.TestMessage('No workspace folder open'));
                 return;
             }
 
-            const isScenario = Boolean(test.parent);
+            const isScenario = !!test.range;
             const settings = readExecutionSettings(featureUri.fsPath);
 
             const exactExample = test.description === 'Static example';
+            if (!vscode.workspace.isTrusted) {
+                run.errored(test, new vscode.TestMessage('Trust this workspace before running Karate tests.'));
+                return;
+            }
             if (exactExample && vscode.workspace.textDocuments.some(d=>d.uri.fsPath===featureUri.fsPath && d.isDirty)) {
                 run.errored(test,new vscode.TestMessage('Save the feature before selecting an example.'));
                 return;
@@ -279,7 +341,7 @@ export class KarateTestController {
                 }
 
                 // Update all scenarios
-                featureTestItem.children.forEach(scenarioItem => {
+                this.leaves(featureTestItem).forEach(scenarioItem => {
                     const scenarioResult = featureResult.scenarios.find(s => s.line === (scenarioItem.range?.start.line ?? -1) + 1);
 
                     if (scenarioResult) {
@@ -365,6 +427,7 @@ export class KarateTestController {
      * Refresh all tests
      */
     public refresh() {
+        this.loading.clear();
         this.controller.items.forEach(item => {
             this.controller.items.delete(item.id);
         });

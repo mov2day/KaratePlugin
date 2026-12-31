@@ -180,3 +180,11 @@ one history record. Each subscriber receives progress and can cancel separately.
 The final cancellation removes the queued request or signals the running adapter.
 A request submitted after execution has started gets its own run. Timeouts
 mark the resulting evidence incomplete even if the runner returned some results.
+
+### Test Explorer
+
+Expand the workspace folder, feature and outline to select an example by source
+line. A complete feature uses one feature run. Selecting an outline or excluding
+a child uses individual targets and requires runner support for exact rows.
+Select a complete feature for **Debug Feature**. Debugging a partial selection
+is unavailable. Saved edits, renames and deletions update the tree.
