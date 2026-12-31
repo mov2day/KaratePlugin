@@ -3,6 +3,24 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { downloadAndUnzipVSCode, runTests, runVSCodeCommand } = require('@vscode/test-electron');
+// Older test-electron releases assume Contents/MacOS/Electron for every macOS build.
+function editorExecutable(downloaded) {
+    if (process.platform !== 'darwin' || fs.existsSync(downloaded)) {
+        return downloaded;
+    }
+    const folder = path.dirname(downloaded);
+    const plist = path.join(path.dirname(folder), 'Info.plist');
+    const name = require('node:child_process').execFileSync(
+        '/usr/bin/plutil', ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', plist], { encoding: 'utf8' }
+    ).trim();
+    if (!name || path.basename(name) !== name || name === '.' || name === '..') {
+        throw Error('Invalid VS Code bundle executable');
+    }
+    const executable = path.join(folder, name);
+    fs.accessSync(executable, fs.constants.X_OK);
+    return executable;
+}
+
 async function main() {
     const vsix = path.resolve(process.argv[2] || 'candidate.vsix');
     if (!fs.existsSync(vsix)) {
@@ -45,7 +63,7 @@ async function main() {
     );
     fs.writeFileSync(path.join(ws, 'auth.feature'), 'Feature: auth\n@login\nScenario: login\n* def token = 1\n');
     const profile = ['--extensions-dir=' + path.join(dir, 'ext'), '--user-data-dir=' + path.join(dir, 'profile')];
-    const vscodeExecutablePath = await downloadAndUnzipVSCode(version);
+    const vscodeExecutablePath = editorExecutable(await downloadAndUnzipVSCode(version));
     await runVSCodeCommand([...profile, '--install-extension', vsix, '--force'], { version });
     await runTests({
         vscodeExecutablePath,
