@@ -1,4 +1,4 @@
-import { latency } from './Quality';
+import { latency, evaluate } from './Quality';
 import type { RunRecord } from './RunEvidence';
 
 export interface Sample {
@@ -13,7 +13,7 @@ export interface Sample {
 export function distributions(samples: Sample[]) {
     const groups = new Map<string, Sample[]>();
     for (const sample of samples) {
-        const key = JSON.stringify([sample.operation, sample.source]);
+        const key = JSON.stringify([sample.service, sample.operation, sample.source]);
         const values = groups.get(key) ?? [];
         values.push(sample);
         groups.set(key, values);
@@ -23,6 +23,7 @@ export function distributions(samples: Sample[]) {
             .filter((s) => !s.warmup && s.outcome === 'success' && s.duration !== undefined)
             .map((s) => s.duration!);
         return {
+            service: group[0].service,
             operation: group[0].operation,
             source: group[0].source,
             requests: group.length,
@@ -45,28 +46,38 @@ export function measurements(samples: Sample[]) {
             operation: sample.operation,
             values: [] as number[],
         };
-        if (!sample.warmup && sample.outcome === 'success' && sample.duration !== undefined)
-            {group.values.push(sample.duration);}
+        if (!sample.warmup && sample.outcome === 'success' && sample.duration !== undefined) {
+            group.values.push(sample.duration);
+        }
         groups.set(key, group);
     }
     return [...groups.values()];
 }
 
 export function trends(records: RunRecord[], selected: RunRecord) {
+    const expected = new Set(selected.evidence.expected);
     const series = records.filter(
         (r) =>
             r.cohort === selected.cohort &&
             r.timestamp <= selected.timestamp &&
             !r.incomplete &&
-            !r.evidence.infrastructure,
+            !r.evidence.infrastructure &&
+            (!r.evidence.cohort || r.evidence.cohort === r.cohort) &&
+            r.evidence.expected.length === expected.size &&
+            r.evidence.expected.every((id) => expected.has(id)) &&
+            evaluate(r.evidence).exit < 2,
     );
-    const previous = series.filter((r) => r.id !== selected.id && !r.failures.length);
+    const previous = series.filter(
+        (r) => r.id !== selected.id && !r.failures.length && evaluate(r.evidence).exit === 0,
+    );
     const baseline = previous.find((r) => r.pinned) ?? previous[0];
     const earlier = distributions(baseline?.samples ?? []);
     const operations = distributions(selected.samples ?? []).map((row) => {
-        const base = earlier.find((b) => b.operation === row.operation && b.source === row.source);
+        const base = earlier.find(
+            (b) => b.service === row.service && b.operation === row.operation && b.source === row.source,
+        );
         const delta =
-            !selected.incomplete && !selected.evidence.infrastructure && row.count >= 20 && base && base.count >= 20
+            series.some((r) => r.id === selected.id) && row.count >= 20 && base && base.count >= 20
                 ? row.p95! - base.p95!
                 : null;
         return { ...row, delta, percent: delta !== null && base?.p95 ? (100 * delta) / base.p95 : null };

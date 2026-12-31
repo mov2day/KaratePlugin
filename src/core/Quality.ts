@@ -40,7 +40,7 @@ export function latency(values: number[]) {
 }
 
 export function mutationScore(items: Evidence['mutations']) {
-    if (!items) {
+    if (items === undefined) {
         return null;
     }
     if (
@@ -123,15 +123,22 @@ export function evaluate(input: Evidence) {
         rules.push({ id: 'infrastructure', threshold: 0, actual: 1, result: 'error', reason: 'Runner error' });
     }
     if (
-        coverage &&
-        (!Number.isSafeInteger(coverage.total) ||
+        coverage !== undefined &&
+        (!coverage ||
+            typeof coverage.current !== 'boolean' ||
+            !Number.isSafeInteger(coverage.total) ||
             !Number.isSafeInteger(coverage.covered) ||
             coverage.covered < 0 ||
             coverage.covered > coverage.total)
     ) {
         throw Error('Invalid coverage');
     }
-    const metrics = latency(input.samples ?? []);
+    const metrics = latency(input.samples === undefined ? [] : input.samples);
+    if (input.cohort !== undefined && !validId(input.cohort)) throw Error('Invalid cohort');
+    if (baseline !== undefined) {
+        if (!baseline || !validId(baseline.cohort) || !Array.isArray(baseline.samples)) throw Error('Invalid baseline');
+        latency(baseline.samples);
+    }
     const comparable = typeof input.cohort === 'string' && input.cohort.trim() && baseline?.cohort === input.cohort;
     const previous = comparable && baseline ? latency(baseline.samples) : undefined;
     const delta = metrics.count >= 20 && previous && previous.count >= 20 ? metrics.p95! - previous.p95! : null;
@@ -269,10 +276,15 @@ function scopedBudgets(input: Evidence, comparable: boolean) {
         if (!Array.isArray(rows)) throw Error('Invalid operation measurements');
         const result = new Map<string, Measurement>();
         for (const row of rows) {
-            if (!digest(row.service) || !digest(row.operation) || result.has(row.operation))
-                {throw Error('Invalid operation identity');}
+            if (
+                !digest(row.service) ||
+                !digest(row.operation) ||
+                result.has(JSON.stringify([row.service, row.operation]))
+            ) {
+                throw Error('Invalid operation identity');
+            }
             latency(row.values);
-            result.set(row.operation, row);
+            result.set(JSON.stringify([row.service, row.operation]), row);
         }
         return result;
     }
@@ -293,8 +305,9 @@ function scopedBudgets(input: Evidence, comparable: boolean) {
             (b.warning !== undefined && typeof b.warning !== 'boolean') ||
             defined.has(key(b)) ||
             Object.keys(b).some((k) => !['service', 'operation', 'metric', 'ceiling', 'minimum', 'warning'].includes(k))
-        )
-            {throw Error('Invalid or duplicate budget');}
+        ) {
+            throw Error('Invalid or duplicate budget');
+        }
         defined.add(key(b));
     }
     const rules = [];
@@ -310,7 +323,7 @@ function scopedBudgets(input: Evidence, comparable: boolean) {
             if (row && row.values.length >= minimum) {
                 const currentMetrics = latency(row.values);
                 if (b.metric === 'regression') {
-                    const base = previous.get(row.operation);
+                    const base = previous.get(JSON.stringify([row.service, row.operation]));
                     if (comparable && base?.service === row.service && base.values.length >= minimum) {
                         const before = latency(base.values).p95;
                         if (before) value = (100 * (currentMetrics.p95! - before)) / before;
@@ -321,4 +334,39 @@ function scopedBudgets(input: Evidence, comparable: boolean) {
         }
     }
     return rules;
+}
+
+// External input is deliberately narrower than internal report projection. Reject
+// misspelled policy names before a missing threshold can silently pass a build.
+export function externalReports(value: unknown) {
+    function fields(row: unknown, allowed: string[]) {
+        if (!row || typeof row !== 'object' || Array.isArray(row) || Object.keys(row).some((k) => !allowed.includes(k)))
+            {throw Error('Unknown evidence field');}
+    }
+    fields(value, [
+        'version',
+        'expected',
+        'actual',
+        'warnings',
+        'infrastructure',
+        'incomplete',
+        'coverage',
+        'mutations',
+        'samples',
+        'cohort',
+        'baseline',
+        'limits',
+        'operations',
+        'budgets',
+    ]);
+    const input = value as Evidence;
+    if (input.coverage !== undefined) fields(input.coverage, ['covered', 'total', 'current']);
+    if (input.baseline !== undefined) fields(input.baseline, ['cohort', 'samples', 'operations', 'mutations']);
+    for (const item of input.actual) fields(item, ['id', 'outcome']);
+    for (const group of [input, input.baseline]) {
+        if (!group) continue;
+        for (const m of group.mutations ?? []) fields(m, ['id', 'result']);
+        for (const row of group.operations ?? []) fields(row, ['service', 'operation', 'values']);
+    }
+    return reports(input);
 }

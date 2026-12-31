@@ -4,6 +4,7 @@ import { proposals, rewrite, loadScripts } from './core/Maintenance';
 import { prepare, restorePlan } from './core/Patch';
 import { recordRun, investigate } from './core/RunEvidence';
 import { reports, evaluate } from './core/Quality';
+import { snapshot } from './services/ProjectSnapshot';
 import { registerClassic } from './services/Classic';
 import { contract } from './services/language/Contracts';
 import { registerIntelligence } from './services/language/Providers';
@@ -72,6 +73,7 @@ import { registerKarateDebugger } from './debug/registerKarateDebugger';
 import { ReviewPrompt } from './services/growth/ReviewPrompt';
 
 let workbenchHandle: WorkbenchController | undefined;
+let factsHandle: WorkspaceFactsService | undefined;
 let explorerHandle: KarateTestController | undefined;
 let executorHandle: TestExecutor | undefined;
 
@@ -83,6 +85,11 @@ export async function activate(context: vscode.ExtensionContext) {
         executionTesting: executorHandle,
         explorerTesting: () => explorerHandle?.discoveredRows(),
         classicTesting: process.env.KW_CLASSIC_FIXTURE === '1' ? {
+            snapshot: async (root: string) => {
+                if (!factsHandle) throw Error('Project index unavailable');
+                await factsHandle.ready;
+                return snapshot(factsHandle,root);
+            },
             impacted, Queue, LocalMock, mockRoutes, proposals, rewrite, loadScripts,
             prepare, restorePlan, recordRun, investigate, reports, evaluate,
         } : undefined,
@@ -338,6 +345,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
 
     const formatter = new KarateFormattingProvider();
     const workspaceFacts = new WorkspaceFactsService(context);
+    factsHandle = workspaceFacts;
     registerClassic(context,workspaceFacts,testExecutor);
     registerIntelligence(context, workspaceFacts);
     // Free Karate language mode (highlighting, folding, completion) when the official extension is absent

@@ -257,7 +257,7 @@ check never switches to unrestricted execution.
 Use **One scenario or example** in Selective Regression with a standard CLI
 profile. The selected line is shown before launch. A static example requires
 a successful disposable probe. For a selection spanning build modules, review
-the module paths and select one module per run.
+the module paths and select one or more modules. They run in sequence under a single approval.
 
 Use **Compare environments** in Quality Center to review variable names and
 availability without values. In an environment entry, use `baseUrlVariable`
@@ -314,3 +314,23 @@ the job waits invalidates its approval. Required values are compared in memory.
 Selective runs suppress extension runner logging, including exception stacks
 and multipart chunks. Native build reports and opt-in recordings are separate
 local files and can contain sensitive project data.
+
+### Module selection and evidence
+
+Selective regression groups files by their nearest project. Select one or more
+modules and review the runners, paths and dependencies. A changed input stops
+dispatch before the next module. The combined result keeps completed scenarios
+and marks an interrupted batch as an error. When comparing a branch without a
+common ancestor, choose full review or cancel. Untracked files are optional.
+
+Quality Center → Mutation evidence lists the last 50 workspace replays within
+30 days. Open the decision, review the gate input, or inspect surviving changes.
+Only matching workloads and complete, passing baselines qualify for the drop
+comparison. Missing baselines or changed conclusive sets leave it incomplete.
+Evidence stores hashed identities and outcomes. Historical CLI summaries remain
+separate because they lack individual mutant identities.
+
+In Mock Studio, Health check verifies the current session on its own loopback
+port. Scalar path, query, header and cookie parameters are checked before
+consuming a fault. Ambiguous templates are rejected. In-flight writes from an
+older session generation cannot repopulate state after reset.

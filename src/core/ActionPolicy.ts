@@ -99,3 +99,5 @@ export class ResourcePool {
         }
     }
 }
+
+export const classicResources = new ResourcePool({ execution: 2, replay: 1, edit: 1, paths: 32 });

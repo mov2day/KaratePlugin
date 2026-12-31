@@ -144,6 +144,10 @@ async function main() {
             const runs = path.join(upgrade, '.karate-test-management', 'runs');
             assert.equal(fs.readdirSync(runs).filter((file) => file.endsWith('.json')).length, 1);
         }
+        if (process.env.KW_BENCHMARK === '1') {
+            await require('./classic-performance.cjs').benchmark(dir,probe,vscodeExecutablePath,
+                [['2.5.0',isolated],['2.6.0',profile]],actual);
+        }
     }
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 }

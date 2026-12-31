@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { synthetic } from '../core/Data';
 import Ajv from 'ajv';
@@ -32,12 +33,77 @@ function validator(spec: Spec, schema: Schema) {
     addFormats(ajv);
     return ajv.compile({ ...spec, ...schema });
 }
-type Operation = { responses: Record<string, Content>; requestBody?: Content & { required?: boolean } };
+interface Parameter {
+    in: 'path' | 'query' | 'header' | 'cookie';
+    name: string;
+    required?: boolean;
+    schema: Schema;
+}
+type Operation = {
+    parameters?: Parameter[];
+    responses: Record<string, Content>;
+    requestBody?: Content & { required?: boolean };
+};
 export type Spec = { paths: Record<string, Record<string, Operation>> };
 export type Fault = { route: string; ordinal: number; action: '429' | '503' | 'disconnect' | 'delay' | 'malformed' };
 
+function parametersFor(spec: Spec, parts: string[], shared: Parameter[], local: Parameter[]) {
+    const all = new Map<string, Parameter>();
+    for (const group of [shared, local]) {
+        const names = new Set<string>();
+        for (const param of group) {
+            if (
+                !param.name ||
+                !['path', 'query', 'header', 'cookie'].includes(param.in) ||
+                !['string', 'number', 'integer', 'boolean'].includes(param.schema?.type ?? '')
+            )
+                {throw Error('Unsupported request parameter');}
+            const key = param.in + ':' + (param.in === 'header' ? param.name.toLowerCase() : param.name);
+            if (names.has(key)) throw Error('Duplicate parameter');
+            names.add(key);
+            all.set(key, param);
+        }
+    }
+    const checks = [...all.values()].map((param) => {
+        const position = parts.indexOf('{' + param.name + '}');
+        if (param.in === 'path' && position < 0) throw Error('Unknown path parameter');
+        const validate = validator(spec, param.schema);
+        return (req: IncomingMessage, url: URL, segments: string[]) => {
+            let value: unknown;
+            if (param.in === 'path') value = segments[position];
+            if (param.in === 'query') {
+                const values = url.searchParams.getAll(param.name);
+                if (values.length > 1) return false;
+                value = values[0];
+            }
+            if (param.in === 'header') value = req.headers[param.name.toLowerCase()];
+            if (param.in === 'cookie') {
+                const prefix = param.name + '=';
+                value = req.headers.cookie
+                    ?.split(';')
+                    .map((v) => v.trim())
+                    .find((v) => v.startsWith(prefix))
+                    ?.slice(prefix.length);
+            }
+            if (value === undefined) return !param.required && param.in !== 'path';
+            if (typeof value !== 'string') return false;
+            if (param.schema.type === 'boolean') {
+                if (value !== 'true' && value !== 'false') return false;
+                value = value === 'true';
+            } else if (param.schema.type !== 'string') {
+                if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value)) return false;
+                value = Number(value);
+                if (!Number.isFinite(value)) return false;
+            }
+            return !!validate(value);
+        };
+    });
+    return (req: IncomingMessage, url: URL, segments: string[]) => checks.every((check) => check(req, url, segments));
+}
+
 export function mockRoutes(spec: Spec) {
     const routes = [];
+    const patterns = new Set<string>();
     for (const [pattern, methods] of Object.entries(spec.paths)) {
         const parts = pattern.split('/');
         const literal = parts.filter((p) => !p.startsWith('{')).length;
@@ -45,6 +111,15 @@ export function mockRoutes(spec: Spec) {
             if (!['get', 'post', 'put', 'patch', 'delete'].includes(method)) {
                 continue;
             }
+            const canonical = method + ' ' + pattern.replace(/\{[^}]+\}/g, '{}');
+            if (patterns.has(canonical)) throw Error('Ambiguous path template');
+            patterns.add(canonical);
+            const parameters = parametersFor(
+                spec,
+                parts,
+                (methods.parameters as unknown as Parameter[]) ?? [],
+                operation.parameters ?? [],
+            );
             const codes = Object.keys(operation.responses).filter((c) => /^2\d\d$/.test(c));
             if (codes.length !== 1) throw Error('Select exactly one explicit success status');
             const code = codes[0];
@@ -68,6 +143,7 @@ export function mockRoutes(spec: Spec) {
             routes.push({
                 key: method.toUpperCase() + ' ' + pattern,
                 method,
+                parameters,
                 parts,
                 literal,
                 body,
@@ -85,6 +161,20 @@ export function mockRoutes(spec: Spec) {
 }
 
 export class LocalMock {
+    readonly id = randomUUID();
+    private generation = 0;
+    async healthy() {
+        const address = this.server.address();
+        if (!address || typeof address === 'string' || this.closed) return false;
+        try {
+            const response = await fetch('http://127.0.0.1:' + address.port + '/.well-known/karate-health/' + this.id, {
+                signal: AbortSignal.timeout(2000),
+            });
+            return response.status === 204;
+        } catch {
+            return false;
+        }
+    }
     private readonly seed = new Map<string, unknown>();
     snapshot() {
         return JSON.parse(JSON.stringify(Object.fromEntries(this.state)));
@@ -128,6 +218,7 @@ export class LocalMock {
     }
     constructor(readonly routes: ReturnType<typeof mockRoutes>) {}
     reset() {
+        this.generation++;
         this.state.clear();
         for (const [key, value] of this.seed) {
             this.state.set(key, value);
@@ -188,6 +279,8 @@ export class LocalMock {
             return stop(403);
         }
         const url = new URL(req.url!, 'http://127.0.0.1');
+        if (req.method === 'GET' && url.pathname === '/.well-known/karate-health/' + this.id) return stop(204);
+        const generation = this.generation;
         const parts = url.pathname.split('/').map(decodeURIComponent);
         const route = this.routes.find(
             (r) =>
@@ -198,6 +291,7 @@ export class LocalMock {
         if (!route) {
             return stop(404);
         }
+        if (!route.parameters(req, url, parts)) return stop(400);
         const count = (this.counts.get(route.key) ?? 0) + 1;
         this.counts.set(route.key, count);
         const faultId = JSON.stringify([route.key, count]);
@@ -243,6 +337,7 @@ export class LocalMock {
             }
         }
         if (this.closed || res.destroyed) return;
+        if (generation !== this.generation) return stop(409);
         if (raw && req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
             return stop(415);
         }
@@ -250,10 +345,13 @@ export class LocalMock {
         if ((route.required && !raw) || (raw && route.validate && !route.validate(data))) {
             return stop(400);
         }
-        let key = url.pathname;
+        let key = parts.map(encodeURIComponent).join('/');
         if (route.method === 'post' && data?.id !== undefined) {
             key += '/' + encodeURIComponent(String(data.id));
         }
+        const body = route.method === 'get' && this.state.has(key) ? this.state.get(key) : route.body;
+        if (route.method === 'get' && this.deleted.has(key)) return stop(404);
+        if (route.code !== 204 && route.responseValidator && !route.responseValidator(body)) return stop(422);
         if (route.method === 'delete') {
             if (this.deleted.size >= 1000) {
                 return stop(507);
@@ -271,10 +369,6 @@ export class LocalMock {
         }
         if (route.code === 204) {
             return stop(204);
-        }
-        const body = route.method === 'get' && this.state.has(key) ? this.state.get(key) : route.body;
-        if (route.responseValidator && !route.responseValidator(body)) {
-            return stop(422);
         }
         res.writeHead(route.code, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(body));

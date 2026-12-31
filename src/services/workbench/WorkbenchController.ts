@@ -1,4 +1,6 @@
-import { readMutationConfig, runWorkspace } from './MutationWorkspace';
+import { classicResources } from '../../core/ActionPolicy';
+import { mutationKey, replayRecord, ReplayRecord } from '../../core/MutationEvidence';
+import { readMutationConfig, reviewWorkspace, runWorkspace } from './MutationWorkspace';
 import type { Contract } from './MutationContract';
 import { responseSchemas } from './MutationContract';
 import { prepareReplay, testMutations } from './MutationTesting';
@@ -88,6 +90,7 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
     private current?: string;
     private running = false;
     private mutationRun = 0;
+    private mutationDocument?: {document:vscode.TextDocument; version:number};
     private selectedContract?: Contract;
     private idleTimer?: NodeJS.Timeout;
 
@@ -116,7 +119,11 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
                     this.setState({ mutations: undefined });
                 }
             }),
-            vscode.workspace.onDidCloseTextDocument(doc => { void this.dispose1(doc.uri.fsPath); }),
+            vscode.window.onDidChangeVisibleTextEditors(() => this.paintMutationHints()),
+            vscode.workspace.onDidCloseTextDocument(doc => {
+                if (doc.uri.fsPath === this.current) this.setState({mutations:undefined});
+                void this.dispose1(doc.uri.fsPath);
+            }),
             vscode.workspace.onDidChangeConfiguration(event => {
                 if (event.affectsConfiguration('karateDsl.workbench')) { this.lensChanged.fire(); }
             })
@@ -505,6 +512,8 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
         if (!choice) { return; }
         try {
             const config = readMutationConfig(root);
+            const reviewed = reviewWorkspace(root,choice.live);
+            if (!reviewed.ids.length) throw Error('No mutation inputs were selected.');
             const detail = (choice.live ? 'Live mode sends real requests and can change server data. ' : 'Saved mode uses captured responses. ') +
                 'Both modes may execute project code, build tools and trusted expressions repeatedly. Review your workspace and configuration before continuing. Included paths: ' +
                 (config.include ?? ['.']).join(', ');
@@ -512,10 +521,16 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
             this.running = true;
             const result = await vscode.window.withProgress({
                 location: vscode.ProgressLocation.Notification, title: 'Karate workspace mutations'
-            }, progress => runWorkspace(root, {
+            }, progress => classicResources.use({kind:'replay', ...reviewed, paths:[]}, () => runWorkspace(root, {
+                reviewed: reviewed.target,
                 live: choice.live, trust: true, launch: file => this.prepareDebugLaunch(file),
                 progress: file => progress.report({ message: file })
-            }));
+            })));
+            const key = mutationKey(root);
+            const now = Date.now();
+            const record = replayRecord(root,result.summary.scopeId,result.entries,result.comparable,result.passed,now);
+            const history = this.context.workspaceState.get<ReplayRecord[]>(key,[]);
+            await this.context.workspaceState.update(key,[record,...history.filter(r=>r.id!==record.id && r.timestamp>=now-30*86400000)].slice(0,50));
             const report = vscode.Uri.file(path.join(root, '.karate-mutations', 'index.html'));
             const message = 'Mutation tests ' + (result.passed ? 'passed' : 'failed') + '. ' + result.summary.killed + '/' +
                 result.summary.total + ' killed. ' + result.comparison + '. ' + result.entries.filter(e => e.error).length + ' execution errors.';
@@ -606,10 +621,14 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
             if (document.version !== version || this.sessions.get(document.uri.fsPath) !== entry) { return; }
             const folder = vscode.workspace.getWorkspaceFolder(document.uri);
             const rules = folder ? readMutationConfig(folder.uri.fsPath).rules : [];
-            const mutations = await entry.session.withReplay(replay => testMutations(input, replay, contract, rules, true));
+            const mutations = await classicResources.use({
+                kind: 'replay', target: document.uri.toString(), paths: [],
+                ids: captures.map(capture => version + '/' + capture.methodLine)
+            }, () => entry.session.withReplay(replay => testMutations(input, replay, contract, rules, true)));
             if (document.version === version && this.current && this.sessions.get(this.current) === entry) {
                 this.selectedContract = contract;
                 mutations.runId = ++this.mutationRun;
+                this.mutationDocument = {document,version};
                 this.setState({ mutations });
             }
         } catch (error) {
@@ -827,19 +846,26 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
 
     private setState(patch: Partial<PanelState>): void {
         if ('response' in patch) { patch.mutations = undefined; }
-        if ('mutations' in patch) {
-            for (const editor of vscode.window.visibleTextEditors) {
-                const report = editor.document.uri.fsPath === this.current ? patch.mutations : undefined;
-                const marks = (report?.coverage ?? []).filter(c => c.line > 0 && c.line <= editor.document.lineCount)
-                    .map(c => ({
-                        range: editor.document.lineAt(c.line - 1).range,
-                        renderOptions: { after: { contentText: c.kills + ' caught · ' + c.errors + ' replay errors' } }
-                    }));
-                editor.setDecorations(this.mutationHints, marks);
-            }
-        }
         this.state = { ...this.state, ...patch };
+        if ('mutations' in patch) {
+            if (!patch.mutations) this.mutationDocument = undefined;
+            this.paintMutationHints();
+        }
         this.post();
+    }
+
+    private paintMutationHints(): void {
+        const owner = this.mutationDocument;
+        for (const editor of vscode.window.visibleTextEditors) {
+            const report = owner && owner.document === editor.document && owner.version === editor.document.version &&
+                editor.document.uri.fsPath === this.current ? this.state.mutations : undefined;
+            const marks = (report?.coverage ?? []).filter(c => c.line > 0 && c.line <= editor.document.lineCount)
+                .map(c => ({
+                    range: editor.document.lineAt(c.line - 1).range,
+                    renderOptions: { after: { contentText: c.kills + ' caught · ' + c.errors + ' replay errors' } }
+                }));
+            editor.setDecorations(this.mutationHints, marks);
+        }
     }
 
     private post(): void {

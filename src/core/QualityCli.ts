@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { reports } from './Quality';
+import { externalReports } from './Quality';
 
 try {
     const format = process.argv[3] ?? 'json';
     if (format !== 'json' && format !== 'html' && format !== 'junit') {
         throw Error();
     }
-    const output = reports(JSON.parse(readFileSync(process.argv[2], 'utf8')));
+    const output = externalReports(JSON.parse(readFileSync(process.argv[2], 'utf8')));
     console.log(output[format]);
     process.exitCode = output.exit;
 } catch {

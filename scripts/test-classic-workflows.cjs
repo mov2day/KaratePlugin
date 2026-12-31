@@ -979,3 +979,165 @@ test('offline runtime checks re-evaluate the selected JAR and disclose only reco
     });
     assert.deepEqual(corrected, { major: 21, notes: [] });
 });
+test('multi-module approvals preserve completed observations and stop on changed or expanded targets', async () => {
+    const { executeModules } = require('../out/services/execution/ModuleBatch');
+    const path = require('node:path');
+    const root = path.resolve('project');
+    const steps = ['cli', 'maven'].map((strategy) => ({
+        strategy,
+        folder: path.join(root, strategy),
+        targets: [path.join(root, strategy, 'same.feature')],
+    }));
+    const common = { type: 'features', target: steps.flatMap((s) => s.targets) };
+    const calls = [];
+    async function run(options) {
+        calls.push(options.buildTool);
+        return {
+            options,
+            status: 'success',
+            summary: { totalScenarios: 1, passed: 1 },
+            features: [{ absolutePath: options.target[0], relativePath: 'same.feature', scenarios: [] }],
+        };
+    }
+    const result = await executeModules(root, steps, common, () => true, run);
+    assert.deepEqual(calls, ['cli', 'maven']);
+    assert.equal(result.summary.passed, 2);
+    assert.deepEqual(
+        result.features.map((f) => f.relativePath),
+        steps.map((s) => path.join(s.strategy, 'same.feature')),
+    );
+    calls.length = 0;
+    const partial = await executeModules(root, steps, common, () => !calls.length, run);
+    assert.equal(partial.status, 'error');
+    assert.equal(partial.summary.passed, 1);
+    assert.deepEqual(calls, ['cli']);
+    await assert.rejects(executeModules(root, steps, { ...common, target: ['extra'] }, () => true, run));
+    assert.deepEqual(calls, ['cli']);
+});
+test('editor and CLI reject mistyped policies and malformed baselines, even outside the selected cohort', () => {
+    const { externalReports } = require('../out/core/Quality');
+    for (const invalid of [
+        { limit: { coverage: 90 } },
+        { coverage: { total: 1, covered: 1, current: 'true' } },
+        { baseline: { cohort: 'other', samples: [-1] } },
+        { mutations: null },
+        { samples: null },
+        { actual: [{ id: 'a', outcome: 'passed', payload: 'private' }] },
+    ]) {
+        assert.throws(() => externalReports({ ...pass, ...invalid }));
+    }
+    assert.equal(externalReports(pass).exit, 0);
+});
+test('service identity is required for baseline and operation budget comparisons', () => {
+    const { trends } = require('../out/core/Performance');
+    const a = 'a'.repeat(64),
+        b = 'b'.repeat(64),
+        operation = 'c'.repeat(64);
+    const values = Array(20).fill(100);
+    const operations = [a, b].map((service) => ({ service, operation, values }));
+    const input = {
+        ...pass,
+        operations,
+        budgets: [{ service: b, metric: 'regression', ceiling: 1 }],
+        cohort: 'A',
+        baseline: { cohort: 'A', samples: [], operations: [operations[0]] },
+    };
+    assert.equal(evaluate(input).exit, 2);
+    const record = {
+        id: 'now',
+        timestamp: 2,
+        cohort: 'A',
+        failures: [],
+        evidence: pass,
+        samples: values.map((duration) => ({ service: a, operation, duration, source: 'remote', outcome: 'success' })),
+    };
+    const baseline = {
+        ...record,
+        id: 'previous',
+        timestamp: 1,
+        samples: record.samples.map((s) => ({ ...s, service: b })),
+    };
+    assert.equal(trends([record, baseline], record).operations[0].percent, null);
+    assert.equal(trends([record, { ...baseline, evidence: { ...pass, actual: [] } }], record).baseline, null);
+});
+test('mock validates path, query, header and cookies before consuming a fault', async (t) => {
+    const mock = new LocalMock(
+        mockRoutes({
+            paths: {
+                '/items/{id}': {
+                    parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+                    get: {
+                        parameters: [
+                            { name: 'filter', in: 'query', required: true, schema: { type: 'boolean' } },
+                            {
+                                name: 'X-Region',
+                                in: 'header',
+                                required: true,
+                                schema: { type: 'string', enum: ['us'] },
+                            },
+                            { name: 'tenant', in: 'cookie', required: true, schema: { type: 'string', minLength: 1 } },
+                        ],
+                        responses: { 200: {} },
+                    },
+                },
+            },
+        }),
+    );
+    t.after(() => mock.dispose());
+    const base = await mock.start();
+    assert.equal(await mock.healthy(), true);
+    mock.inject({ route: 'GET /items/{id}', ordinal: 1, action: '503' });
+    const headers = { 'X-Region': 'us', Cookie: 'tenant=a' };
+    for (const path of [
+        '/items/0?filter=true',
+        '/items/2',
+        '/items/1?filter=yes',
+        '/items/1?filter=true&filter=false',
+    ]) {
+        assert.equal((await fetch(base + path, { headers })).status, 400);
+    }
+    const url = base + '/items/1?filter=false';
+    assert.equal((await fetch(url)).status, 400);
+    assert.equal((await fetch(url, { headers })).status, 503);
+    assert.equal((await fetch(url, { headers })).status, 200);
+    mock.dispose();
+    assert.equal(await mock.healthy(), false);
+});
+test('workspace mutation joins are root-specific, private, and preserve the denominator', () => {
+    const { replayRecord, replayGate } = require('../out/core/MutationEvidence');
+    const capture = (root, time, change) =>
+        replayRecord(
+            root,
+            'a'.repeat(64),
+            [
+                {
+                    file: 'PRIVATE',
+                    line: 10,
+                    report: {
+                        limited: false,
+                        skipped: [],
+                        rows: ['Killed', change].map((outcome) => ({
+                            outcome,
+                            path: 'PRIVATE',
+                            operation: 'same',
+                            category: 'same',
+                        })),
+                    },
+                },
+            ],
+            true,
+            true,
+            time,
+        );
+    const before = capture('A', 1, 'Survived'),
+        other = capture('B', 2, 'Killed'),
+        after = capture('A', 3, 'Killed');
+    assert.doesNotMatch(JSON.stringify(before), /PRIVATE/);
+    assert.equal(evaluate(replayGate([other], after)).exit, 2);
+    assert.equal(evaluate(replayGate([before, other], after)).exit, 0);
+    assert.equal(evaluate(replayGate([before], capture('A', 3, 'Inconclusive'))).exit, 2);
+    assert.equal(
+        evaluate(replayGate([before], { ...after, evidence: { ...after.evidence, incomplete: true } })).exit,
+        2,
+    );
+});
