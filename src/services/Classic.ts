@@ -4,6 +4,7 @@ import { ActionPolicy } from '../core/ActionPolicy';
 import { applyGroup, recover } from './Recovery';
 import { prepare } from '../core/Patch';
 import { randomUUID } from 'crypto';
+import { containerFeature, workerImage } from './ContainerWorker';
 import { isolatedFeature } from './RestrictedWorker';
 import { trends, recommendations, measurements } from '../core/Performance';
 import { profiles, environments, resolveTags } from '../core/Profile';
@@ -269,7 +270,25 @@ async function setup(context: vscode.ExtensionContext, root: string) {
         },
         'Execution settings',
         'Check isolated worker',
+        'Check local Docker worker',
     );
+    if (action === 'Check local Docker worker') {
+        try {
+            const result = await containerFeature(
+                jar.jarPath,
+                'Feature: Worker check\nScenario: Synthetic fixture\n* match 2 + 2 == 4\n',
+                new AbortController().signal,
+            );
+            await ui.showInformationMessage('Isolated fixture passed · ' + result.image);
+        } catch {
+            await ui.showWarningMessage(
+                'Docker check unavailable. Requires Linux, a local Docker daemon, the cached ' +
+                    workerImage +
+                    ' image and verified Karate 2.1.4. No image was pulled.',
+            );
+        }
+        return;
+    }
     if (action === 'Check isolated worker') {
         try {
             await isolatedFeature(

@@ -241,3 +241,13 @@ Duplicate identical observations count once. A passing retry weakens a failure
 hypothesis. Contradictory results for the same CI attempt are rejected. Only
 scenario IDs, attempts and outcomes enter the comparison. CI input stays in
 memory and cannot override the gate or create an additional history run.
+
+### Restricted runtime check
+
+On a trusted Linux workstation, select **Check Runtime Setup → Check local Docker
+worker** to run a synthetic feature explicitly. The local daemon must already
+have the eclipse-temurin:21-jre-jammy image and the configured JAR must match
+the pinned Karate 2.1.4 digest. The worker selects the cached image by ID and
+does not pull an image. It runs without a network or project mount, as a
+non-root user with a read-only snapshot and disposable output. A failed
+check never switches to unrestricted execution.

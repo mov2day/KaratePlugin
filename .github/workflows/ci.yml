@@ -103,7 +103,47 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: maven
+          cache-dependency-path: scripts/fixtures/classic-load-pom.xml
       - run: npm ci
       - run: npm run compile
       - name: Run generated k6 and Gatling scripts against a loopback fixture
         run: node scripts/test-classic-load.cjs
+
+  classic-worker:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Audit locked dependencies
+        run: npm audit --package-lock-only
+
+      - name: Install
+        run: npm ci
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Fetch Karate 2 jar for Workbench tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2.1.4 --repo karatelabs/karate --pattern 'karate-2.1.4.jar' --dir "$RUNNER_TEMP"
+          echo "1f743f4acc56526b39bd88c84bfe4491c46d5e94f4ab5a38c437c9400dbc2488  $RUNNER_TEMP/karate-2.1.4.jar" | sha256sum -c -
+          echo "KARATE_TEST_JAR=$RUNNER_TEMP/karate-2.1.4.jar" >> "$GITHUB_ENV"
+
+      - run: npm run compile
+      - run: docker pull eclipse-temurin:21-jre-jammy
+      - run: node scripts/test-classic-worker.cjs
