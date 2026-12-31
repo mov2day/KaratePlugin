@@ -554,3 +554,71 @@ test('data manifest links returned bindings, stops at shadowing and reports cycl
     const outline = 'Feature: demo\nScenario Outline: example\n* path orderId\nExamples:\n| orderId |\n| 101 |\n';
     assert.deepEqual(dependencies(outline)[0].edges, [{ from: 5, to: 3, binding: 'orderId' }]);
 });
+test('pending subscribers share execution and cancellation belongs to the final subscriber', async () => {
+    const { SharedQueue } = require('../out/core/Planner');
+    const scheduler = new Queue(1),
+        jobs = new SharedQueue(scheduler);
+    let release,
+        started = 0;
+    const blocker = scheduler.enqueue('root', new AbortController().signal, () => new Promise((r) => (release = r)));
+    await Promise.resolve();
+    const seen = [];
+    const submit = (id, controller, observer) =>
+        jobs.submit(
+            'root',
+            id,
+            controller.signal,
+            (msg) => seen.push(observer + msg),
+            async (signal, notify) => {
+                started++;
+                notify(' started');
+                assert.equal(signal.aborted, false);
+                return started;
+            },
+        );
+    const first = new AbortController(),
+        second = new AbortController(),
+        third = new AbortController(),
+        gone = new AbortController();
+    const a = submit('A', first, 'first'),
+        b = submit('A', second, 'second'),
+        c = submit('A', third, 'third'),
+        d = submit('B', gone, 'gone');
+    first.abort();
+    gone.abort();
+    await Promise.all([assert.rejects(a, /cancel/i), assert.rejects(d, /cancel/i)]);
+    release();
+    await blocker;
+    assert.deepEqual(await Promise.all([b, c]), [1, 1]);
+    assert.deepEqual(seen, ['second started', 'third started']);
+    assert.equal(await submit('A', second, 'later'), 2);
+    let begin;
+    const active = new Promise((r) => (begin = r));
+    const x = new AbortController(),
+        y = new AbortController();
+    let stopped = false;
+    const launch = (controller) =>
+        jobs.submit(
+            'root',
+            'mutable',
+            controller.signal,
+            () => {},
+            (signal) =>
+                new Promise((resolve) => {
+                    signal.addEventListener('abort', () => {
+                        stopped = true;
+                        resolve(0);
+                    });
+                    begin();
+                }),
+        );
+    const firstJob = launch(x),
+        secondJob = launch(y);
+    await active;
+    x.abort();
+    await assert.rejects(firstJob, /cancel/i);
+    assert.equal(stopped, false);
+    y.abort();
+    await assert.rejects(secondJob, /cancel/i);
+    assert.equal(stopped, true);
+});

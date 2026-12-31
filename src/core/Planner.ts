@@ -132,3 +132,82 @@ export class Queue {
         }
     }
 }
+
+interface Subscriber<T> {
+    progress: (message: string) => void;
+    finish: (outcome: { ok: true; value: T } | { ok: false; error: unknown }) => void;
+}
+
+// An identity must include the complete, reviewed execution scope. Only jobs
+// waiting for a slot may accept new subscribers. Running jobs are immutable.
+export class SharedQueue<T> {
+    private readonly waiting = new Map<string, Set<Subscriber<T>>>();
+    constructor(private readonly scheduler: Queue) {}
+
+    submit(
+        key: string,
+        identity: string,
+        signal: AbortSignal,
+        progress: (message: string) => void,
+        work: (signal: AbortSignal, notify: (message: string) => void) => Promise<T>,
+        options: Omit<Scheduling, 'dependsOn'> = {},
+    ): Promise<T> {
+        if (signal.aborted) return Promise.reject(Error('Cancelled before execution'));
+        const id = JSON.stringify([key, identity, options.priority ?? 0, options.resources ?? []]);
+        let group = this.waiting.get(id);
+        if (!group) {
+            const members = new Set<Subscriber<T>>();
+            group = members;
+            this.waiting.set(id, members);
+            const controller = new AbortController();
+            const detach = () => {
+                if (this.waiting.get(id) === members) this.waiting.delete(id);
+            };
+            const notify = (message: string) => {
+                for (const member of members) member.progress(message);
+            };
+            const finish = (outcome: Parameters<Subscriber<T>['finish']>[0]) => {
+                detach();
+                for (const member of members) member.finish(outcome);
+                members.clear();
+            };
+            this.scheduler
+                .enqueue(
+                    key,
+                    controller.signal,
+                    () => {
+                        detach();
+                        return work(controller.signal, notify);
+                    },
+                    options,
+                )
+                .then(
+                    (value) => finish({ ok: true, value }),
+                    (error) => finish({ ok: false, error }),
+                );
+            this.controls.set(members, () => {
+                detach();
+                controller.abort();
+            });
+        }
+        const members = group;
+        return new Promise<T>((resolve, reject) => {
+            const cancel = () => {
+                members.delete(subscriber);
+                if (!members.size) this.controls.get(members)?.();
+                reject(Error('Subscription cancelled'));
+            };
+            const subscriber: Subscriber<T> = {
+                progress,
+                finish(outcome) {
+                    signal.removeEventListener('abort', cancel);
+                    if (outcome.ok) resolve(outcome.value);
+                    else reject(outcome.error);
+                },
+            };
+            members.add(subscriber);
+            signal.addEventListener('abort', cancel, { once: true });
+        });
+    }
+    private readonly controls = new WeakMap<Set<Subscriber<T>>, () => void>();
+}

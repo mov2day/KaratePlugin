@@ -13,7 +13,7 @@ the supported subset and [baseline](classic-baseline.md) for provenance.
 | FN08 | Pinned summaries, 30-day filtering, staged edits and SecretStorage journal | Migration copies and installed interruption/rollback tests |
 | FN05 | Linux isolation probe with no unrestricted fallback | Qualify a restricted execution worker with a positive contained run |
 | TM02, TM03, TD03 | Runtime inspector, profiles, alias and variable validation | Offline remediation tests, secret references, environment diffs and bindings |
-| TM01, TM04 | Manifest integration, disposable CLI row probe, resource locks, priority ordering and interrupted job detection | Prove exact rows in an installed editor, subscriber merging and dependency UI |
+| TM01, TM04 | Manifest integration, disposable CLI row probe, resource locks, priority ordering, shared subscribers and interrupted job detection | Prove exact rows in an installed editor, dependency UI and installed cancellation tests |
 | MA01, MA05 | Reverse traversal, previous index, staged and merge-base selections | Row filters, multi-module preview, expanded Git history coverage |
 | MA02, MA03, MA04 | Literal proposals, preview and guarded workspace edits | Parameterized blocks, XML and Examples, conflict recovery and pre/post execution comparison |
 | TD01, TD02, TD04 | Validated synthetic subset, pair coverage, decimal boundaries, negative cases and cross-feature output trace | Dynamic argument mapping, broader schema support and cleanup |

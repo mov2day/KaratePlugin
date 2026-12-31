@@ -172,3 +172,11 @@ and CSV paths in the selected root. A file can still be read dynamically or
 outside the index. Never use this list as an automatic cleanup instruction.
 The trace omits expression values. Review filenames and binding names before
 sharing a manifest.
+
+### Duplicate requests
+
+Identical selective requests waiting for a slot share a single execution and
+one history record. Each subscriber receives progress and can cancel separately.
+The final cancellation removes the queued request or signals the running adapter.
+A request submitted after execution has started gets its own run. Timeouts
+mark the resulting evidence incomplete even if the runner returned some results.

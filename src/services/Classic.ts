@@ -20,12 +20,12 @@ import { TestExecutor } from './execution/TestExecutor';
 import { readExecutionSettings } from './execution/ExecutionSettings';
 import { KarateCliExecutor } from './execution/KarateCliExecutor';
 import { coverageView, snapshot } from './ProjectSnapshot';
-import { impacted, NodeFacts, Queue } from '../core/Planner';
+import { impacted, NodeFacts, Queue, SharedQueue } from '../core/Planner';
 import { latency, reports, Evidence } from '../core/Quality';
 
 const ui = vscode.window;
 const workspace = vscode.workspace;
-const queue = new Queue();
+const queue = new SharedQueue<void>(new Queue());
 const policy = new ActionPolicy(
     (root) =>
         workspace.isTrusted &&
@@ -508,12 +508,15 @@ async function regression(
             const progressKey = 'classic.pending.' + randomUUID();
             await context.workspaceState.update(progressKey, { scope: cohort, count: files.length, time: Date.now() });
             try {
-                await queue.enqueue(
+                if (token.isCancellationRequested) controller.abort();
+                await queue.submit(
                     root,
+                    digest(JSON.stringify([cohort, files, unresolved])),
                     controller.signal,
-                    async () => {
+                    (message) => progress.report({ message }),
+                    async (shared, notify) => {
                         if (
-                            token.isCancellationRequested ||
+                            shared.aborted ||
                             !workspace.isTrusted ||
                             context.workspaceState.get(profileKey) !== environment ||
                             contractDigest() !== contract ||
@@ -532,10 +535,19 @@ async function regression(
                         ) {
                             throw Error();
                         }
-                        progress.report({ message: 'Running selected files' });
+                        notify('Running selected files');
                         const cancellation = new vscode.CancellationTokenSource();
-                        const subscription = token.onCancellationRequested(() => cancellation.cancel());
-                        const timer = setTimeout(() => cancellation.cancel(), (profile?.timeoutSeconds ?? 600) * 1000);
+                        const cancel = () => cancellation.cancel();
+                        shared.addEventListener('abort', cancel, { once: true });
+                        if (shared.aborted) cancel();
+                        let timedOut = false;
+                        const timer = setTimeout(
+                            () => {
+                                timedOut = true;
+                                cancellation.cancel();
+                            },
+                            (profile?.timeoutSeconds ?? 600) * 1000,
+                        );
                         const result = await Promise.resolve()
                             .then(() =>
                                 policy.dispatch(intent, grant, () =>
@@ -555,7 +567,7 @@ async function regression(
                             )
                             .finally(() => {
                                 clearTimeout(timer);
-                                subscription.dispose();
+                                shared.removeEventListener('abort', cancel);
                                 cancellation.dispose();
                             });
                         // Store only structural metadata for new selective runs. Never persist raw request or failure text here.
@@ -597,7 +609,7 @@ async function regression(
                             result,
                             cohort,
                             expected,
-                            unresolved || token.isCancellationRequested,
+                            unresolved || shared.aborted || timedOut,
                             (file) => relative(path.resolve(root, file)),
                             digest,
                             profile?.warmupRequests,
@@ -621,7 +633,7 @@ async function regression(
                         if (!record.incomplete && result.status !== 'error') {
                             await context.workspaceState.update(key, current);
                         }
-                        const message = token.isCancellationRequested
+                        const message = shared.aborted
                             ? 'Cancelled'
                             : record.incomplete && result.status !== 'error'
                               ? 'Incomplete'
@@ -966,8 +978,9 @@ async function maintenance(context: vscode.ExtensionContext, root: string, facts
             const scoped = [...facts.index.units.values()].filter(
                 (u) => facts.index.roots.get(u.file) === root && u.file.endsWith('.feature'),
             );
-            if (doc.version !== version || !scoped.some((u) => u.file === doc.fileName && u.source === source))
-                {throw Error('Index changed');}
+            if (doc.version !== version || !scoped.some((u) => u.file === doc.fileName && u.source === source)) {
+                throw Error('Index changed');
+            }
             const units = scoped.map((u) => ({
                 file: relative(u.file),
                 source: u.source,
