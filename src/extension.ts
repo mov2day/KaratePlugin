@@ -1,3 +1,9 @@
+import { impacted, Queue } from './core/Planner';
+import { LocalMock, mockRoutes } from './services/LocalMock';
+import { proposals, rewrite, loadScripts } from './core/Maintenance';
+import { prepare, restorePlan } from './core/Patch';
+import { recordRun, investigate } from './core/RunEvidence';
+import { reports, evaluate } from './core/Quality';
 import { registerClassic } from './services/Classic';
 import { contract } from './services/language/Contracts';
 import { registerIntelligence } from './services/language/Providers';
@@ -72,7 +78,15 @@ let executorHandle: TestExecutor | undefined;
 /** The extension's exports are for the end-to-end tests only; they are not a supported API. */
 export async function activate(context: vscode.ExtensionContext) {
     await activateExtension(context);
-    return { workbenchTesting: workbenchHandle?.testing(), executionTesting: executorHandle, explorerTesting: () => explorerHandle?.discoveredRows() };
+    return {
+        workbenchTesting: workbenchHandle?.testing(),
+        executionTesting: executorHandle,
+        explorerTesting: () => explorerHandle?.discoveredRows(),
+        classicTesting: process.env.KW_CLASSIC_FIXTURE === '1' ? {
+            impacted, Queue, LocalMock, mockRoutes, proposals, rewrite, loadScripts,
+            prepare, restorePlan, recordRun, investigate, reports, evaluate,
+        } : undefined,
+    };
 }
 
 async function activateExtension(context: vscode.ExtensionContext) {

@@ -17,14 +17,29 @@ the supported subset and [baseline](classic-baseline.md) for provenance.
 | MA01, MA05 | Reverse traversal, previous index, staged and merge-base selections | Expanded Git history coverage and automated multi-module dispatch |
 | MA02, MA03, MA04 | Literal and parameterized setup, nested literal XML, static Examples, preview and guarded edits | Conflict recovery and broader caller comparison |
 | TD01, TD02, TD04 | Validated synthetic subset, pair coverage, decimal boundaries, negative cases and cross-feature output trace | Dynamic argument mapping, broader schema support and cleanup |
-| SV01, SV02, SV03, SV04 | Loopback CRUD, reset, precedence, snapshot, collision, multiple one-shot faults, validated JSON examples and Karate preview | Execute generated Karate mocks and verify full request and response conformance |
+| SV01, SV02, SV03, SV04 | Loopback CRUD, reset, precedence, snapshot, collision, multiple one-shot faults, validated JSON examples and Karate preview | Verify full request and response conformance beyond the literal, templated and unmatched routes exercised in the Linux worker |
 | PF01, PF02, PF03 | Report-order warm-ups, scoped overrides, regression and advisory budgets | Verify parallel runner ordering and setup separation in installed editors |
 | QI01, QI02, QI03 | History navigation, scope-separated trend charts and assertion hints | Decoration lifecycle and verified remapping |
 | PF04 | Literal JSON bodies, response.id correlation, omissions and one-user CI harness | Qualify both targets with the packaged exporter and broader datasets |
-| FI01, FI02, FI03 | Cohort filtering, transitions, manual group edits and recorder/CI attempt comparisons | Broader runtime path matching, linked configuration changes and cause ranking |
+| FI01, FI02, FI03 | Exact scenario sets, complete baseline checks, transitions, manual group edits and recorder/CI attempt comparisons | Broader runtime path matching, linked configuration changes and cause ranking |
 | QI04, QI05 | Shared evaluator, matching report IDs and cohort-scoped recommendations | External evidence validation and mutation history joins |
 | FN12 | Package digest check, CLI parity, manifest benchmark and installed Test Explorer row checks | C01–C07, performance baseline, upgrade and rollback, platform matrix and final digest |
 
 Re-run the Classic fixtures after compilation. The static package inventory alone
 cannot establish that the exact VSIX activates or executes in each supported editor.
 The 2.6.0 candidate is for verification only. Hold publication until qualification.
+
+## Installed workflow checks
+
+The editor matrix checks the installed bundle against fixed inputs. C02 uses
+a synthetic dependency graph with a renamed helper, data and operation changes.
+C03 runs queued loopback tenants with state, a 429 and a timeout. C04 checks
+a changed source and recovery planning. C05 checks both scores and invalidates
+a changed denominator. C06 checks grouped failures and A/B/A baseline scope.
+C07 compares incomplete and failed outcomes across three reports. The Linux
+1.108.2 job also exercises C01 by switching between the prior release and the
+candidate, then runs k6 and Gatling with output from the installed extension.
+
+These probes call the bundled services directly. Manual review still needs to
+cover the approval and recovery dialogs, cancellation during a live run,
+navigation to migrated records, and parity with the displayed gate decision.

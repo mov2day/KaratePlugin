@@ -1,7 +1,7 @@
 import { clusterEvidence, Corroboration } from './Corroboration';
 import type { Sample } from './Performance';
 import type { TestExecutionResult } from '../types';
-import { Evidence, flakiness, Outcome } from './Quality';
+import { Evidence, evaluate, flakiness, Outcome } from './Quality';
 
 export interface RunRecord {
     version: 1;
@@ -147,16 +147,20 @@ export function investigate(
     groups: Record<string, string> = {},
     ci?: Corroboration,
 ) {
+    const scope = new Set(selected.evidence.expected);
     const comparable = records.filter(
         (r) =>
             r.cohort === selected.cohort &&
             r.timestamp <= selected.timestamp &&
             !r.incomplete &&
-            !r.evidence.infrastructure,
+            r.evidence.cohort === r.cohort &&
+            scope.size > 0 &&
+            r.evidence.expected.length === scope.size &&
+            r.evidence.expected.every((id) => scope.has(id)) &&
+            !r.evidence.infrastructure &&
+            evaluate(r.evidence).exit < 2,
     );
-    const baseline = comparable.find(
-        (r) => r.id !== selected.id && r.evidence.actual.every((a) => a.outcome === 'passed'),
-    );
+    const baseline = comparable.find((r) => r.id !== selected.id && evaluate(r.evidence).exit === 0);
     const clusters = clusterEvidence(selected, groups, ci);
     const timelines = new Map<string, Outcome[]>();
     for (const run of [...comparable].reverse()) {

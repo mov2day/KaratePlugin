@@ -87,6 +87,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: maven
+          cache-dependency-path: scripts/fixtures/classic-load-pom.xml
       - name: Fetch pinned runtime for installed row checks
         if: runner.os == 'Linux'
         env:
@@ -102,12 +104,16 @@ jobs:
         run: |
           gh release download v2.5.0 --repo mov2day/KaratePlugin --pattern 'karate-test-generator-v2.5.0.vsix' --dir "$RUNNER_TEMP"
           sha256sum "$RUNNER_TEMP/karate-test-generator-v2.5.0.vsix"
+          echo "KW_PACKAGED_LOAD=$RUNNER_TEMP/installed-load.json" >> "$GITHUB_ENV"
           echo "KW_PREVIOUS_VSIX=$RUNNER_TEMP/karate-test-generator-v2.5.0.vsix" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           name: karate-candidate
       - if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/test-installed.cjs
+      - name: Compile and run exports from the installed candidate
+        if: runner.os == 'Linux' && matrix.editor == '1.108.2'
+        run: node scripts/test-classic-load.cjs "$KW_PACKAGED_LOAD"
       - if: runner.os != 'Linux'
         run: node scripts/test-installed.cjs
 

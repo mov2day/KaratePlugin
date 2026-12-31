@@ -101,7 +101,7 @@ async function main() {
         vscodeExecutablePath,
         extensionDevelopmentPath: probe,
         extensionTestsPath: path.resolve(__dirname, 'vscode-tests/classic.cjs'),
-        extensionTestsEnv: { EXPECTED_VERSION: require('../package.json').version },
+        extensionTestsEnv: { KW_CLASSIC_FIXTURE: '1', EXPECTED_VERSION: require('../package.json').version },
         launchArgs: [path.join(fixture, 'shipments.code-workspace'), ...profile, '--disable-gpu'],
     });
     if (process.env.KW_PREVIOUS_VSIX) {

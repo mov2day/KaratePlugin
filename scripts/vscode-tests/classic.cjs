@@ -34,6 +34,10 @@ exports.run = async function () {
         assert.equal(result.features[0].scenarios[0].line,12);
         console.log('Installed execution returned only example line 12');
     }
+    const scripts = await require('./classic-workflows.cjs')(api.classicTesting);
+    if (process.env.KW_PACKAGED_LOAD) {
+        require('node:fs').writeFileSync(process.env.KW_PACKAGED_LOAD, JSON.stringify(scripts), { flag: 'wx' });
+    }
     const original = vscode.Uri.joinPath(root.uri, 'shipments.feature');
     const moved = vscode.Uri.joinPath(root.uri, 'renamed.feature');
     async function expectRows(wanted) {

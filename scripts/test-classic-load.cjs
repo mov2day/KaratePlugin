@@ -5,25 +5,13 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const exec = require('node:util').promisify(require('node:child_process').execFile);
-const { loadScripts } = require('../out/core/Maintenance');
 
-const source = [
-    'Feature: Load export',
-    'Scenario: correlated shipment',
-    "Given path 'shipments'",
-    'And request {"count":2,"code":"007","express":true,"note":null}',
-    'When method post',
-    'Then status 201',
-    '* def shipmentId = response.id',
-    "Given path 'shipments', shipmentId",
-    'When method get',
-    'Then status 200',
-    'Scenario: unsupported',
-    "* def custom = Java.type('example.Custom')",
-].join('\n');
+const source = require('./fixtures/classic-load.cjs');
 
 async function main() {
-    const scripts = loadScripts(source);
+    const scripts = process.argv[2]
+        ? JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
+        : require('../out/core/Maintenance').loadScripts(source);
     assert.deepEqual(scripts.omitted, [11]);
     assert.equal(scripts.requests.length, 2);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'classic-load-'));
