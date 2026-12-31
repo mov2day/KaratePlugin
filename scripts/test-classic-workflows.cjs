@@ -837,3 +837,24 @@ test('base aliases require explicit sources and refuse credentials or a missing 
     assert.throws(() => resolveBase(undefined, true, 'http://example.test'));
     assert.throws(() => environments([{ alias: 'qa', environment: 'qa', baseUrlVariable: 'BASE', mock: true }]));
 });
+test('quality charts separate cohorts, omit arbitrary text and expose unknown values', () => {
+    const { qualityView } = require('../out/core/QualityView');
+    const cohort = 'b'.repeat(64);
+    const entry = { id: 'a', timestamp: 42, cohort, evidence: { ...pass, cohort }, failures: [], samples: [] };
+    const history = [
+        {
+            scopeId: 'a'.repeat(64),
+            at: new Date(42).toISOString(),
+            killed: 6,
+            total: 9,
+            inconclusive: 1,
+            detail: 'PRIVATE',
+        },
+    ];
+    const html = qualityView([entry, { ...entry, incomplete: true }], history);
+    assert.match(html, /66.7%/);
+    assert.match(html, /100.0%/);
+    assert.match(html, /Excluded records · 1/);
+    assert.match(html, /Unknown/);
+    assert.doesNotMatch(html, /PRIVATE|<script/);
+});

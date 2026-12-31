@@ -1,3 +1,4 @@
+import { qualityView } from '../core/QualityView';
 import { compareObservations, linkRecorder } from '../core/Corroboration';
 import { readRunBundle } from './recorder/RunBundle';
 import { ActionPolicy } from '../core/ActionPolicy';
@@ -849,11 +850,37 @@ export function registerClassic(context: vscode.ExtensionContext, facts: Workspa
     command('karate-dsl.regressionEvidence', (root) => evidenceHistory(context, root, facts));
     command('karate-dsl.qualityCenter', async (root) => {
         const choice = await ui.showQuickPick(
-            ['Execution history', 'Regression evidence', 'Contract coverage', 'Project index', 'Compare environments'],
+            [
+                'Quality trends',
+                'Execution history',
+                'Regression evidence',
+                'Contract coverage',
+                'Project index',
+                'Compare environments',
+            ],
             {
                 title: 'Quality Center · ' + path.basename(root),
             },
         );
+        if (choice === 'Quality trends') {
+            const file = path.join(root, '.karate-mutations', 'history.json');
+            let history: unknown = [];
+            if (fs.existsSync(file)) {
+                if (fs.realpathSync(file) !== file || fs.statSync(file).size > 1000000) throw Error();
+                history = JSON.parse(fs.readFileSync(file, 'utf8'));
+            }
+            const records = retain(
+                context.workspaceState.get<RunRecord[]>('classic.records.1.' + digest(root), []),
+                Date.now(),
+            );
+            const html = qualityView(records, history);
+            const panel = ui.createWebviewPanel('karate.classic.trends', 'Quality trends', vscode.ViewColumn.Active, {
+                enableScripts: false,
+                localResourceRoots: [],
+            });
+            panel.webview.html = html;
+            return;
+        }
         if (choice === 'Compare environments') {
             const catalog = environments(
                 workspace.getConfiguration('karateDsl', vscode.Uri.file(root)).get('classic.environments', []),

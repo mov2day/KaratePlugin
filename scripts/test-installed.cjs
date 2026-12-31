@@ -10,9 +10,11 @@ function editorExecutable(downloaded) {
     }
     const folder = path.dirname(downloaded);
     const plist = path.join(path.dirname(folder), 'Info.plist');
-    const name = require('node:child_process').execFileSync(
-        '/usr/bin/plutil', ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', plist], { encoding: 'utf8' }
-    ).trim();
+    const name = require('node:child_process')
+        .execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', plist], {
+            encoding: 'utf8',
+        })
+        .trim();
     if (!name || path.basename(name) !== name || name === '.' || name === '..') {
         throw Error('Invalid VS Code bundle executable');
     }
@@ -44,8 +46,8 @@ async function main() {
             publisher: 'local',
             version: '1.0.0',
             engines: { vscode: '^1.108.0' },
-            contributes: {}
-        })
+            contributes: {},
+        }),
     );
     fs.writeFileSync(path.join(ws, 'karate-config.js'), 'function fn(){ return { baseUrl: "https://example.test" }; }');
     fs.writeFileSync(
@@ -58,14 +60,21 @@ async function main() {
             'When method get',
             'Then status 200',
             "* def token = call read('auth.feature@login')",
-            ''
-        ].join('\n')
+            '',
+        ].join('\n'),
     );
     fs.writeFileSync(path.join(ws, 'auth.feature'), 'Feature: auth\n@login\nScenario: login\n* def token = 1\n');
     const legacy = path.join(ws, '.karate-test-history');
     fs.mkdirSync(legacy);
-    const original = JSON.stringify({id:'classic-legacy', timestamp:42, summary:{totalScenarios:1,passed:1},status:'success',options:{type:'feature',target:'orders.feature'},features:[]});
-    fs.writeFileSync(path.join(legacy,'old.json'),original);
+    const original = JSON.stringify({
+        id: 'classic-legacy',
+        timestamp: 42,
+        summary: { totalScenarios: 1, passed: 1 },
+        status: 'success',
+        options: { type: 'feature', target: 'orders.feature' },
+        features: [],
+    });
+    fs.writeFileSync(path.join(legacy, 'old.json'), original);
     const profile = ['--extensions-dir=' + path.join(dir, 'ext'), '--user-data-dir=' + path.join(dir, 'profile')];
     const vscodeExecutablePath = editorExecutable(await downloadAndUnzipVSCode(version));
     await runVSCodeCommand([...profile, '--install-extension', vsix, '--force'], { version });
@@ -74,17 +83,17 @@ async function main() {
         extensionDevelopmentPath: probe,
         extensionTestsPath: path.resolve(__dirname, 'vscode-tests/installed.cjs'),
         extensionTestsEnv: { EXPECTED_VERSION: require('../package.json').version },
-        launchArgs: [ws, ...profile, '--disable-gpu']
+        launchArgs: [ws, ...profile, '--disable-gpu'],
     });
     const assert = require('node:assert/strict');
-    const store = path.join(ws,'.karate-test-management');
-    assert.equal(fs.readFileSync(path.join(legacy,'old.json'),'utf8'),original);
-    assert.equal(fs.readFileSync(path.join(store,'backups','history-v1','old.json'),'utf8'),original);
-    const journal = JSON.parse(fs.readFileSync(path.join(store,'migration','history-v1.json'),'utf8'));
-    assert.equal(journal.migratedRunIds.length,1);
-    const migrated = JSON.parse(fs.readFileSync(path.join(store,'runs',journal.migratedRunIds[0]+'.json'),'utf8'));
-    assert.equal(migrated.legacyId,'classic-legacy');
-    assert.equal(migrated.contract,undefined);
+    const store = path.join(ws, '.karate-test-management');
+    assert.equal(fs.readFileSync(path.join(legacy, 'old.json'), 'utf8'), original);
+    assert.equal(fs.readFileSync(path.join(store, 'backups', 'history-v1', 'old.json'), 'utf8'), original);
+    const journal = JSON.parse(fs.readFileSync(path.join(store, 'migration', 'history-v1.json'), 'utf8'));
+    assert.equal(journal.migratedRunIds.length, 1);
+    const migrated = JSON.parse(fs.readFileSync(path.join(store, 'runs', journal.migratedRunIds[0] + '.json'), 'utf8'));
+    assert.equal(migrated.legacyId, 'classic-legacy');
+    assert.equal(migrated.contract, undefined);
     console.log('Installed migration preserved original, backup and unknown contract');
     const fixture = path.join(dir, 'classic');
     fs.cpSync(path.join(__dirname, 'fixtures/classic'), fixture, { recursive: true });
@@ -93,8 +102,49 @@ async function main() {
         extensionDevelopmentPath: probe,
         extensionTestsPath: path.resolve(__dirname, 'vscode-tests/classic.cjs'),
         extensionTestsEnv: { EXPECTED_VERSION: require('../package.json').version },
-        launchArgs: [path.join(fixture, 'shipments.code-workspace'), ...profile, '--disable-gpu']
+        launchArgs: [path.join(fixture, 'shipments.code-workspace'), ...profile, '--disable-gpu'],
     });
+    if (process.env.KW_PREVIOUS_VSIX) {
+        const upgrade = path.join(dir, 'upgrade');
+        const isolated = [
+            '--extensions-dir=' + path.join(dir, 'upgrade-ext'),
+            '--user-data-dir=' + path.join(dir, 'upgrade-profile'),
+        ];
+        fs.mkdirSync(path.join(upgrade, '.karate-test-history'), { recursive: true });
+        fs.mkdirSync(path.join(upgrade, '.karate-test-management', 'run-profiles'), { recursive: true });
+        const preserved = new Map([
+            ['orders.feature', 'Feature: user edited\nScenario: test\n* match 1 == 1\n'],
+            ['.karate-test-history/old.json', original],
+            [
+                '.karate-test-management/run-profiles/11111111-1111-4111-8111-111111111111.json',
+                JSON.stringify({
+                    id: '11111111-1111-4111-8111-111111111111',
+                    name: 'local',
+                    environment: 'qa',
+                    createdAt: 42,
+                    updatedAt: 42,
+                }),
+            ],
+        ]);
+        for (const [name, data] of preserved) fs.writeFileSync(path.join(upgrade, name), data);
+        for (const [file, expected] of [
+            [process.env.KW_PREVIOUS_VSIX, '2.5.0'],
+            [vsix, '2.6.0'],
+            [process.env.KW_PREVIOUS_VSIX, '2.5.0'],
+        ]) {
+            await runVSCodeCommand([...isolated, '--install-extension', file, '--force'], { version });
+            await runTests({
+                vscodeExecutablePath,
+                extensionDevelopmentPath: probe,
+                extensionTestsPath: path.resolve(__dirname, 'vscode-tests/upgrade.cjs'),
+                extensionTestsEnv: { EXPECTED_VERSION: expected },
+                launchArgs: [upgrade, ...isolated, '--disable-gpu'],
+            });
+            for (const [name, data] of preserved) assert.equal(fs.readFileSync(path.join(upgrade, name), 'utf8'), data);
+            const runs = path.join(upgrade, '.karate-test-management', 'runs');
+            assert.equal(fs.readdirSync(runs).filter((file) => file.endsWith('.json')).length, 1);
+        }
+    }
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 }
 main().catch((e) => {

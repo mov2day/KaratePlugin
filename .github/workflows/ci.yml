@@ -95,6 +95,14 @@ jobs:
           gh release download v2.1.4 --repo karatelabs/karate --pattern 'karate-2.1.4.jar' --dir "$RUNNER_TEMP"
           echo "1f743f4acc56526b39bd88c84bfe4491c46d5e94f4ab5a38c437c9400dbc2488  $RUNNER_TEMP/karate-2.1.4.jar" | sha256sum -c -
           echo "KARATE_TEST_JAR=$RUNNER_TEMP/karate-2.1.4.jar" >> "$GITHUB_ENV"
+      - name: Fetch previous release for upgrade and rollback
+        if: runner.os == 'Linux' && matrix.editor == '1.108.2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2.5.0 --repo mov2day/KaratePlugin --pattern 'karate-test-generator-v2.5.0.vsix' --dir "$RUNNER_TEMP"
+          sha256sum "$RUNNER_TEMP/karate-test-generator-v2.5.0.vsix"
+          echo "KW_PREVIOUS_VSIX=$RUNNER_TEMP/karate-test-generator-v2.5.0.vsix" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           name: karate-candidate

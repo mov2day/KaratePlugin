@@ -266,3 +266,12 @@ running Mock Studio session. Read the selected URL in project configuration
 through `karate.properties['classic.baseUrl']`. Required secret inputs remain
 environment variable names in `requiredVariables`. Neither option automatically
 rewrites existing feature URLs.
+
+### Quality trends
+
+In Quality Center select **Quality trends**. Expand a run group to view pass
+rates, coverage at the time of each run and p95 timings per operation. Review
+the table below each chart for timestamps and exact measurements. The view
+reads passing mutation baselines from the selected root's local
+`.karate-mutations/history.json` and separates them by scope. It does not infer
+a gate improvement from a changed set of mutations.

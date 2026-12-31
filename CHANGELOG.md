@@ -7,7 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.5.0] - Release candidate
+## [2.6.0] - Release candidate
+
+### Added
+
+- **Test management** — Group Test Explorer examples by root and outline, preview Git impact and run selected tests with profiles and shared queues.
+- **Quality Center** — Compare run and mutation trends, inspect failure evidence, review latency budgets and export quality decisions to JSON, HTML or JUnit.
+- **Maintenance and data** — Trace helper outputs, preview setup and fixture extraction, generate synthetic datasets and export supported HTTP sequences to k6 and Gatling.
+- **Local services** — Start isolated loopback mocks with seeded data, reset controls and scheduled faults.
+
+### Changed
+
+- Improved history migration, execution scope checks and packaged extension verification.
+
+## [2.5.0]
 
 ### Added
 
