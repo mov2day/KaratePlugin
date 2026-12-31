@@ -202,3 +202,13 @@ example per operation. If a schema is supplied, the example must validate.
 Use only synthetic examples. Resolve ambiguous responses before starting.
 Schedule multiple faults by counting matching requests from the moment each
 fault is added. Reopen Mock Studio to see remaining counts. Reset clears them.
+
+### Load export qualification
+
+The independent CI job builds a fixed synthetic two-request feature and checks
+the omission line for an unsupported Java call. It runs one user with k6 and
+Gatling and compares the methods, JSON types and correlated lookup path at a
+disposable loopback listener. To repeat on a Linux development host with Docker,
+Maven, Java 21 and Node 22, run `npm ci`, `npm run compile` and
+`node scripts/test-classic-load.cjs`. The first run downloads build dependencies
+and the k6 image. The test only mounts the generated script into the container.

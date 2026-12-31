@@ -358,7 +358,7 @@ export function loadScripts(source: string) {
             );
         }),
         '      ;',
-        '    setUp(flow.injectOpen(atOnceUsers(1))).protocols(httpProtocol);',
+        '    setUp(flow.injectOpen(atOnceUsers(1))).protocols(httpProtocol).assertions(global().failedRequests().count().is(0L));',
         '  }',
         '}',
     ].join('\n');

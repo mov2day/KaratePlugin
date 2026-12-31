@@ -20,7 +20,7 @@ the supported subset and [baseline](classic-baseline.md) for provenance.
 | SV01, SV02, SV03, SV04 | Loopback CRUD, reset, precedence, snapshot, collision, multiple one-shot faults, validated JSON examples and Karate preview | Execute generated Karate mocks and verify full request and response conformance |
 | PF01, PF02, PF03 | Report-order warm-ups, scoped overrides, regression and advisory budgets | Verify parallel runner ordering and setup separation in installed editors |
 | QI01, QI02, QI03 | History navigation, comparable evidence and assertion hints | Trend visualization across all quality sources, decoration lifecycle and verified remapping |
-| PF04 | Literal JSON bodies, response.id correlation and omissions | Compile and one-user smoke tests for both targets |
+| PF04 | Literal JSON bodies, response.id correlation, omissions and one-user CI harness | Qualify both targets with the packaged exporter and broader datasets |
 | FI01, FI02, FI03 | Cohort filtering, failure grouping and transitions | Recorder and CI identity joins, retries, split/merge and contradictory evidence |
 | QI04, QI05 | Shared evaluator, matching report IDs and cohort-scoped recommendations | External evidence validation and mutation history joins |
 | FN12 | Package digest check, CLI parity, manifest benchmark and installed Test Explorer row checks | C01–C07, performance baseline, upgrade and rollback, platform matrix and final digest |
