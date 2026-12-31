@@ -17,7 +17,7 @@ export function exactReport(data: unknown, line: number): boolean {
     );
 }
 
-/** Reject runners that select an entire outline or report declaration lines instead of row lines. */
+/** A unique passing assertion proves which row ran even when the report uses the table header. */
 export async function proveExampleSelection(jar: string, signal: AbortSignal) {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'karate example '));
     try {
@@ -41,7 +41,7 @@ export async function proveExampleSelection(jar: string, signal: AbortSignal) {
                 '-cp',
                 path.resolve(jar),
                 'com.intuit.karate.Main',
-                feature + ':7',
+                'probe.feature:7',
                 '--output',
                 path.join(dir, 'reports'),
                 '-f',
@@ -51,7 +51,7 @@ export async function proveExampleSelection(jar: string, signal: AbortSignal) {
         );
         const folder = path.join(dir, 'reports', 'cucumber-json');
         const files = (await fs.readdir(folder)).filter((f) => f.endsWith('.json'));
-        if (files.length === 1 && exactReport(JSON.parse(await fs.readFile(path.join(folder, files[0]), 'utf8')), 7)) {
+        if (files.length === 1 && verifiedProbe(JSON.parse(await fs.readFile(path.join(folder, files[0]), 'utf8')))) {
             return;
         }
     } catch {
@@ -60,4 +60,27 @@ export async function proveExampleSelection(jar: string, signal: AbortSignal) {
         await fs.rm(dir, { recursive: true, force: true });
     }
     throw Error('This runner did not prove exact example targeting. No project scenario was launched.');
+}
+
+import { scenarioManifest } from '../../core/ScenarioManifest';
+
+/** Karate 2.1.4 reports the Examples keyword, even for a uniquely selected data row. */
+export function exampleHeader(source: string, row: number) {
+    const manifest = scenarioManifest([{ rootId: 'selected', relativePath: 'selection.feature', text: source }]);
+    const id = manifest.ids.find((item) => item[3] === row);
+    if (!id) throw Error('Selected example is no longer a static row');
+    const lines = source.split(/\r?\n/);
+    for (let i = row - 2; i >= id[2]; i--) {
+        if (/^\s*Examples\s*:/.test(lines[i])) return i + 1;
+    }
+    throw Error('No matching Examples header');
+}
+export function verifiedProbe(data: unknown) {
+    if (!Array.isArray(data) || data.length !== 1) return false;
+    const element = data[0]?.elements?.[0];
+    return (
+        (exactReport(data, 7) || exactReport(data, 4)) &&
+        element?.keyword === 'Scenario Outline' &&
+        element.steps[0].name?.trim() === 'match 2 == 2'
+    );
 }

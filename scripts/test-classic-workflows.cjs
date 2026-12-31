@@ -901,3 +901,26 @@ test('explicit schema variants still validate against the original union and typ
     );
     assert.throws(() => karateExamples([{ name: '#(x)' }]));
 });
+test('a table line alone never proves exact example targeting', () => {
+    const { verifiedProbe, exampleHeader } = require('../out/services/execution/ExampleProbe');
+    const source = [
+        'Feature: row',
+        'Scenario Outline: same name',
+        '* match <id> == 2',
+        'Examples:',
+        '| id |',
+        '| 1 |',
+        '| 2 |',
+    ].join('\n');
+    const element = {
+        line: 4,
+        keyword: 'Scenario Outline',
+        steps: [{ name: 'match 2 == 2', result: { status: 'passed' } }],
+    };
+    assert.equal(exampleHeader(source, 7), 4);
+    assert.throws(() => exampleHeader(source, 5));
+    assert.equal(verifiedProbe([{ elements: [element] }]), true);
+    assert.equal(verifiedProbe([{ elements: [element, element] }]), false);
+    element.steps[0].name = 'match 1 == 2';
+    assert.equal(verifiedProbe([{ elements: [element] }]), false);
+});

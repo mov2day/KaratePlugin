@@ -1,3 +1,4 @@
+import { exampleHeader } from './ExampleProbe';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -71,6 +72,9 @@ export class TestExecutor {
             if (exactExample && project.strategy !== 'cli') {
                 throw Error('Select the standalone CLI to verify exact example selection. No build runner was launched.');
             }
+            const rowFile = exactExample && typeof options.target === 'string' ? path.resolve(options.target) : undefined;
+            const source = rowFile ? fs.readFileSync(rowFile, 'utf8') : '';
+            const header = exactExample ? exampleHeader(source, options.scenarioLine ?? 0) : undefined;
             const resolvedOptions: TestExecutionOptions = {
                 ...options,
                 buildTool: project.strategy,
@@ -168,6 +172,20 @@ export class TestExecutor {
             }
             if (!processResult.success && parsedResult.status === 'success') {
                 return fail(`The ${project.strategy} process failed even though its report contained no failed scenario.${this.outputTail(processResult.output)}`);
+            }
+
+            if (exactExample) {
+                const feature = parsedResult.features?.[0];
+                const scenario = feature?.scenarios[0];
+                if (!rowFile || !options.scenarioLine || !scenario || !feature?.absolutePath ||
+                    parsedResult.features?.length !== 1 || feature.scenarios.length !== 1 ||
+                    parsedResult.summary!.totalScenarios !== 1 ||
+                    (scenario.line !== options.scenarioLine && scenario.line !== header) ||
+                    fs.realpathSync(feature.absolutePath) !== fs.realpathSync(rowFile) ||
+                    fs.readFileSync(rowFile, 'utf8') !== source) {
+                    return fail('The example report could not be matched to the reviewed row.');
+                }
+                scenario.line = options.scenarioLine;
             }
 
             // Build final result
