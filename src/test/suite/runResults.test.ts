@@ -277,3 +277,23 @@ suite('Run results and jar detection', () => {
         });
     }
 });
+
+suite('Selective execution log isolation', () => {
+    test('private streams, exception stacks and split payload chunks stay out of concurrent logs', async () => {
+        const { logger, withoutRunLogs } = await import('../../utils/logger');
+        const hidden = withoutRunLogs(async () => {
+            await Promise.resolve();
+            logger.info('{"nested":{"authorization":"PRIVATE_JSON"}}');
+            logger.info('<account>PRIVATE_XML</account>');
+            logger.info('Set-Cookie: id=PRIVATE_COOKIE');
+            logger.info('Content-Disposition: form-data');
+            logger.info('PRIVATE_MULTIPART');
+            logger.error('PRIVATE_ERROR', new Error('PRIVATE_STACK'));
+        });
+        logger.info('public control message');
+        await hidden;
+        const log = logger.getRecentLines().join('\n');
+        assert.match(log, /public control message/);
+        assert.doesNotMatch(log, /PRIVATE_/);
+    });
+});

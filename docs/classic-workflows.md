@@ -297,3 +297,20 @@ the run’s own output directory. Truncated files and unfinished steps do not co
 The run remains interrupted even when all observed scenarios passed. An exact
 example that stops before its identity can be checked contributes no result.
 A runner that writes reports only on normal exit can leave no observations.
+
+### Runtime and queue checks
+
+Runtime Setup reports the editor, platform, available test and model APIs, Java
+major version, selected JAR and local build descriptors. It flags incompatible
+Java versions, conflicting settings and missing offline files. Correct the path
+in Execution Settings and reopen Runtime Setup, or choose Recheck after an
+external change. This inspection does not download the runtime, run a build
+wrapper or request model access.
+
+Each extension host admits two selective executions and one maintenance group
+at a time, with up to 32 affected paths per group. Waiting jobs reserve nothing.
+Changing an alias, replacing a bound mock or changing a required variable while
+the job waits invalidates its approval. Required values are compared in memory.
+Selective runs suppress extension runner logging, including exception stacks
+and multipart chunks. Native build reports and opt-in recordings are separate
+local files and can contain sensitive project data.

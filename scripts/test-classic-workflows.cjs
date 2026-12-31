@@ -924,3 +924,58 @@ test('a table line alone never proves exact example targeting', () => {
     element.steps[0].name = 'match 1 == 2';
     assert.equal(verifiedProbe([{ elements: [element] }]), false);
 });
+test('reservations are atomic, immutable, separated for replay and released after failure', async () => {
+    const { ResourcePool } = require('../out/core/ActionPolicy');
+    const pool = new ResourcePool({ execution: 1, replay: 1, edit: 2, paths: 2 });
+    const request = { kind: 'execution', target: 'a', ids: ['one'], paths: [] };
+    let release;
+    const wait = new Promise((resolve) => {
+        release = resolve;
+    });
+    const running = pool.use(request, async (batch) => {
+        await wait;
+        assert.deepEqual(batch.ids, ['one']);
+        assert.throws(() => batch.ids.push('other'));
+    });
+    request.ids.push('later');
+    await assert.rejects(pool.use(request, async () => assert.fail()));
+    await pool.use({ ...request, kind: 'replay' }, async () => {});
+    const edit = { ...request, kind: 'edit', paths: ['create', 'remove'] };
+    const editing = pool.use(edit, async () => wait);
+    await assert.rejects(pool.use({ ...edit, paths: ['change'] }, async () => assert.fail()));
+    release();
+    await Promise.all([editing, running]);
+    await assert.rejects(
+        pool.use(edit, async () => {
+            throw Error('interrupted');
+        }),
+        /interrupted/,
+    );
+    await pool.use(edit, async () => {});
+});
+test('offline runtime checks re-evaluate the selected JAR and disclose only recognized Java versions', () => {
+    const { inspectRuntime } = require('../out/core/RuntimeDoctor');
+    const facts = {
+        java: '',
+        jarVersion: '2.1.4',
+        configuredVersion: '1.5.0',
+        jarAvailable: false,
+        tools: ['pom.xml', 'build.gradle.kts'],
+        runner: 'auto',
+    };
+    const offline = inspectRuntime(facts);
+    assert.equal(offline.major, undefined);
+    assert.match(offline.notes.join(' '), /offline/);
+    assert.match(offline.notes.join(' '), /Both build/);
+    const old = inspectRuntime({ ...facts, java: 'java version "1.8.0_382"' });
+    assert.equal(old.major, 8);
+    assert.match(old.notes.join(' '), /Java 21/);
+    const corrected = inspectRuntime({
+        ...facts,
+        jarAvailable: true,
+        configuredVersion: '2.1.4',
+        runner: 'cli',
+        java: 'Picked up JAVA_TOOL_OPTIONS: PRIVATE\nopenjdk version "21.0.4"',
+    });
+    assert.deepEqual(corrected, { major: 21, notes: [] });
+});

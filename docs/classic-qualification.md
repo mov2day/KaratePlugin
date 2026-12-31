@@ -9,10 +9,10 @@ the supported subset and [baseline](classic-baseline.md) for provenance.
 | --- | --- | --- |
 | FN01, FN03 | Pure scenario, planning, quality and evidence functions with Node tests | Extend versioned validators and exercise project-index parity in installed editors |
 | FN09 | Java and runner inspection | Verify supported editors, provider consent and capability fallbacks |
-| FN02, FN04, FN07 | One-use approvals for regression, mock start and maintenance, minimized selective records | Extend enforcement to legacy adapters, all-surface redaction tests and shared resource accounting |
+| FN02, FN04, FN07 | One-use approvals for regression, mock start and maintenance, minimized selective records | Extend enforcement to legacy adapters, all-surface redaction tests and mutation replay accounting |
 | FN08 | Pinned summaries, 30-day filtering, staged edits and SecretStorage journal | Review migrated history navigation and failure recovery beyond the verified Linux upgrade and rollback |
 | FN05 | Positive Linux Docker execution and negative policy fixtures | Verify additional hosts and resource cleanup under cancellation |
-| TM02, TM03, TD03 | Runtime inspector, profiles, alias and variable validation | Offline remediation tests, secret references, multi-project environment integration |
+| TM02, TM03, TD03 | Runtime inspector, profiles, alias and variable validation | Additional credential providers and multi-project environment integration |
 | TM01, TM04 | Manifest integration, disposable CLI row probe, resource locks, priority ordering, shared subscribers and interrupted job detection | Dependency UI and cancellation on additional platforms beyond the Linux CLI checks |
 | MA01, MA05 | Reverse traversal, previous index, staged and merge-base selections | Expanded Git history coverage and automated multi-module dispatch |
 | MA02, MA03, MA04 | Literal and parameterized setup, nested literal XML, static Examples, preview and guarded edits | Conflict recovery and broader caller comparison |

@@ -1,4 +1,9 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import * as vscode from 'vscode';
+
+// Do not attempt to reconstruct private payloads split across child-process chunks.
+const privateRun = new AsyncLocalStorage<boolean>();
+export const withoutRunLogs = <T>(run: () => T): T => privateRun.run(true, run);
 
 export class Logger {
     private outputChannel: vscode.OutputChannel;
@@ -10,10 +15,12 @@ export class Logger {
     }
 
     info(message: string): void {
+        if (privateRun.getStore()) return;
         this.write(`[INFO] ${new Date().toISOString()}: ${Logger.redact(message)}`);
     }
 
     error(message: string, error?: Error): void {
+        if (privateRun.getStore()) return;
         this.write(`[ERROR] ${new Date().toISOString()}: ${Logger.redact(message)}`);
         if (error) {
             this.write(`  ${Logger.redact(error.message)}`);
@@ -24,6 +31,7 @@ export class Logger {
     }
 
     warn(message: string, error?: Error): void {
+        if (privateRun.getStore()) return;
         this.write(`[WARN] ${new Date().toISOString()}: ${Logger.redact(message)}`);
         if (error) {
             this.write(`  ${Logger.redact(error.message)}`);

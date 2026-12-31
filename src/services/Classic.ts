@@ -1,7 +1,9 @@
+import { inspectRuntime } from '../core/RuntimeDoctor';
 import { qualityView } from '../core/QualityView';
 import { compareObservations, linkRecorder } from '../core/Corroboration';
 import { readRunBundle } from './recorder/RunBundle';
-import { ActionPolicy } from '../core/ActionPolicy';
+import { withoutRunLogs } from '../utils/logger';
+import { ActionPolicy, ResourcePool } from '../core/ActionPolicy';
 import { applyGroup, recover } from './Recovery';
 import { prepare } from '../core/Patch';
 import { randomUUID } from 'crypto';
@@ -30,6 +32,7 @@ import { latency, reports, Evidence } from '../core/Quality';
 const ui = vscode.window;
 const workspace = vscode.workspace;
 const queue = new SharedQueue<void>(new Queue());
+const resources = new ResourcePool({ execution: 2, replay: 1, edit: 1, paths: 32 });
 const policy = new ActionPolicy(
     (root) =>
         workspace.isTrusted &&
@@ -240,10 +243,10 @@ async function history(root: string) {
 async function setup(context: vscode.ExtensionContext, root: string) {
     const settings = readExecutionSettings(root);
     const jar = KarateCliExecutor.resolveJar(context.extensionPath, settings, root);
-    let java = 'Unavailable on PATH';
+    let java = '';
     try {
         const probe = await execute('java', ['-version'], { timeout: 5000 });
-        java = (probe.stderr || probe.stdout).split('\n')[0];
+        java = probe.stderr + '\n' + probe.stdout;
     } catch {
         /* Missing or timed out */
     }
@@ -257,22 +260,46 @@ async function setup(context: vscode.ExtensionContext, root: string) {
         'build.gradle.kts',
         'karate-config.js',
     ].filter((file) => fs.existsSync(path.join(root, file)));
+    const stat = fs.statSync(jar.jarPath, { throwIfNoEntry: false });
+    const check = inspectRuntime({
+        java,
+        jarVersion: jar.version,
+        jarAvailable: !!stat?.isFile() && stat.size > 0,
+        configuredVersion: settings.karateVersion,
+        tools: choices,
+        runner: settings.defaultBuildTool ?? 'auto',
+    });
     const action = await ui.showInformationMessage(
         'Karate runtime · ' + settings.defaultBuildTool,
         {
             modal: true,
             detail: [
                 root,
-                java,
-                'JAR ' + jar.version + ' · ' + (fs.existsSync(jar.jarPath) ? jar.jarPath : 'missing locally'),
+                'Java on PATH · ' + (check.major ?? 'unavailable'),
+                'JAR ' + jar.version + ' · ' + jar.jarPath,
+                'Configuration · ' + (settings.configPath || 'project discovery'),
+                ...check.notes,
+                vscode.env.appName + ' ' + vscode.version + ' · ' + process.platform,
+                'Test Explorer · ' +
+                    (typeof vscode.tests?.createTestController === 'function' ? 'available' : 'unavailable'),
+                'Language model API · ' +
+                    (typeof vscode.lm?.selectChatModels === 'function'
+                        ? 'available, consent unchecked'
+                        : 'unavailable'),
+                'Input · text',
                 choices.join(', ') || 'No build files at root',
                 'Unattended execution unavailable',
             ].join('\n'),
         },
         'Execution settings',
+        'Recheck',
         'Check isolated worker',
         'Check local Docker worker',
     );
+    if (action === 'Recheck' && workspace.isTrusted && workspace.workspaceFolders?.some((f) => f.uri.fsPath === root)) {
+        await setup(context, root);
+        return;
+    }
     if (action === 'Check local Docker worker') {
         try {
             const result = await containerFeature(
@@ -490,10 +517,16 @@ async function regression(
         return;
     }
     const tags = resolveTags(tagsInput);
+    const required = new Set([...(profile?.requiredVariables ?? []), ...(binding?.requiredVariables ?? [])]);
+    const initialBindings = new Map([...required].map((name) => [name, process.env[name]]));
     const bound = () =>
-        [...(profile?.requiredVariables ?? []), ...(binding?.requiredVariables ?? [])].every(
-            (k) => Object.prototype.hasOwnProperty.call(process.env, k) && !!process.env[k],
+        [...required].every(
+            (name) =>
+                Object.prototype.hasOwnProperty.call(process.env, name) &&
+                !!process.env[name] &&
+                process.env[name] === initialBindings.get(name),
         );
+    const initialMock = binding?.mock ? sessions.get(root)?.mock : undefined;
     if (!bound()) {
         await ui.showWarningMessage('Required environment variable missing. No process started.');
         return;
@@ -596,7 +629,7 @@ async function regression(
     const contractDigest = () => (facts.selected(root) ? digest(fs.readFileSync(facts.selected(root)!, 'utf8')) : null);
     const contract = contractDigest();
     const cohort = digest(
-        JSON.stringify([root, config, environment, strategy, contract, index.revision, inputs, expected]),
+        JSON.stringify([root, config, alias, environment, strategy, contract, index.revision, inputs, expected]),
     );
     const confirmation = await ui.showWarningMessage(
         'Execute ' + files.length + ' feature files?',
@@ -623,7 +656,7 @@ async function regression(
     }
     const intent = { version: 1, action: 'regression.run', effect: 'execute', root, target: cohort } as const;
     const grant = await policy.approve(intent, async () => confirmation === 'Run');
-    await context.workspaceState.update(profileKey, environment);
+    await context.workspaceState.update(profileKey, alias);
     await ui.withProgress(
         { location: vscode.ProgressLocation.Notification, title: 'Karate regression', cancellable: true },
         async (progress, token) => {
@@ -642,7 +675,8 @@ async function regression(
                         if (
                             shared.aborted ||
                             !workspace.isTrusted ||
-                            context.workspaceState.get(profileKey) !== environment ||
+                            context.workspaceState.get(profileKey) !== alias ||
+                            (binding?.mock && sessions.get(root)?.mock !== initialMock) ||
                             contractDigest() !== contract ||
                             inputDigest() !== inputs ||
                             snapshot(facts, root).revision !== index.revision ||
@@ -673,25 +707,33 @@ async function regression(
                             },
                             (profile?.timeoutSeconds ?? 600) * 1000,
                         );
+                        const launch = () =>
+                            runner.execute(
+                                {
+                                    type: exact ? 'scenario' : 'features',
+                                    target: exact ? files[0] : files,
+                                    scenarioLine: exact?.scenario.line,
+                                    workingDirectory: root,
+                                    environment: environment || undefined,
+                                    tags,
+                                    buildTool: strategy,
+                                    parallel: profile?.parallel ?? 1,
+                                },
+                                cancellation.token,
+                                baseUrl ? { 'classic.baseUrl': baseUrl } : {},
+                                !!exact && exact.scenario.declaration !== exact.scenario.line,
+                                true,
+                            );
+                        const batch = {
+                            kind: 'execution',
+                            target: cohort,
+                            ids: expected.length ? expected : files,
+                            paths: [],
+                        } as const;
                         const result = await Promise.resolve()
                             .then(() =>
                                 policy.dispatch(intent, grant, () =>
-                                    runner.execute(
-                                        {
-                                            type: exact ? 'scenario' : 'features',
-                                            target: exact ? files[0] : files,
-                                            scenarioLine: exact?.scenario.line,
-                                            workingDirectory: root,
-                                            environment: environment || undefined,
-                                            tags,
-                                            buildTool: strategy,
-                                            parallel: profile?.parallel ?? 1,
-                                        },
-                                        cancellation.token,
-                                        baseUrl ? { 'classic.baseUrl': baseUrl } : {},
-                                        !!exact && exact.scenario.declaration !== exact.scenario.line,
-                                        true,
-                                    ),
+                                    resources.use(batch, () => withoutRunLogs(launch)),
                                 ),
                             )
                             .finally(() => {
@@ -1285,6 +1327,9 @@ async function maintenance(context: vscode.ExtensionContext, root: string, facts
     } as const;
     const grant = await policy.approve(intent, async () => ok === 'Apply');
     await policy.dispatch(intent, grant, () =>
-        applyGroup(context, root, group, () => valid() && after.getText() === updated, edit),
+        resources.use(
+            { kind: 'edit', target: intent.target, ids: [intent.target], paths: group.files.map((f) => f.path) },
+            () => applyGroup(context, root, group, () => valid() && after.getText() === updated, edit),
+        ),
     );
 }
