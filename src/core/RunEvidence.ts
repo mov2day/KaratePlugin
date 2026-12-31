@@ -1,3 +1,4 @@
+import { clusterEvidence, Corroboration } from './Corroboration';
 import type { Sample } from './Performance';
 import type { TestExecutionResult } from '../types';
 import { Evidence, flakiness, Outcome } from './Quality';
@@ -15,6 +16,7 @@ export interface RunRecord {
     revision?: string;
     inputs?: string;
     samples?: Sample[];
+    recorder?: Corroboration;
 }
 
 export function recordRun(
@@ -139,7 +141,12 @@ export function retain(records: RunRecord[], now: number) {
     return [...unique.values()].sort((a, b) => b.timestamp - a.timestamp);
 }
 
-export function investigate(records: RunRecord[], selected: RunRecord) {
+export function investigate(
+    records: RunRecord[],
+    selected: RunRecord,
+    groups: Record<string, string> = {},
+    ci?: Corroboration,
+) {
     const comparable = records.filter(
         (r) =>
             r.cohort === selected.cohort &&
@@ -150,23 +157,7 @@ export function investigate(records: RunRecord[], selected: RunRecord) {
     const baseline = comparable.find(
         (r) => r.id !== selected.id && r.evidence.actual.every((a) => a.outcome === 'passed'),
     );
-    const clusters = new Map<string, { category: string; count: number; check: string }>();
-    for (const failure of selected.failures) {
-        const group = clusters.get(failure.key) ?? {
-            category: failure.category,
-            count: 0,
-            check:
-                failure.category === 'Authentication'
-                    ? 'Check the shared login and environment binding'
-                    : failure.category === 'Timeout'
-                      ? 'Compare service availability and request timings'
-                      : failure.category === 'Service error'
-                        ? 'Inspect service traces for the failing operation'
-                        : 'Compare setup, expected status and response shape',
-        };
-        group.count++;
-        clusters.set(failure.key, group);
-    }
+    const clusters = clusterEvidence(selected, groups, ci);
     const timelines = new Map<string, Outcome[]>();
     for (const run of [...comparable].reverse()) {
         for (const item of run.evidence.actual) {
@@ -178,7 +169,11 @@ export function investigate(records: RunRecord[], selected: RunRecord) {
     return {
         baseline: baseline?.id ?? null,
         comparable: comparable.length,
-        clusters: [...clusters.values()].sort((a, b) => b.count - a.count),
+        clusters,
+        run: selected.id,
+        cohort: selected.cohort,
+        recorderComplete: selected.recorder?.complete,
+        ciComplete: ci?.complete,
         suspects: [...timelines]
             .map(([id, timeline]) => ({ id, timeline, ...flakiness(timeline) }))
             .filter((s) => s.suspect),

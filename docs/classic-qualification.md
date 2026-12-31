@@ -21,7 +21,7 @@ the supported subset and [baseline](classic-baseline.md) for provenance.
 | PF01, PF02, PF03 | Report-order warm-ups, scoped overrides, regression and advisory budgets | Verify parallel runner ordering and setup separation in installed editors |
 | QI01, QI02, QI03 | History navigation, comparable evidence and assertion hints | Trend visualization across all quality sources, decoration lifecycle and verified remapping |
 | PF04 | Literal JSON bodies, response.id correlation, omissions and one-user CI harness | Qualify both targets with the packaged exporter and broader datasets |
-| FI01, FI02, FI03 | Cohort filtering, failure grouping and transitions | Recorder and CI identity joins, retries, split/merge and contradictory evidence |
+| FI01, FI02, FI03 | Cohort filtering, transitions, manual group edits and recorder/CI attempt comparisons | Broader runtime path matching, linked configuration changes and cause ranking |
 | QI04, QI05 | Shared evaluator, matching report IDs and cohort-scoped recommendations | External evidence validation and mutation history joins |
 | FN12 | Package digest check, CLI parity, manifest benchmark and installed Test Explorer row checks | C01–C07, performance baseline, upgrade and rollback, platform matrix and final digest |
 

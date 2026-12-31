@@ -1,3 +1,5 @@
+import { compareObservations, linkRecorder } from '../core/Corroboration';
+import { readRunBundle } from './recorder/RunBundle';
 import { ActionPolicy } from '../core/ActionPolicy';
 import { applyGroup, recover } from './Recovery';
 import { prepare } from '../core/Patch';
@@ -77,12 +79,42 @@ async function evidenceHistory(context: vscode.ExtensionContext, root: string, f
     const r = selected.r;
     const action = await ui.showQuickPick([
         'Investigate',
+        'Compare CI summary',
+        'Edit failure groups',
         'Performance trends',
         'Recommendations',
         'Open gate input',
         r.pinned ? 'Unpin' : 'Pin',
     ]);
     if (!action) {
+        return;
+    }
+    const groupsKey = 'classic.groups.' + r.id;
+    const groups = context.workspaceState.get<Record<string, string>>(groupsKey, {});
+    if (action === 'Edit failure groups') {
+        const choice = await ui.showQuickPick([
+            'Merge selected failures',
+            'Split selected failures',
+            'Restore automatic groups',
+        ]);
+        if (!choice) return;
+        if (choice === 'Restore automatic groups') {
+            await context.workspaceState.update(groupsKey, undefined);
+            return;
+        }
+        const items = await ui.showQuickPick(
+            r.failures.map((f) => ({
+                label: f.category + ' · ' + f.scenario.slice(-12),
+                description: 'Group ' + (groups[f.scenario] ?? f.key).slice(-12),
+                scenario: f.scenario,
+            })),
+            { canPickMany: true, title: 'Select affected scenario IDs' },
+        );
+        if (!items?.length) return;
+        const merged = randomUUID();
+        const updated = { ...groups };
+        for (const item of items) updated[item.scenario] = choice.startsWith('Merge') ? merged : randomUUID();
+        await context.workspaceState.update(groupsKey, updated);
         return;
     }
     if (action === 'Performance trends') {
@@ -112,12 +144,13 @@ async function evidenceHistory(context: vscode.ExtensionContext, root: string, f
             latest.map((x) => (x.id === r.id ? { ...x, pinned: action === 'Pin' } : x)),
         );
     } else {
-        const analysis = investigate(records, r);
+        const ci = action === 'Compare CI summary' ? compareObservations(r, 'ci', activeInput()) : undefined;
+        const analysis = investigate(records, r, groups, ci);
         const baselineId = trends(records, r).baseline;
         const baseline = records.find((x) => x.id === baselineId);
         await show(
             JSON.stringify(
-                action === 'Investigate'
+                action === 'Investigate' || ci
                     ? { ...analysis, baseline: analysis.baseline ?? 'No comparable passing run' }
                     : {
                           ...r.evidence,
@@ -614,6 +647,14 @@ async function regression(
                             digest,
                             profile?.warmupRequests,
                         );
+                        if (result.recording) {
+                            const bundle = readRunBundle(result.recording);
+                            if (bundle) {
+                                record.recorder = linkRecorder(record, bundle, (file, line) =>
+                                    digest(JSON.stringify([relative(path.resolve(root, file)), line])),
+                                );
+                            }
+                        }
                         record.revision = index.revision;
                         record.contract = contract;
                         const coverage = coverageView(context, facts, root);

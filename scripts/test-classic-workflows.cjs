@@ -739,3 +739,56 @@ test(
         }
     },
 );
+test('recorder and CI compare attempts without duplicating failures or changing gates', () => {
+    const { compareObservations, linkRecorder } = require('../out/core/Corroboration');
+    const failures = Array.from({ length: 30 }, (_, i) => ({
+        scenario: String(i),
+        category: 'Authentication',
+        key: 'login',
+    }));
+    const record = {
+        id: 'run',
+        cohort: 'A',
+        timestamp: 1,
+        failures,
+        evidence: {
+            version: 1,
+            expected: failures.map((f) => f.scenario),
+            actual: failures.map((f) => ({ id: f.scenario, outcome: 'failed' })),
+        },
+    };
+    const original = reports(record.evidence);
+    record.recorder = linkRecorder(
+        record,
+        {
+            complete: true,
+            runtimes: [
+                { called: false, file: 'a', line: 1, status: 'failed', error: 'PRIVATE' },
+                { called: true, file: 'secret', line: 3, status: 'failed' },
+            ],
+        },
+        () => '0',
+    );
+    const row = { scenario: '0', outcome: 'failed', attempt: 1, detail: 'PRIVATE' };
+    const input = {
+        version: 1,
+        run: 'run',
+        cohort: 'A',
+        complete: true,
+        observations: [row, row, { ...row, attempt: 2, outcome: 'passed' }],
+    };
+    const ci = compareObservations(record, 'ci', input);
+    assert.equal(ci.complete, false);
+    assert.equal(ci.rows.length, 2);
+    const report = investigate([record], record, {}, ci);
+    assert.equal(report.clusters[0].count, 30);
+    assert.equal(report.clusters[0].confidence, 'low');
+    assert.equal(report.clusters[0].contradictions, 1);
+    assert.doesNotMatch(JSON.stringify(report), /PRIVATE|secret/);
+    assert.equal(investigate([record], record, { 0: 'split' }).clusters.length, 2);
+    assert.throws(() => compareObservations(record, 'ci', { ...input, cohort: 'B' }));
+    assert.throws(() =>
+        compareObservations(record, 'ci', { ...input, observations: [row, { ...row, outcome: 'passed' }] }),
+    );
+    assert.deepEqual(reports(record.evidence), original);
+});

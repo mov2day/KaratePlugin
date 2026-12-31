@@ -212,3 +212,32 @@ disposable loopback listener. To repeat on a Linux development host with Docker,
 Maven, Java 21 and Node 22, run `npm ci`, `npm run compile` and
 `node scripts/test-classic-load.cjs`. The first run downloads build dependencies
 and the k6 image. The test only mounts the generated script into the container.
+
+### Compare failure evidence
+
+Choose **Investigate** in Regression Evidence to see the run and cohort IDs,
+affected scenario IDs and any matching Flight Recorder outcomes. The join uses
+the recorded file and line within the same execution. Unmatched runtime rows
+leave the comparison incomplete. Called helpers are excluded from scenario
+counts. **Edit failure groups** changes only the grouping for this run.
+
+To compare a CI observation, open an equivalent summary in the editor and
+select **Compare CI summary** for the same run. Replace the three placeholders
+with the exact IDs. Use one-based attempt numbers and one entry per attempt.
+
+```json
+{
+  "version": 1,
+  "run": "<run ID>",
+  "cohort": "<cohort ID>",
+  "complete": false,
+  "observations": [
+    {"scenario": "<scenario ID>", "attempt": 1, "outcome": "failed"}
+  ]
+}
+```
+
+Duplicate identical observations count once. A passing retry weakens a failure
+hypothesis. Contradictory results for the same CI attempt are rejected. Only
+scenario IDs, attempts and outcomes enter the comparison. CI input stays in
+memory and cannot override the gate or create an additional history run.
