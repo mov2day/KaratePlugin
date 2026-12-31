@@ -56,7 +56,48 @@ exports.run = async function () {
     await expectRows([['returns', 'renamed.feature', 3, null], ...shipping]);
     await vscode.workspace.fs.delete(moved);
     await expectRows(shipping);
+    if (process.env.KARATE_TEST_JAR) await interruptRunner(api, folders.find(f => f.name === 'shipping'));
     console.log('Classic installed probe', JSON.stringify({
         platform: process.platform, editor: vscode.version, alreadyActive, waitMs, rows
     }));
 };
+
+// Block a real Karate request until cancellation. The server never returns a synthetic success.
+async function interruptRunner(api, folder) {
+    const controller = new vscode.CancellationTokenSource();
+    const uri = vscode.Uri.joinPath(folder.uri, 'interrupted.feature');
+    let started = false;
+    let disconnected = false;
+    const http = require('node:http');
+    const server = http.createServer((request, response) => {
+        started = true;
+        response.once('close', () => { disconnected = true; });
+        controller.cancel();
+    });
+    const timer = setTimeout(() => controller.cancel(), 30000);
+    try {
+        await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+        const source = [
+            'Feature: cancellation', 'Scenario: held request',
+            "Given url 'http://127.0.0.1:" + server.address().port + "/held'",
+            'When method get', 'Then status 200',
+        ].join('\n');
+        await vscode.workspace.fs.writeFile(uri, Buffer.from(source));
+        const result = await api.executionTesting.execute({
+            type: 'feature', target: uri.fsPath, buildTool: 'cli', workingDirectory: folder.uri.fsPath,
+        }, controller.token, {}, false, true);
+        assert.ok(started, 'Karate never reached the loopback server');
+        assert.equal(result.status, 'error');
+        assert.equal(result.error, 'Execution interrupted');
+        assert.equal(result.summary.passed, 0);
+        for (let i = 0; i < 50 && !disconnected; i++) await new Promise(resolve => setTimeout(resolve, 50));
+        assert.ok(disconnected, 'The cancelled process left an open request');
+        console.log('Installed CLI cancellation closed the loopback request');
+    } finally {
+        clearTimeout(timer);
+        controller.dispose();
+        server.close();
+        server.closeAllConnections();
+        await vscode.workspace.fs.delete(uri);
+    }
+}

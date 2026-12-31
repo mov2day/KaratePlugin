@@ -122,6 +122,27 @@ suite('Run results and jar detection', () => {
             return { result, args };
         };
 
+        test('cancellation keeps only completed observations in this run and never reports success', async () => {
+            overrides = { recordRuns: false, jarPath: write(path.join(root, 'karate.jar'), karateJar('2.1.4')) };
+            KarateCliExecutor.javaMajorVersion = async () => 21;
+            const token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) };
+            ProcessRunner.run = async (_executable, args) => {
+                const dir = path.join(args[args.indexOf('--output') + 1], 'cucumber-json');
+                write(path.join(dir, 'a.json'), cucumber('failed'));
+                write(path.join(dir, 'b.json'), '{');
+                write(path.join(dir, 'c.json'), JSON.stringify([{uri:'c.feature',elements:[{line:2,steps:[{}]}]}]));
+                token.isCancellationRequested = true;
+                throw Error('Interrupted');
+            };
+            const result = await new TestExecutor(extension).execute({
+                type: 'feature', target: feature, buildTool: 'cli', workingDirectory: path.dirname(feature)
+            }, token, {}, false, true);
+            assert.strictEqual(result.status, 'error');
+            assert.strictEqual(result.summary.totalScenarios, 1);
+            assert.strictEqual(result.summary.failed, 1);
+            assert.strictEqual(result.features[0].scenarios[0].line, 2);
+        });
+
         test('records byte-identical jars under a versioned and a generic name', async () => {
             const content = karateJar('2.1.4');
             for (const name of ['karate-2.1.4.jar', 'karate.jar']) {

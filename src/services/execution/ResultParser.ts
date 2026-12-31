@@ -363,10 +363,11 @@ export class ResultParser {
     }
 
     /** Parses Karate 2 Cucumber JSON (`-f cucumber:json`) into the same result shape as the Karate 1 summary. */
-    static parseCucumberJson(directory: string, workingDirectory: string): TestExecutionResult {
+    static parseCucumberJson(directory: string, workingDirectory: string, interrupted = false): TestExecutionResult {
         const features: FeatureResult[] = [];
         const unreadable: string[] = [];
         for (const file of fs.readdirSync(directory).filter(name => name.endsWith('.json')).sort()) {
+            if (interrupted && !fs.lstatSync(path.join(directory, file)).isFile()) { continue; }
             let parsed: unknown;
             try { parsed = JSON.parse(fs.readFileSync(path.join(directory, file), 'utf-8')); } catch { unreadable.push(file); continue; }
             // Even a feature without scenarios has an entry, so an empty list is a damaged file.
@@ -375,6 +376,11 @@ export class ResultParser {
                 if (!featureData || !Array.isArray(featureData.elements)) { unreadable.push(file); continue; }
                 const scenarios: ScenarioResult[] = [];
                 for (const element of featureData.elements) {
+                    if (interrupted && (!element || !Number.isSafeInteger(element.line) || element.line < 1 ||
+                        !Array.isArray(element.steps) || !element.steps.length ||
+                        element.steps.some((step: { result?: { status?: string } }) => !['passed', 'failed', 'skipped'].includes(step?.result?.status ?? '')))) {
+                        continue;
+                    }
                     if (element.type === 'background') { continue; }
                     const steps: StepResult[] = (element.steps || []).map((step: any): StepResult => {
                         const status = step.result?.status === 'passed' ? 'passed' : step.result?.status === 'skipped' ? 'skipped' : 'failed';
@@ -417,7 +423,7 @@ export class ResultParser {
             }
         }
         // Totals from only some of the files would hide whatever the others held, so there is no result at all.
-        if (unreadable.length) {
+        if (unreadable.length && !interrupted) {
             throw new Error(this.partialReport([...new Set(unreadable)], features));
         }
         const totalScenarios = features.reduce((sum, f) => sum + f.scenarios.length, 0);
@@ -440,7 +446,7 @@ export class ResultParser {
             },
             features,
             duration,
-            status: failed > 0 ? 'failed' : 'success'
+            status: interrupted ? 'error' : failed > 0 ? 'failed' : 'success'
         };
     }
 

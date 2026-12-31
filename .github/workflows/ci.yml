@@ -103,7 +103,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download v2.5.0 --repo mov2day/KaratePlugin --pattern 'karate-test-generator-v2.5.0.vsix' --dir "$RUNNER_TEMP"
-          sha256sum "$RUNNER_TEMP/karate-test-generator-v2.5.0.vsix"
+          echo "f0893d9a7fd01b376b9da9641f3d0fa42156407b74070a191ba05fa7424586ba  $RUNNER_TEMP/karate-test-generator-v2.5.0.vsix" | sha256sum -c -
           echo "KW_PACKAGED_LOAD=$RUNNER_TEMP/installed-load.json" >> "$GITHUB_ENV"
           echo "KW_PREVIOUS_VSIX=$RUNNER_TEMP/karate-test-generator-v2.5.0.vsix" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4

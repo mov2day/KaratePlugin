@@ -288,3 +288,12 @@ Use simple string columns with unique names. Computed cells and typed headers
 are left alone. External tables are dynamic and no longer have individually
 selectable static rows. Nested XML supports balanced literal elements without
 attributes, expressions or entities.
+
+### Interrupted selective runs
+
+Cancellation stops the local process before the queue releases its execution slot.
+For selective runs, the extension retains completed Cucumber observations from
+the run’s own output directory. Truncated files and unfinished steps do not count.
+The run remains interrupted even when all observed scenarios passed. An exact
+example that stops before its identity can be checked contributes no result.
+A runner that writes reports only on normal exit can leave no observations.

@@ -690,6 +690,7 @@ async function regression(
                                         cancellation.token,
                                         baseUrl ? { 'classic.baseUrl': baseUrl } : {},
                                         !!exact && exact.scenario.declaration !== exact.scenario.line,
+                                        true,
                                     ),
                                 ),
                             )

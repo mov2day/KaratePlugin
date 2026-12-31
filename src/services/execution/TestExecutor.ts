@@ -33,8 +33,10 @@ export class TestExecutor {
         options: TestExecutionOptions,
         cancellationToken?: vscode.CancellationToken,
         runtimeSystemProperties: Record<string, string> = {},
-        exactExample = false
+        exactExample = false,
+        preserveInterrupted = false
     ): Promise<TestExecutionResult> {
+        let interrupted: (() => TestExecutionResult) | undefined;
         const executionId = this.generateExecutionId();
         const startTime = Date.now();
 
@@ -85,6 +87,21 @@ export class TestExecutor {
             };
             const outputDirectory = path.join(project.projectRoot, 'target', 'karate-plugin-runs', executionId);
             fs.mkdirSync(outputDirectory, { recursive: true });
+            if (preserveInterrupted) {
+                interrupted = () => {
+                    const result = this.createErrorResult(executionId, startTime, resolvedOptions, 'Execution interrupted');
+                    try {
+                        // Never fall back to shared build directories or infer an unverified example row.
+                        const dir = ResultParser.findCucumberJsonDirectory(outputDirectory, startTime);
+                        if (dir && !exactExample) {
+                            const partial = ResultParser.parseCucumberJson(dir, project.projectRoot, true);
+                            result.features = partial.features;
+                            result.summary = partial.summary;
+                        }
+                    } catch { /* A missing or unreadable report cannot supply observations. */ }
+                    return result;
+                };
+            }
             let processResult: ProcessResult;
             let recordingSkipped: string | undefined;
             if (project.strategy === 'cli') {
@@ -215,6 +232,7 @@ export class TestExecutor {
             return result;
 
         } catch (error) {
+            if (interrupted && cancellationToken?.isCancellationRequested) return interrupted();
             if (error instanceof vscode.CancellationError) throw error;
             logger.error('Test execution failed', error as Error);
 
