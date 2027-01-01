@@ -83,3 +83,24 @@ for (const key of ['settings', 'reports']) {
     }
 }
 console.log('Classic compatibility passed', actual.commands.length, 'commands,', actual.tools.length, 'MCP tools');
+
+// Loading feature discovery and command modules must not initialize these
+// parsing, HTTP and validation libraries. Confirm first-use behavior as well.
+const libraries = ['axios', 'parse5', '@apidevtools/swagger-parser', 'ajv', 'ajv/dist/2020', 'ajv-formats'];
+const loaded = () => libraries.filter(id => require.cache[require.resolve(id)]);
+const before = loaded();
+const dependencies = require('../out/services/optionalDependencies');
+const { schemaValidator } = require('../out/core/SchemaValidator');
+require('../out/services/LocalMock');
+require('../out/generation/plan/OpenApiPlanner');
+assert.deepEqual(loaded(),before);
+assert.equal(typeof dependencies.httpClient().create,'function');
+assert.equal(dependencies.httpClient(),dependencies.httpClient());
+assert.equal(typeof dependencies.openApiReader().validate,'function');
+assert.equal(dependencies.htmlParser().parseFragment('<b>item</b>').childNodes[0].nodeName,'b');
+for (const modern of [false,true]) {
+    const validate = schemaValidator({strict:false},modern).compile({type:'string',format:'email'});
+    assert.equal(validate('a@example.org'),true);
+    assert.equal(validate('invalid'),false);
+}
+console.log('On-demand HTTP, parser and schema initialization passed');

@@ -1,4 +1,5 @@
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
+import { httpClient as loadHttpClient } from '../optionalDependencies';
 import * as vscode from 'vscode';
 import { TestExecutionResult, ScenarioResult } from '../../types';
 
@@ -208,7 +209,7 @@ export class ZephyrScalePublisher {
     }
 
     private createClient(baseUrl: string, token: string): AxiosInstance {
-        return axios.create({
+        return loadHttpClient().create({
             baseURL: baseUrl,
             headers: {
                 Authorization: `Bearer ${token}`,
@@ -265,7 +266,7 @@ export class ZephyrScalePublisher {
                 await client.post('/testexecutions', payload);
                 return;
             } catch (error) {
-                if (axios.isAxiosError(error) && error.response?.status === 429 && attempt < 3) {
+                if (loadHttpClient().isAxiosError(error) && error.response?.status === 429 && attempt < 3) {
                     await sleep(1000 * Math.pow(2, attempt));
                     continue;
                 }
@@ -275,7 +276,7 @@ export class ZephyrScalePublisher {
     }
 
     private describeAxiosError(prefix: string, error: unknown): string {
-        if (axios.isAxiosError(error)) {
+        if (loadHttpClient().isAxiosError(error)) {
             const status = error.response?.status;
             const message = error.response?.data?.message || error.response?.statusText || error.message;
             if (status === 401) {

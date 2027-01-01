@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import axios from 'axios';
+import { httpClient as loadHttpClient } from '../optionalDependencies';
 import { AIModelDescriptor, AIProvider, CompletionOptions } from './AIProvider';
 import { logger } from '../../utils/logger';
 
@@ -20,7 +20,7 @@ export class OllamaProvider implements AIProvider {
     }
 
     async listModels(): Promise<AIModelDescriptor[]> {
-        const response = await axios.get(`${this.getEndpoint()}/api/tags`, { timeout: 5000 });
+        const response = await loadHttpClient().get(`${this.getEndpoint()}/api/tags`, { timeout: 5000 });
         const models = Array.isArray(response.data?.models) ? response.data.models : [];
         return models.map((model: any) => ({
             id: String(model.model || model.name),
@@ -44,7 +44,7 @@ export class OllamaProvider implements AIProvider {
         }
 
         try {
-            const response = await axios.post(`${endpoint}/api/generate`, body, {
+            const response = await loadHttpClient().post(`${endpoint}/api/generate`, body, {
                 timeout: 120_000,
                 headers: { 'Content-Type': 'application/json' }
             });

@@ -1,5 +1,4 @@
-import Ajv from 'ajv';
-import addFormats from 'ajv-formats';
+import { schemaValidator } from './SchemaValidator';
 
 type Value = string | boolean | number | null;
 type Row = Record<string, Value>;
@@ -222,7 +221,7 @@ export function synthetic(schema: Schema, seed: number, root: unknown = schema, 
         return ('sample-' + id).padEnd(s.minLength ?? 0, 'x').slice(0, s.maxLength);
     }
     const value = build(schema, 0);
-    const validator = addFormats(new Ajv({ strict: false, validateFormats: true }));
+    const validator = schemaValidator({ strict: false, validateFormats: true });
     if (!validator.validate(root === schema ? schema : { ...(root as object), ...schema }, value)) {
         throw Error('Generated data failed validation');
     }
@@ -234,7 +233,7 @@ export function partitions(schema: Schema, seed: number, precision: number, vari
         throw Error('Unsupported precision');
     }
     const positive = synthetic(schema, seed, schema, variant);
-    const validate = addFormats(new Ajv({ strict: false, allErrors: true })).compile(schema);
+    const validate = schemaValidator({ strict: false, allErrors: true }).compile(schema);
     const cases: { field: string; rule: string; value: unknown; valid: boolean; violations: string[] }[] = [];
     const append = (field: string, rule: string, value: unknown) => {
         if (cases.length >= 500) {

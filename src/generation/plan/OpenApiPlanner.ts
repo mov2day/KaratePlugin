@@ -1,3 +1,4 @@
+import { schemaValidator } from '../../core/SchemaValidator';
 // Deterministic OpenAPI scenario planner. Turns a GenerationModel into Karate v2 features plus data/schema files.
 // Pure: no vscode, no logger, no I/O, no randomness.
 import type { KarateFeature, KarateScenario, KarateStep, KarateStyle } from '../../types';
@@ -8,8 +9,6 @@ import { slug } from './slug';
 import { planAuth } from './AuthSchemes';
 import type { AuthPlan } from './AuthSchemes';
 import { responseChecksFor } from './ResponseChecks';
-import Ajv2020 from 'ajv/dist/2020';
-import addFormats from 'ajv-formats';
 import { createHash } from 'crypto';
 import { needsValidator, responseValidator } from './ResponseValidator';
 import { toKarateSchema } from './schemaMatch';
@@ -173,7 +172,7 @@ function cleanPayload(value: unknown, schema?: JsonSchema, supplied = true): unk
 }
 
 /** Request-side body schema: readOnly properties are never sent. */
-const sampleValidator = addFormats(new Ajv2020({ strict: false, addUsedSchema: false, multipleOfPrecision: 10 }));
+let sampleValidator: ReturnType<typeof schemaValidator> | undefined;
 function validSample(schema: JsonSchema, sample: unknown): boolean {
     // Normalize Swagger boolean exclusivity for the JSON Schema validator.
     try {
@@ -190,6 +189,7 @@ function validSample(schema: JsonSchema, sample: unknown): boolean {
             }
             return value;
         });
+        sampleValidator ??= schemaValidator({ strict: false, addUsedSchema: false, multipleOfPrecision: 10 }, true);
         try {return sampleValidator.compile(normalized)(sample) === true;}
         finally {sampleValidator.removeSchema(normalized);}
     } catch {return false;}

@@ -1,4 +1,5 @@
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
+import { httpClient as loadHttpClient } from './optionalDependencies';
 import { logger } from '../utils/logger';
 
 export interface ConfluencePage {
@@ -33,7 +34,7 @@ export class ConfluenceClient {
             logger.info('Using Basic authentication (Cloud)');
         }
 
-        this.axiosInstance = axios.create({
+        this.axiosInstance = loadHttpClient().create({
             baseURL: this.baseUrl,
             headers: {
                 'Authorization': authHeader,

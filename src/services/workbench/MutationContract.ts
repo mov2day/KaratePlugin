@@ -1,6 +1,5 @@
-import Ajv, { ValidateFunction } from 'ajv';
-import Ajv2020 from 'ajv/dist/2020';
-import addFormats from 'ajv-formats';
+import type { ValidateFunction } from 'ajv';
+import { schemaValidator } from '../../core/SchemaValidator';
 import { JSON_SCHEMA, load } from 'js-yaml';
 import { JsonSchema } from '../../generation/model/TestModel';
 
@@ -45,8 +44,7 @@ export function responseSchemas(text: string, method: string, status: number, he
 }
 
 export function compileContract(contract: Contract, body: unknown) {
-    const ajv = contract.modern ? new Ajv2020({ strict: false, ownProperties: true }) : new Ajv({ strict: false, ownProperties: true });
-    addFormats(ajv);
+    const ajv = schemaValidator({ strict: false, ownProperties: true }, contract.modern);
     // OpenAPI 3.0/Swagger boolean exclusive bounds predate JSON Schema's numeric keywords.
     const normalize = (node: JsonSchema): JsonSchema => {
         const out = { ...node };

@@ -1,8 +1,7 @@
+import { schemaValidator } from '../core/SchemaValidator';
 import { randomUUID } from 'node:crypto';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { synthetic } from '../core/Data';
-import Ajv from 'ajv';
-import addFormats from 'ajv-formats';
 
 type Schema = Parameters<typeof synthetic>[0];
 type Media = { schema?: Schema; example?: unknown; examples?: Record<string, { value?: unknown }> };
@@ -29,8 +28,7 @@ function example(media?: Media) {
     return JSON.parse(text);
 }
 function validator(spec: Spec, schema: Schema) {
-    const ajv = new Ajv({ strict: false });
-    addFormats(ajv);
+    const ajv = schemaValidator({ strict: false });
     return ajv.compile({ ...spec, ...schema });
 }
 interface Parameter {

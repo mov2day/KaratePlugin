@@ -1,4 +1,4 @@
-import axios from 'axios';
+import { httpClient as loadHttpClient } from '../optionalDependencies';
 import * as crypto from 'crypto';
 import { OpenAPIEndpoint, BugFinding, BugFindingCategory, BugFindingSeverity, BugHunterOptions, BugHunterProbeReport, BugHunterRunResult } from '../../types';
 import { OpenAPIParser } from '../openApiParser';
@@ -79,7 +79,7 @@ const AUTH_SECRET_PATTERNS = [
 export class ApiBugHunterService {
     private parser = new OpenAPIParser();
 
-    constructor(private httpClient: BugHunterHttpClient = axios as BugHunterHttpClient) { }
+    constructor(private httpClient: BugHunterHttpClient = loadHttpClient() as BugHunterHttpClient) { }
 
     async hunt(specPath: string, options: BugHunterOptions): Promise<BugHunterRunResult> {
         const startedAt = Date.now();

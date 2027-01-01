@@ -1,11 +1,12 @@
-import { parseFragment, DefaultTreeAdapterTypes } from 'parse5';
+import type { DefaultTreeAdapterTypes } from 'parse5';
+import { htmlParser } from './optionalDependencies';
 import { logger } from '../utils/logger';
 
 // Prompt evidence is plain text. Preserve the original spec syntax outside
 // removed nodes (including XML examples, JSON quotes and GraphQL operators).
 function promptText(source: string, plainText = false): string {
     if (!source.includes('<')) return source;
-    const fragment = parseFragment(source, { sourceCodeLocationInfo: !plainText });
+    const fragment = htmlParser().parseFragment(source, { sourceCodeLocationInfo: !plainText });
     const stack: DefaultTreeAdapterTypes.ChildNode[] = [...fragment.childNodes].reverse();
     const removed: [number, number][] = [];
     const text: string[] = [];

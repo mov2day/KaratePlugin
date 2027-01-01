@@ -1,8 +1,10 @@
+import { schemaValidator } from '../../core/SchemaValidator';
 import { formatRuntime } from './FormatRuntime';
-import Ajv from 'ajv/dist/2020';
-import formats from 'ajv-formats';
-import standalone from 'ajv/dist/standalone';
 import type { JsonSchema } from '../model/TestModel';
+
+function standaloneCompiler(): typeof import('ajv/dist/standalone').default {
+    return require('ajv/dist/standalone');
+}
 
 // Keep simple markers readable. These constraints need evaluation of the entire JSON value.
 export function needsValidator(schema: JsonSchema): boolean {
@@ -37,7 +39,8 @@ function require(name) {
 /** Emit a self-contained Karate JS function or refuse an incomplete conversion. */
 export function responseValidator(schema: JsonSchema): string | undefined {
     try {
-        const ajv = formats(new Ajv({ strict: false, code: {source:true, es5:true, lines:true}, multipleOfPrecision: 10 }));
+        const standalone = standaloneCompiler();
+        const ajv = schemaValidator({ strict: false, code: {source:true, es5:true, lines:true}, multipleOfPrecision: 10 }, true);
         const code = standalone(ajv, ajv.compile(schema));
         if (code.length > 120000 || code.includes('"""') || /\brequire\("(?!ajv\/dist\/runtime\/(equal|ucs2length)"|ajv-formats\/dist\/formats")/.test(code)
             || /\.fullFormats(?!\.(date|time|uri|regex|byte)\b|\["date-time"\])/.test(code)) {return undefined;}
