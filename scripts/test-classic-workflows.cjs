@@ -1141,3 +1141,36 @@ test('workspace mutation joins are root-specific, private, and preserve the deno
         2,
     );
 });
+test('synthetic intersections, nullable types, exclusive endpoints and collection boundaries',()=>{
+    const {partitions}=require('../out/core/Data');
+    const schema={type:'object',allOf:[
+        {properties:{id:{type:['integer','null'],exclusiveMinimum:3,multipleOf:2}},required:['id']},
+        {properties:{region:{const:'eu'}},required:['region']}
+    ]};
+    assert.deepEqual(synthetic(schema,42),{id:4,region:'eu'});
+    assert.throws(()=>synthetic({type:'integer',exclusiveMinimum:2,exclusiveMaximum:3},42));
+    const data=partitions({type:'object',properties:{list:{type:'array',items:{type:'integer'},minItems:2,maxItems:3},code:{type:'string',minLength:2,maxLength:4}},required:['code','list']},2,0);
+    assert.deepEqual(data.cases.filter(c=>c.rule==='minItems').map(c=>c.valid),[false,true,true]);
+    assert.deepEqual(data.cases.filter(c=>c.rule==='maxLength').map(c=>c.valid),[true,true,false]);
+    assert.match(synthetic({type:'string',format:'uri'},42),/^https:\/\/example\.invalid/);
+});
+test('call inputs link producers to helper use until shadowing, without exposing values',()=>{
+    const {dataFlow}=require('../out/core/DataFlow');
+    const from={file:'a.feature',source:"Feature: a\nScenario: a\n* def item = 'PRIVATE'\n* def r = call read('b.feature') { order: item }",links:[{line:4,target:'b.feature'}]};
+    const to={file:'b.feature',source:"Feature: b\nScenario: b\n* path order\n* def order = 123\n* path order",links:[]};
+    const flow=dataFlow(from.file,[from,to],[]);
+    assert.deepEqual(flow.calls[0].inputs,[{producer:3,consumer:3,binding:'order'}]);
+    assert.doesNotMatch(JSON.stringify(flow),/PRIVATE/);
+});
+test('operation identity prefers literal paths and rejects route collisions and wrong verbs', () => {
+    const { routeIdentity,readKarateTiming,exchangeFor }=require('../out/core/HttpEvidence');
+    const url=new URL('https://example.test/shipments/me?private=value');
+    const templates=['GET /shipments/{id}','GET /{resource}/me'];
+    assert.equal(routeIdentity(url,'GET',templates),undefined);
+    assert.equal(routeIdentity(url,'GET',[...templates,'GET /shipments/me']),'GET /shipments/me');
+    assert.equal(routeIdentity(url,'POST',templates),undefined);
+    assert.equal(routeIdentity(url,'GET',[templates[0]]),templates[0]);
+    const step={text:'method get',duration:30};
+    readKarateTiming(step,[{mime_type:'text/plain',data:Buffer.from('response time in milliseconds: 0').toString('base64')}]);
+    assert.equal(exchangeFor(step),undefined);
+});

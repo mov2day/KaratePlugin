@@ -334,3 +334,22 @@ In Mock Studio, Health check verifies the current session on its own loopback
 port. Scalar path, query, header and cookie parameters are checked before
 consuming a fault. Ambiguous templates are rejected. In-flight writes from an
 older session generation cannot repopulate state after reset.
+
+### Outline and HTTP evidence in Karate 2
+
+Use the default HTML and Cucumber JSON report pair. The native example index,
+Examples header and matching execution details bind static rows to reviewed
+source lines. Missing or ambiguous identities cannot complete a full manifest.
+Empty steps, skipped assertions and truncated reviewed step sequences cannot
+establish a pass. Confirmed failures are retained.
+
+A matching Karate HTTP request, response and timing summary supplies the latency.
+Disabling the report attachments can leave timing unavailable. No step duration
+is substituted. The selective record stores hashed service and operation keys,
+status, transport outcome, scenario verdict, source and milliseconds. A passed
+scenario with an asserted negative response contributes to the distribution.
+Timeouts and unsuccessful HTTP steps do not. Exact contract paths take precedence
+over templates. A unique matching template groups IDs within one origin and verb.
+Unresolved routes stay separate by literal path. Missing required measurements
+return unknown. Warm-up exclusion uses report order, which can differ from
+request order in parallel runs.

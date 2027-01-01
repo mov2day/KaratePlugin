@@ -74,6 +74,12 @@ export class TestExecutor {
             if (exactExample && project.strategy !== 'cli') {
                 throw Error('Select the standalone CLI to verify exact example selection. No build runner was launched.');
             }
+            const reviewed = new Map<string,string>();
+            for (const target of Array.isArray(options.target)?options.target:[options.target]) {
+                const file=path.resolve(workspaceRoot,target);
+                if(file.endsWith('.feature')&&fs.existsSync(file)&&fs.statSync(file).isFile()&&fs.statSync(file).size<=5000000)
+                    {reviewed.set(file,fs.readFileSync(file,'utf8'));}
+            }
             const rowFile = exactExample && typeof options.target === 'string' ? path.resolve(options.target) : undefined;
             const source = rowFile ? fs.readFileSync(rowFile, 'utf8') : '';
             const header = exactExample ? exampleHeader(source, options.scenarioLine ?? 0) : undefined;
@@ -94,7 +100,7 @@ export class TestExecutor {
                         // Never fall back to shared build directories or infer an unverified example row.
                         const dir = ResultParser.findCucumberJsonDirectory(outputDirectory, startTime);
                         if (dir && !exactExample) {
-                            const partial = ResultParser.parseCucumberJson(dir, project.projectRoot, true);
+                            const partial = ResultParser.parseCucumberJson(dir, project.projectRoot, true,reviewed);
                             result.features = partial.features;
                             result.summary = partial.summary;
                         }
@@ -173,7 +179,7 @@ export class TestExecutor {
                         return unread(missingReport(project.strategy, processResult.exitCode, bundle), tail && `\n\nLast lines of output:${tail}`);
                     }
                     logger.info(`Cucumber JSON report directory: ${cucumberDir}`);
-                    parsedResult = ResultParser.parseCucumberJson(cucumberDir, project.projectRoot);
+                    parsedResult = ResultParser.parseCucumberJson(cucumberDir, project.projectRoot,false,reviewed);
                     const missing = missingFromReport(parsedResult, cucumberDir, startTime, bundle,
                         project.strategy !== 'cli' && ['features', 'folder', 'tags'].includes(options.type));
                     if (missing) {
@@ -214,7 +220,8 @@ export class TestExecutor {
                 summary: parsedResult.summary!,
                 features: parsedResult.features!,
                 duration,
-                status: parsedResult.status!
+                status: parsedResult.status!,
+                ...(parsedResult.error ? {error:parsedResult.error} : {})
             };
             withRecording(result);
             if (!bundle && !settings.recordRuns) {

@@ -205,11 +205,46 @@ export class KarateTestController {
     /**
      * Run tests
      */
+    /** Installed fixture observes terminal updates forwarded to a real VS Code TestRun. */
+    async fixtureRun(uri: vscode.Uri, line?: number) {
+        if (process.env.KW_CLASSIC_FIXTURE !== '1') {throw Error('Unavailable outside installed tests');}
+        await this.initialScan;
+        let item: vscode.TestItem | undefined;
+        this.controller.items.forEach(folder => folder.children.forEach(feature => {
+            if (feature.uri?.toString() === uri.toString()) {
+                item = line ? this.leaves(feature).find(t => t.range!.start.line + 1 === line) : feature;
+            }
+        }));
+        if (!item) {throw Error('Fixture item missing');}
+        const events: [number, string][] = [];
+        const request = new vscode.TestRunRequest([item]);
+        const cancellation = new vscode.CancellationTokenSource();
+        try {
+            await this.runTests(request, cancellation.token, events);
+            return events;
+        } finally {cancellation.dispose();}
+    }
+
     private async runTests(
         request: vscode.TestRunRequest,
-        token: vscode.CancellationToken
+        token: vscode.CancellationToken,
+        events?: [number, string][]
     ) {
-        const run = this.controller.createTestRun(request);
+        const native = this.controller.createTestRun(request);
+        const run = events ? new Proxy(native, {
+            get(target, key) {
+                const method = Reflect.get(target, key);
+                if (typeof method !== 'function') {return method;}
+                return (...args: unknown[]) => {
+                    const value = method.apply(target, args);
+                    if (['passed', 'failed', 'skipped', 'errored'].includes(String(key))) {
+                        const item = args[0] as vscode.TestItem;
+                        events.push([item.range ? item.range.start.line + 1 : 0, String(key)]);
+                    }
+                    return value;
+                };
+            }
+        }) : native;
         await this.initialScan.catch(() => undefined);
         const queue: vscode.TestItem[] = [];
         if (request.include) {queue.push(...request.include);}
@@ -292,6 +327,16 @@ export class KarateTestController {
                 result.features[0].scenarios[0].line !== test.range!.start.line + 1)) {
                 result.status = 'error';
                 result.error = 'The runner did not report exactly the selected row.';
+            }
+
+            if (!isScenario && result.status === 'success') {
+                const lines = result.features.flatMap(f => f.scenarios.map(s => s.line));
+                const reported = new Set(lines);
+                const leaves = this.leaves(test);
+                if (reported.size !== lines.length || leaves.some(item => !reported.has((item.range?.start.line ?? -1) + 1))) {
+                    result.status = 'error';
+                    result.error = 'The full feature report could not be matched to every discovered scenario and example.';
+                }
             }
 
             await new TestHistoryService(workspaceRoot).saveResult(result);

@@ -35,7 +35,7 @@ export function profiles(input: unknown, fixed: string, runner: Profile['runner'
             profile.timeoutSeconds < 1 ||
             profile.timeoutSeconds > 86400 ||
             !Array.isArray(profile.tags ?? []) ||
-            profile.tags?.some((t) => typeof t !== 'string' || !/^@?\w[\w.-]{0,63}$/.test(t)) ||
+            profile.tags?.some((t) => typeof t !== 'string' || !/^@?\w[\w.-]{0,63}(?:=[\w.-]{1,64})?$/.test(t)) ||
             !Number.isInteger(profile.priority ?? 0) ||
             Math.abs(profile.priority ?? 0) > 100 ||
             !Array.isArray(profile.resources ?? []) ||
@@ -55,7 +55,7 @@ export function resolveTags(value: string) {
         return [];
     }
     const names = value.split(',').map((t) => t.trim().replace(/^@/, ''));
-    if (names.some((t) => !/^\w[\w.-]{0,63}$/.test(t))) {
+    if (names.some((t) => !/^\w[\w.-]{0,63}(?:=[\w.-]{1,64})?$/.test(t))) {
         throw Error('Use comma-separated tag names');
     }
     return [...new Set(names)].map((t) => '@' + t);

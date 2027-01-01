@@ -54,7 +54,12 @@ export function pairwise(factors: Record<string, Value[]>, exclude: Row[] = [], 
 }
 
 interface Schema {
-    type?: string;
+    type?: string | string[];
+    const?: Value;
+    exclusiveMinimum?: number;
+    exclusiveMaximum?: number;
+    multipleOf?: number;
+    allOf?: Schema[];
     $ref?: string;
     enum?: Value[];
     properties?: Record<string, Schema>;
@@ -94,7 +99,33 @@ export function synthetic(schema: Schema, seed: number, root: unknown = schema, 
                 }
                 target = (target as Record<string, unknown>)[key];
             }
-            return build(target as Schema, depth + 1);
+            const { $ref, ...siblings } = s;
+            if (!target || typeof target !== 'object') throw Error('Unsupported reference');
+            return build({ ...target, ...siblings }, depth + 1);
+        }
+        if (s.const !== undefined) return s.const;
+        if (Array.isArray(s.type)) {
+            const options = s.type.filter((t) => t !== 'null');
+            if (options.length !== 1) throw Error('Choose a single non-null type');
+            return build({ ...s, type: options[0] }, depth + 1);
+        }
+        if (s.allOf) {
+            const { allOf, ...common } = s;
+            let merged: Schema = common;
+            for (const branch of allOf) {
+                if (branch.$ref || branch.allOf) throw Error('Resolve nested intersections first');
+                merged = {
+                    ...merged,
+                    ...branch,
+                    required: [...new Set([...(merged.required ?? []), ...(branch.required ?? [])])],
+                    properties:
+                        merged.properties || branch.properties
+                            ? { ...merged.properties, ...branch.properties }
+                            : undefined,
+                };
+                if (!merged.required?.length) delete merged.required;
+            }
+            return build(merged, depth + 1);
         }
         if (s.oneOf || s.anyOf) {
             const options = s.oneOf ?? s.anyOf!;
@@ -133,8 +164,36 @@ export function synthetic(schema: Schema, seed: number, root: unknown = schema, 
             return !!(next() % 2);
         }
         if (s.type === 'integer' || s.type === 'number') {
-            const lower = s.minimum ?? Math.min(0, s.maximum ?? 0);
-            return s.type === 'integer' ? Math.ceil(lower) : lower;
+            const lower = Math.max(s.minimum ?? -Infinity, s.exclusiveMinimum ?? -Infinity);
+            const upper = Math.min(s.maximum ?? Infinity, s.exclusiveMaximum ?? Infinity);
+            if (lower > upper) throw Error('Contradictory bounds');
+            const stride = s.multipleOf ?? (s.type === 'integer' ? 1 : undefined);
+            if (stride !== undefined) {
+                if (!Number.isFinite(stride) || stride <= 0) throw Error('Invalid multiple');
+                const first = Number.isFinite(lower)
+                    ? Math.ceil(lower / stride)
+                    : Math.floor(Math.min(upper, 0) / stride);
+                for (let offset = 0; offset <= 100; offset++) {
+                    const value = Number(
+                        ((first + (Number.isFinite(lower) ? offset : -offset)) * stride).toPrecision(15),
+                    );
+                    if (
+                        value >= lower &&
+                        value <= upper &&
+                        value !== s.exclusiveMinimum &&
+                        value !== s.exclusiveMaximum &&
+                        (s.type !== 'integer' || Number.isInteger(value)) &&
+                        Number.isInteger(value / stride)
+                    )
+                        {return value;}
+                }
+                throw Error('No representable multiple within bounds');
+            }
+            if (lower !== -Infinity && lower !== s.exclusiveMinimum) return lower;
+            if (upper !== Infinity && upper !== s.exclusiveMaximum) return upper;
+            if (Number.isFinite(lower) && Number.isFinite(upper)) return lower / 2 + upper / 2;
+            if (Number.isFinite(lower)) return lower + 1;
+            return Number.isFinite(upper) ? upper - 1 : 0;
         }
         if (s.type !== 'string' || (s.minLength ?? 0) > 4096) {
             throw Error('Unsupported schema');
@@ -146,6 +205,11 @@ export function synthetic(schema: Schema, seed: number, root: unknown = schema, 
         if (s.format === 'uuid') {
             return id + '-0000-4000-8000-000000000000';
         }
+        if (s.format === 'hostname') return 'fixture-' + id + '.example.invalid';
+        if (s.format === 'uri') return 'https://example.invalid/' + id;
+        if (s.format === 'ipv4') return '192.0.2.' + ((next() % 254) + 1);
+        if (s.format === 'ipv6') return '2001:db8::' + id.slice(0, 4);
+        if (s.format === 'time') return '00:00:00Z';
         if (s.format === 'date') {
             return '2026-01-01';
         }
@@ -187,7 +251,7 @@ export function partitions(schema: Schema, seed: number, precision: number, vari
     };
     const bounds = (s: Schema, field: string, assign: (v: unknown) => unknown) => {
         const scale = s.type === 'integer' ? 1 : 10 ** precision;
-        for (const key of ['minimum', 'maximum'] as const) {
+        for (const key of ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum'] as const) {
             const limit = s[key];
             if (limit === undefined) {
                 continue;
@@ -200,13 +264,23 @@ export function partitions(schema: Schema, seed: number, precision: number, vari
                 append(field, key, assign((base + step) / scale));
             }
         }
+        for (const key of ['minLength', 'maxLength', 'minItems', 'maxItems'] as const) {
+            const limit = s[key];
+            if (limit === undefined) continue;
+            const array = key.endsWith('Items');
+            if (!Number.isSafeInteger(limit) || limit < 0 || limit > (array ? 100 : 4096))
+                {throw Error('Boundary exceeds fixture limit');}
+            const item = array && s.items ? synthetic(s.items, seed, schema) : null;
+            for (const step of [-1, 0, 1]) {
+                const size = limit + step;
+                if (size >= 0) append(field, key, assign(array ? Array(size).fill(item) : 'x'.repeat(size)));
+            }
+        }
         append(field, 'null', assign(null));
     };
     if (schema.properties && positive && typeof positive === 'object' && !Array.isArray(positive)) {
         for (const [name, child] of Object.entries(schema.properties)) {
-            if (!Object.prototype.hasOwnProperty.call(positive, name)) {
-                continue;
-            }
+            if (/password|secret|token|authorization|cookie|api.?key/i.test(name)) continue;
             const absent: Record<string, unknown> = { ...positive };
             delete absent[name];
             append(name, 'absent', absent);

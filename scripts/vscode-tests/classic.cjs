@@ -33,6 +33,12 @@ exports.run = async function () {
         assert.equal(result.summary.totalScenarios,1);
         assert.equal(result.features[0].scenarios[0].line,12);
         console.log('Installed execution returned only example line 12');
+        const feature = vscode.Uri.joinPath(folder.uri,'shipments.feature');
+        await config.update('execution.defaultBuildTool', 'cli', vscode.ConfigurationTarget.WorkspaceFolder);
+        const events = await api.classicTesting.runExplorer(feature);
+        assert.deepEqual(events.sort((a,b)=>a[0]-b[0]), [[0,'passed'],[11,'passed'],[12,'passed'],[14,'passed']]);
+        assert.deepEqual(await api.classicTesting.runExplorer(feature,12),[[12,'passed']]);
+        console.log('Installed full feature mapped both examples and ordinary scenario');
     }
     const scripts = await require('./classic-workflows.cjs')(api.classicTesting);
     if (process.env.KW_PACKAGED_LOAD) {

@@ -29,6 +29,18 @@ Re-run the Classic fixtures after compilation. The static package inventory alon
 cannot establish that the exact VSIX activates or executes in each supported editor.
 The 2.6.0 candidate is for verification only. Hold publication until qualification.
 
+## Review regressions K01–K07
+
+With the pinned Karate 2.1.4 JAR, `scripts/test-review-runtime.cjs` checks parallel
+duplicate rows, multiple tagged tables, escaped cells, a damaged native index,
+missing final assertions, empty reports and mixed step states. The loopback
+fixture checks 25 expected 404 responses on distinct shipment IDs, one contracted
+operation, a p95 threshold and the decision when evidence is removed.
+Set `KW_TEST_BUILD_RUNNERS=mvn,gradle` for the JUnit builds included on Linux CI.
+The installed fixture separately observes VS Code TestRun events for both rows
+and a normal scenario, then reruns only the selected row. These checks do not
+establish every interactive decision in C01–C07.
+
 ## Installed workflow checks
 
 The editor matrix checks the installed bundle against fixed inputs. C02 uses

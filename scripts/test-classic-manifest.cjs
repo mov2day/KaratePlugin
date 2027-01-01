@@ -25,3 +25,14 @@ for (const relativePath of ['/a.feature', '../a.feature', 'C:\\a.feature', 'a/..
     assert.throws(() => scenarioManifest([{ ...sample, relativePath }]), /relative/);
 }
 console.log('Classic manifest passed across two roots and four runnable examples/scenarios');
+
+const { tableCells, staticExamples } = require('../out/core/ScenarioManifest');
+const { parseFeature } = require('../out/generation/quality/FeatureParser');
+assert.deepEqual(tableCells(String.raw`|a\|b||c\\|`), ['a|b', '', 'c\\']);
+assert.equal(tableCells(String.raw`|a\|`), undefined);
+const tagged = parseFeature(['@suite','Feature: A','@shipping','Scenario Outline: B','* print 1',
+    '@region=EU','Examples:','|id|','|1|','@ignore','Examples:','|id|','|2|',
+    '@region=US','Examples:','|id|','|3|'].join('\r\n'));
+assert.deepEqual(staticExamples(tagged, tagged.scenarios[0]).map(r=>[r.line,r.tags]), [
+    [9,['@suite','@shipping','@region=EU']], [17,['@suite','@shipping','@region=US']]
+]);

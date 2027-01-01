@@ -85,6 +85,7 @@ export async function activate(context: vscode.ExtensionContext) {
         executionTesting: executorHandle,
         explorerTesting: () => explorerHandle?.discoveredRows(),
         classicTesting: process.env.KW_CLASSIC_FIXTURE === '1' ? {
+            runExplorer: (uri: vscode.Uri, line?: number) => explorerHandle?.fixtureRun(uri, line),
             snapshot: async (root: string) => {
                 if (!factsHandle) throw Error('Project index unavailable');
                 await factsHandle.ready;

@@ -1,5 +1,5 @@
 import { parseFeature } from '../generation/quality/FeatureParser';
-import { scenarioManifest } from './ScenarioManifest';
+import { scenarioManifest, staticExamples } from './ScenarioManifest';
 import type { NodeFacts } from './Planner';
 
 export interface IndexedInput {
@@ -46,6 +46,10 @@ export function projectIndex(
         const tags = new Map(
             parsed.scenarios.map((s) => [s.startLine, [...parsed.tags, ...s.tags].map((t) => t.name)]),
         );
+        for (const scenario of parsed.scenarios) {
+            if (scenario.isOutline)
+                {for (const row of staticExamples(parsed, scenario) ?? []) tags.set(row.line, row.tags);}
+        }
         const scenarios = manifest.ids.map(([, file, declaration, row]) => {
             const line = row ?? declaration;
             const belongs = (item: { scope: number }) => item.scope === 0 || item.scope === declaration;
@@ -53,7 +57,7 @@ export function projectIndex(
                 id: hash(JSON.stringify([file, line])),
                 line,
                 declaration,
-                tags: tags.get(declaration) ?? [],
+                tags: tags.get(line) ?? [],
                 assertions: input.assertions.filter(belongs).map((a) => a.line),
                 operations: input.operations.filter(belongs).flatMap((op) => (op.key ? [op.key] : [])),
             };

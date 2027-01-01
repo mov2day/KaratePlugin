@@ -860,6 +860,7 @@ async function regression(
                             (file) => relative(path.resolve(root, file)),
                             digest,
                             profile?.warmupRequests,
+                            facts.active(files[0])?.data.operations.map(op=>op.key) ?? [],
                         );
                         if (result.recording) {
                             const bundle = readRunBundle(result.recording);
@@ -1151,7 +1152,7 @@ async function dataStudio() {
         ? await ui.showQuickPick(
               alternatives.map((s, i) => ({
                   label: 'Variant ' + (i + 1),
-                  description: s.type ?? s.$ref ?? 'schema',
+                  description: Array.isArray(s.type) ? s.type.join(' or ') : s.type ?? s.$ref ?? 'schema',
                   i,
               })),
               { title: 'Select a schema branch' },

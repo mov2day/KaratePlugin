@@ -18,6 +18,7 @@ export function dataFlow(entry: string, units: Unit[], fixtures: string[]) {
         line: number;
         target: string;
         cycle: boolean;
+        inputs: { producer: number; consumer: number; binding: string }[];
         outputs: { producer: number; consumer: number; binding: string }[];
     }[] = [];
     const unresolved: { file: string; line: number }[] = [];
@@ -38,7 +39,7 @@ export function dataFlow(entry: string, units: Unit[], fixtures: string[]) {
                 continue;
             }
             const cycle = stack.has(target);
-            const call: (typeof calls)[number] = { file, line, target, cycle, outputs: [] };
+            const call: (typeof calls)[number] = { file, line, target, cycle, inputs: [], outputs: [] };
             calls.push(call);
             if (!target.endsWith('.feature')) continue;
             const helper = parsed.get(target);
@@ -55,6 +56,41 @@ export function dataFlow(entry: string, units: Unit[], fixtures: string[]) {
                 feature.lines[line - 1],
             );
             if (!cycle && matches.length === 1 && !matches[0].isOutline && assignment) {
+                // Map only a single unambiguous binding or literal object fields. Dynamic
+                // expressions remain unresolved and their source never enters the manifest.
+                const args = /read\s*\(\s*['"][^'"]+['"]\s*\)\s*(.*?)\s*$/.exec(feature.lines[line - 1])?.[1];
+                if (args) {
+                    const references = new Map<string, string>();
+                    if (/^\w+$/.test(args)) references.set('__arg', args);
+                    else if (args.startsWith('{') && args.endsWith('}')) {
+                        const masked = args.slice(1, -1).replace(/'(?:\\.|[^'])*'|"(?:\\.|[^"])*"/g, "''");
+                        for (const part of masked.split(',')) {
+                            if (!part.trim()) continue;
+                            const pair = /^\s*(\w+)\s*:\s*(\w+)\s*$/.exec(part);
+                            if (pair && !/^(true|false|null|\d+)$/.test(pair[2])) references.set(pair[1], pair[2]);
+                            else if (!/^\s*\w+\s*:\s*(?:''|true|false|null|-?\d+(?:\.\d+)?)\s*$/.test(part))
+                                {unresolved.push({ file, line });}
+                        }
+                    } else unresolved.push({ file, line });
+                    for (const [binding, name] of references) {
+                        const writers = new Set(
+                            scenarios.flatMap((t) =>
+                                t.edges.filter((e) => e.to === line && e.binding === name).map((e) => e.from),
+                            ),
+                        );
+                        const source = [...writers][0];
+                        if (writers.size !== 1) {
+                            unresolved.push({ file, line });
+                            continue;
+                        }
+                        for (const step of [...(helper.background?.steps ?? []), ...matches[0].steps]) {
+                            if (step.text.match(/^def\s+(\w+)\s*=/)?.[1] === binding) break;
+                            const text = step.text.replace(/'(?:\\.|[^'])*'|"(?:\\.|[^"])*"/g, ' ');
+                            if (text.match(/\b\w+\b/g)?.includes(binding))
+                                {call.inputs.push({ producer: source, consumer: step.line, binding });}
+                        }
+                    }
+                }
                 const producers = new Map<string, number>();
                 for (const step of [...(helper.background?.steps ?? []), ...matches[0].steps]) {
                     const name = /^def\s+(\w+)\s*=/.exec(step.text)?.[1];

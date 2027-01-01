@@ -55,7 +55,7 @@ function parametersFor(spec: Spec, parts: string[], shared: Parameter[], local: 
             if (
                 !param.name ||
                 !['path', 'query', 'header', 'cookie'].includes(param.in) ||
-                !['string', 'number', 'integer', 'boolean'].includes(param.schema?.type ?? '')
+                typeof param.schema?.type !== 'string' || !['string', 'number', 'integer', 'boolean'].includes(param.schema.type)
             )
                 {throw Error('Unsupported request parameter');}
             const key = param.in + ':' + (param.in === 'header' ? param.name.toLowerCase() : param.name);

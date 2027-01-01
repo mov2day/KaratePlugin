@@ -1,3 +1,4 @@
+import { exchangeFor, routeIdentity } from './HttpEvidence';
 import { clusterEvidence, Corroboration } from './Corroboration';
 import type { Sample } from './Performance';
 import type { TestExecutionResult } from '../types';
@@ -27,6 +28,7 @@ export function recordRun(
     relative: (path: string) => string,
     hash: (text: string) => string,
     warmupRequests = 0,
+    contractOperations: string[] = [],
 ): RunRecord {
     const actual: Evidence['actual'] = [];
     const failures: RunRecord['failures'] = [];
@@ -45,36 +47,52 @@ export function recordRun(
             }
             seen.add(id);
             actual.push({ id, outcome: scenario.status });
+            if (
+                !scenario.steps.length ||
+                (scenario.status === 'passed' && scenario.steps.some((step) => step.status !== 'passed'))
+            )
+                {incomplete = true;}
             for (const step of scenario.steps) {
-                if (!step.httpRequest) {
-                    continue;
-                }
+                const http = exchangeFor(step);
+                if (!http) continue;
                 let source: Sample['source'] = 'unknown';
                 let service = hash(file);
                 let identity = file + ':' + (step.line ?? scenario.line);
+                const method = String(http.method ?? '').toUpperCase();
+                let resolution: Sample['resolution'] = 'unresolved';
                 try {
-                    const url = new URL(step.httpRequest.url);
+                    const url = new URL(http.url);
                     source = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ? 'loopback' : 'remote';
                     service = hash(url.origin);
-                    identity = url.origin + url.pathname;
+                    const route = routeIdentity(url, method, contractOperations);
+                    identity = url.origin + ' ' + (route ?? url.pathname);
+                    resolution = route ? 'contract' : 'literal';
                 } catch {
                     /* Relative URLs stay scoped to the source step. */
                 }
-                const duration = step.httpResponse?.duration;
-                const status = step.httpResponse?.status;
-                const operation = hash(JSON.stringify([step.httpRequest.method, identity]));
+                const duration = http.duration;
+                const status = http.status;
+                const operation = hash(JSON.stringify([method, identity]));
                 const position = counts.get(operation) ?? 0;
                 counts.set(operation, position + 1);
+                const timeout = /timeout|timed out/i.test(step.errorMessage ?? step.error ?? '');
+                const expectedNegative =
+                    !!status && status >= 400 && scenario.status === 'passed' && step.status === 'passed';
                 samples.push({
                     operation,
                     service,
-                    warmup: position < warmupRequests,
                     source,
+                    resolution,
+                    status,
+                    provenance: http.provenance,
+                    verdict: scenario.status,
+                    transport: timeout ? 'timeout' : status ? 'response' : 'unknown',
+                    warmup: position < warmupRequests,
                     duration:
                         duration !== undefined && Number.isFinite(duration) && duration >= 0 ? duration : undefined,
-                    outcome: /timeout|timed out/i.test(step.errorMessage ?? '')
+                    outcome: timeout
                         ? 'timeout'
-                        : step.status === 'failed' || (status && status >= 400)
+                        : step.status === 'failed' || (status && status >= 400 && !expectedNegative)
                           ? 'failed'
                           : status
                             ? 'success'
@@ -91,8 +109,9 @@ export function recordRun(
             const http = scenario.steps
                 .slice(0, failed ? scenario.steps.indexOf(failed) + 1 : undefined)
                 .reverse()
-                .find((s) => s.httpRequest);
-            const status = http?.httpResponse?.status;
+                .map(exchangeFor)
+                .find(Boolean);
+            const status = http?.status;
             const category =
                 status === 401
                     ? 'Authentication'
@@ -103,8 +122,8 @@ export function recordRun(
                         : /timeout/i.test(failed?.errorMessage ?? '')
                           ? 'Timeout'
                           : 'Assertion or setup';
-            const route = http?.httpRequest?.url.split(/[?#]/)[0].replace(/\/[0-9]+(?=\/|$)/g, '/:id');
-            const operation = route ? [http?.httpRequest?.method, route] : [file, failed?.line ?? scenario.line];
+            const route = http?.url.split(/[?#]/)[0].replace(/\/[0-9]+(?=\/|$)/g, '/:id');
+            const operation = route ? [http?.method, route] : [file, failed?.line ?? scenario.line];
             failures.push({
                 scenario: id,
                 category,
@@ -124,7 +143,14 @@ export function recordRun(
         incomplete,
         failures,
         samples,
-        evidence: { version: 1, expected, actual, cohort, infrastructure: result.status === 'error', incomplete },
+        evidence: {
+            version: 1,
+            expected,
+            actual,
+            cohort,
+            infrastructure: result.status === 'error' && result.error !== 'Incomplete Cucumber step evidence',
+            incomplete,
+        },
     };
 }
 

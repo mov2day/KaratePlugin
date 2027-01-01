@@ -7,6 +7,11 @@ export interface Sample {
     source: 'loopback' | 'remote' | 'unknown';
     outcome: 'success' | 'failed' | 'timeout' | 'unknown';
     duration?: number;
+    status?: number;
+    verdict?: 'passed' | 'failed' | 'skipped';
+    transport?: 'timeout' | 'response' | 'unknown';
+    provenance?: 'karate-http' | 'recorder' | 'report';
+    resolution?: 'literal' | 'contract' | 'unresolved';
     warmup?: boolean;
 }
 
