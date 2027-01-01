@@ -39,6 +39,18 @@ exports.run = async function () {
         assert.deepEqual(events.sort((a,b)=>a[0]-b[0]), [[0,'passed'],[11,'passed'],[12,'passed'],[14,'passed']]);
         assert.deepEqual(await api.classicTesting.runExplorer(feature,12),[[12,'passed']]);
         console.log('Installed full feature mapped both examples and ordinary scenario');
+        const original = await vscode.workspace.fs.readFile(feature);
+        try {
+            const changed = Buffer.from(original).toString('utf8').replace(/^    \* match shipment == .*$/m, "    * match '<id>' == 'A2'");
+            assert.notEqual(changed, Buffer.from(original).toString('utf8'));
+            await vscode.workspace.fs.writeFile(feature, Buffer.from(changed));
+            assert.deepEqual(await api.classicTesting.runExplorer(feature,12),[[12,'passed']]);
+            const mixed = await api.classicTesting.runExplorer(feature);
+            assert.deepEqual(mixed.sort((a,b)=>a[0]-b[0]), [[0,'failed'],[11,'failed'],[12,'passed'],[14,'passed']]);
+            console.log('Installed Test Explorer isolated line 12 from failing sibling line 11');
+        } finally {
+            await vscode.workspace.fs.writeFile(feature,original);
+        }
     }
     const scripts = await require('./classic-workflows.cjs')(api.classicTesting);
     if (process.env.KW_PACKAGED_LOAD) {

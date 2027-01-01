@@ -2,6 +2,7 @@ import { executeModules } from './execution/ModuleBatch';
 import { inspectRuntime } from '../core/RuntimeDoctor';
 import { qualityView } from '../core/QualityView';
 import { compareObservations, linkRecorder } from '../core/Corroboration';
+import { resolveRecordedRows } from './recorder/RecordedTiming';
 import { readRunBundle } from './recorder/RunBundle';
 import { withoutRunLogs } from '../utils/logger';
 import { mutationKey, ReplayRecord, replayGate } from '../core/MutationEvidence';
@@ -690,6 +691,8 @@ async function regression(
     const inputs = inputDigest();
     const contractDigest = () => (facts.selected(root) ? digest(fs.readFileSync(facts.selected(root)!, 'utf8')) : null);
     const contract = contractDigest();
+    const reviewedSources = new Map(files.map(file => [file, fs.readFileSync(file, 'utf8')]));
+    const contractOperations = facts.active(files[0])?.data.operations.map(op => op.key) ?? [];
     const cohort = digest(
         JSON.stringify([root, config, alias, environment, plan, contract, index.revision, inputs, expected]),
     );
@@ -860,12 +863,12 @@ async function regression(
                             (file) => relative(path.resolve(root, file)),
                             digest,
                             profile?.warmupRequests,
-                            facts.active(files[0])?.data.operations.map(op=>op.key) ?? [],
+                            contractOperations,
                         );
                         if (result.recording) {
                             const bundle = readRunBundle(result.recording);
                             if (bundle) {
-                                record.recorder = linkRecorder(record, bundle, (file, line) =>
+                                record.recorder = linkRecorder(record, resolveRecordedRows(bundle, reviewedSources), (file, line) =>
                                     digest(JSON.stringify([relative(path.resolve(root, file)), line])),
                                 );
                             }

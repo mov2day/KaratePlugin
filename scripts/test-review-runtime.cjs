@@ -17,6 +17,7 @@ const { scenarioManifest } = require('../out/core/ScenarioManifest');
 const hash = (s) => require('node:crypto').createHash('sha256').update(s).digest('hex');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kw review '));
 const server = require('node:http').createServer((req, res) => {
+    if (req.url === '/held') return;
     hits++;
     res.writeHead(404, { 'Content-Type': 'application/json', 'Set-Cookie': 'token=PRIVATE' });
     res.end('{"reason":"PRIVATE"}');
@@ -135,7 +136,7 @@ async function main() {
     ].join('\n');
     const result = await run(source, 'latency');
     assert.equal(hits, 25);
-    function checkPerformance(result) {
+    function checkPerformance(result, provenance = 'karate-http') {
         const record = collect(result, source, ['GET /shipments/{id}']);
         assert.equal(record.incomplete, false);
         assert.equal(record.samples.length, 25);
@@ -145,7 +146,7 @@ async function main() {
                     s.status === 404 &&
                     s.verdict === 'passed' &&
                     s.outcome === 'success' &&
-                    s.provenance === 'karate-http',
+                    s.provenance === provenance,
             ),
             true,
         );
@@ -163,6 +164,59 @@ async function main() {
         assert.equal(evaluate({ ...input, operations: [] }).exit, 2);
     }
     checkPerformance(result);
+    const { attachRecordedTimings, resolveRecordedRows } = require('../out/services/recorder/RecordedTiming');
+    const { readRunBundle } = require('../out/services/recorder/RunBundle');
+    const exec = require('node:util').promisify(require('node:child_process').execFile);
+    await exec(process.execPath, [path.join(__dirname, 'build-workbench-host.cjs')]);
+    const host = path.resolve(__dirname, '../resources/workbench/host');
+    const bundlePath = path.join(root, 'run.json');
+    await exec(
+        'java',
+        [
+            '-DkarateRecorder.out=' + bundlePath,
+            '-cp',
+            [host, path.resolve(process.env.KARATE_TEST_JAR)].join(path.delimiter),
+            'com.intuit.karate.Main',
+            '--listener',
+            'KarateRecorderListener',
+            file,
+            '--threads',
+            '4',
+            '-f',
+            'html,cucumber:json',
+            '--output',
+            path.join(root, 'recorded'),
+        ],
+        { cwd: root, timeout: 30000 },
+    );
+    const bundle = readRunBundle(bundlePath);
+    const reviewed = new Map([[path.join(root, file), source]]);
+    assert.equal(hits, 50);
+    assert.deepEqual(
+        resolveRecordedRows(bundle, reviewed)
+            .runtimes.map((r) => r.line)
+            .sort((a, b) => a - b),
+        Array.from({ length: 25 }, (_, i) => i + 9),
+    );
+    const recorded = ResultParser.parseCucumberJson(
+        path.join(root, 'recorded', 'cucumber-json'),
+        root,
+        false,
+        reviewed,
+    );
+    // Drop ephemeral attachments, as when HTTP logging is unavailable.
+    const withoutTimings = structuredClone(recorded);
+    for (const s of withoutTimings.features[0].scenarios) for (const step of s.steps) delete step.httpResponse;
+    for (const damaged of [
+        { ...bundle, complete: false },
+        { ...bundle, runtimes: [...bundle.runtimes, ...bundle.runtimes] },
+    ]) {
+        attachRecordedTimings(withoutTimings, damaged, reviewed);
+        assert.equal(collect(withoutTimings, source).samples.length, 0);
+    }
+    attachRecordedTimings(withoutTimings, bundle, reviewed);
+    checkPerformance(withoutTimings, 'recorder');
+    console.log('Recorder fallback verified 25 row-specific timings, duplicate and incomplete bundles rejected');
     for (const tool of (
         process.env.KW_TEST_BUILD_RUNNERS ??
         (process.env.GITHUB_ACTIONS === 'true' && process.platform === 'linux' ? 'mvn,gradle' : '')
@@ -176,6 +230,22 @@ async function main() {
         checkPerformance(ResultParser.parseCucumberJson(dir, cwd, false, new Map([[path.join(cwd, file), source]])));
         console.log(tool + ' verified 25 HTTP samples, outline identities and p95 gate');
     }
+    const held = [
+        'Feature: Timeouts',
+        'Scenario: held request',
+        '* configure readTimeout = 150',
+        "Given url 'http://127.0.0.1:" + server.address().port + "/held'",
+        'When method get',
+        'Then status 200',
+    ].join('\n');
+    await assert.rejects(run(held, 'timeout'), (e) => e.code === 1);
+    const timeout = collect(ResultParser.parseCucumberJson(path.join(root, 'timeout', 'cucumber-json'), root), held);
+    assert.equal(timeout.samples.length, 1);
+    assert.equal(timeout.samples[0].outcome, 'timeout');
+    assert.equal(timeout.samples[0].duration, undefined);
+    assert.equal(distributions(timeout.samples)[0].failed, 1);
+    assert.equal(evaluate(timeout.evidence).exit, 1);
+    console.log('Timed-out request counted as failure without fabricated latency');
     console.log('Karate parallel outline, filtered tags, escaped cells, 25 expected 404s and p95 gate passed');
 }
 main()

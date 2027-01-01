@@ -1,5 +1,5 @@
 import { exampleIdentities, reviewedSteps } from './ExampleIdentity';
-import { readKarateTiming } from '../../core/HttpEvidence';
+import { readKarateTiming, setupHttp } from '../../core/HttpEvidence';
 import * as fs from 'fs';
 import * as path from 'path';
 import { TestExecutionResult, TestSummary, FeatureResult, ScenarioResult, StepResult } from '../../types';
@@ -377,7 +377,7 @@ export class ResultParser {
             for (const featureData of (Array.isArray(parsed) ? parsed : [parsed]) as any[]) {
                 if (!featureData || !Array.isArray(featureData.elements)) { unreadable.push(file); continue; }
                 const absolutePath = this.resolveFeaturePath(String(featureData.uri || ''), workingDirectory);
-                const expectedSteps = reviewedSteps(reviewed?.get(absolutePath));
+                const {lines: expectedSteps, setup} = reviewedSteps(reviewed?.get(absolutePath));
                 const identities = exampleIdentities(directory,file,featureData.uri,absolutePath,featureData.elements,reviewed);
                 const scenarios: ScenarioResult[] = [];
                 for (const element of featureData.elements) {
@@ -393,6 +393,7 @@ export class ResultParser {
                             status:status==='failed'||status==='passed'?status:'skipped',
                             duration:Math.round((step?.result?.duration??0)/1e6),errorMessage:step?.result?.error_message
                         };
+                        if (setup.has(parsed.line ?? 0) || parsed.keyword.startsWith('>')) {setupHttp.add(parsed);}
                         readKarateTiming(parsed,step?.embeddings);
                         return parsed;
                     });

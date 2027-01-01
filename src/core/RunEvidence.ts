@@ -1,4 +1,4 @@
-import { exchangeFor, routeIdentity } from './HttpEvidence';
+import { exchangeFor, routeIdentity, setupHttp } from './HttpEvidence';
 import { clusterEvidence, Corroboration } from './Corroboration';
 import type { Sample } from './Performance';
 import type { TestExecutionResult } from '../types';
@@ -33,7 +33,7 @@ export function recordRun(
     const actual: Evidence['actual'] = [];
     const failures: RunRecord['failures'] = [];
     const samples: Sample[] = [];
-    const counts = new Map<string, number>();
+    const order = new Map<string, { sample: Sample; at?: number }[]>();
     const seen = new Set<string>();
     const allowed = new Set(expected);
     let incomplete = unresolved || !expected.length || result.summary.totalScenarios !== expected.length;
@@ -50,8 +50,9 @@ export function recordRun(
             if (
                 !scenario.steps.length ||
                 (scenario.status === 'passed' && scenario.steps.some((step) => step.status !== 'passed'))
-            )
-                {incomplete = true;}
+            ) {
+                incomplete = true;
+            }
             for (const step of scenario.steps) {
                 const http = exchangeFor(step);
                 if (!http) continue;
@@ -73,12 +74,11 @@ export function recordRun(
                 const duration = http.duration;
                 const status = http.status;
                 const operation = hash(JSON.stringify([method, identity]));
-                const position = counts.get(operation) ?? 0;
-                counts.set(operation, position + 1);
+                const setup = setupHttp.has(step);
                 const timeout = /timeout|timed out/i.test(step.errorMessage ?? step.error ?? '');
                 const expectedNegative =
                     !!status && status >= 400 && scenario.status === 'passed' && step.status === 'passed';
-                samples.push({
+                const sample: Sample = {
                     operation,
                     service,
                     source,
@@ -87,7 +87,8 @@ export function recordRun(
                     provenance: http.provenance,
                     verdict: scenario.status,
                     transport: timeout ? 'timeout' : status ? 'response' : 'unknown',
-                    warmup: position < warmupRequests,
+                    setup,
+                    warmup: false,
                     duration:
                         duration !== undefined && Number.isFinite(duration) && duration >= 0 ? duration : undefined,
                     outcome: timeout
@@ -97,7 +98,13 @@ export function recordRun(
                           : status
                             ? 'success'
                             : 'unknown',
-                });
+                };
+                samples.push(sample);
+                if (!setup && warmupRequests > 0) {
+                    const group = order.get(operation) ?? [];
+                    group.push({ sample, at: http.startedAt });
+                    order.set(operation, group);
+                }
             }
             if (scenario.status === 'skipped') {
                 incomplete = true;
@@ -130,6 +137,15 @@ export function recordRun(
                 key: hash(JSON.stringify([operation, status, category, failed?.keyword])),
             });
         }
+    }
+    for (const group of order.values()) {
+        // Never mix clock and report ordering within an operation.
+        const timed = group.every((item) => item.at !== undefined);
+        if (timed) group.sort((a, b) => a.at! - b.at!);
+        group.forEach(({ sample }, i) => {
+            sample.warmup = i < warmupRequests;
+            sample.order = timed ? 'recorder' : 'report';
+        });
     }
     incomplete ||=
         actual.length !== expected.length ||

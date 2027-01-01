@@ -10,6 +10,7 @@ export interface Exchange {
     startedAt?: number;
     provenance: 'karate-http' | 'recorder' | 'report';
 }
+export const setupHttp = new WeakSet<StepResult>();
 export const runtimeHttp = new WeakMap<StepResult, Exchange>();
 export function exchangeFor(step: StepResult): Exchange | undefined {
     return (
@@ -30,8 +31,13 @@ export function readKarateTiming(step: StepResult, embeddings: unknown) {
     if (!/^method\s+/i.test(step.text) || !Array.isArray(embeddings)) return;
     const matches: Exchange[] = [];
     for (const entry of embeddings) {
-        if (entry?.mime_type !== 'text/plain' || typeof entry.data !== 'string' || entry.data.length > 8 * 1024 * 1024)
-            {continue;}
+        if (
+            entry?.mime_type !== 'text/plain' ||
+            typeof entry.data !== 'string' ||
+            entry.data.length > 8 * 1024 * 1024
+        ) {
+            continue;
+        }
         const text = Buffer.from(entry.data, 'base64').toString('utf8').replace(/\r\n/g, '\n');
         const request = /(?:^|\n)request:\n(\d+) > ([A-Z]+) (https?:\/\/\S+)\n/.exec(text);
         const timing = [
@@ -39,7 +45,17 @@ export function readKarateTiming(step: StepResult, embeddings: unknown) {
                 /(?:^|\n)response time in milliseconds: (\d+)\n(\d+) < (\d{3}) ([A-Z]+) (https?:\/\/\S+)\n/g,
             ),
         ];
-        if (!request || timing.length !== 1) continue;
+        if (!request || text.split('request:\n').length !== 2) continue;
+        if (!timing.length && step.status === 'failed' && /timeout|timed out/i.test(step.errorMessage ?? '')) {
+            try {
+                const url = new URL(request[3]);
+                matches.push({ method: request[2], url: url.origin + url.pathname, provenance: 'karate-http' });
+            } catch {
+                /* Missing route evidence */
+            }
+            continue;
+        }
+        if (timing.length !== 1) continue;
         const [, duration, id, code, method, raw] = timing[0];
         if (
             id !== request[1] ||
@@ -47,8 +63,9 @@ export function readKarateTiming(step: StepResult, embeddings: unknown) {
             raw !== request[3] ||
             !Number.isSafeInteger(Number(duration)) ||
             !text.trimEnd().endsWith('\n' + method + ' ' + raw + '\n' + code + ' (' + duration + ' ms)')
-        )
-            {continue;}
+        ) {
+            continue;
+        }
         try {
             const url = new URL(raw);
             matches.push({
@@ -64,7 +81,9 @@ export function readKarateTiming(step: StepResult, embeddings: unknown) {
     }
     if (matches.length === 1) {
         runtimeHttp.set(step, matches[0]);
-        step.httpResponse = { status: matches[0].status, duration: matches[0].duration };
+        if (matches[0].status !== undefined) {
+            step.httpResponse = { status: matches[0].status, duration: matches[0].duration };
+        }
     }
 }
 

@@ -351,5 +351,10 @@ scenario with an asserted negative response contributes to the distribution.
 Timeouts and unsuccessful HTTP steps do not. Exact contract paths take precedence
 over templates. A unique matching template groups IDs within one origin and verb.
 Unresolved routes stay separate by literal path. Missing required measurements
-return unknown. Warm-up exclusion uses report order, which can differ from
-request order in parallel runs.
+return unknown. For recorded runs with a complete set of step start times, warm-up exclusion
+uses those timestamps, with report order for ties. Otherwise it uses report order
+for the whole operation, which can differ from parallel execution order.
+Background and nested helper calls are listed separately and excluded from
+budgets. The latest run in each trend group shows up to 500 HTTP samples.
+An opted-in complete recording can supply missing timings for an unambiguous
+top-level method step. Duplicate or incomplete recordings cannot supply them.

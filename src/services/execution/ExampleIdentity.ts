@@ -143,8 +143,10 @@ export function exampleIdentities(
 // source coordinates because calls can add arbitrarily many nested steps.
 export function reviewedSteps(source: string | undefined) {
     const lines = new Map<number, number[]>();
-    if (source === undefined) return lines;
+    const setup = new Set<number>();
+    if (source === undefined) return {lines,setup};
     const parsed = parseFeature(source);
+    for(const step of parsed.background?.steps??[])setup.add(step.line);
     for (const s of parsed.scenarios) {
         const steps = [...(parsed.background?.steps ?? []), ...s.steps].map((t) => t.line);
         if (!s.isOutline) lines.set(s.startLine, steps);
@@ -154,5 +156,5 @@ export function reviewedSteps(source: string | undefined) {
                 lines.set(row.header, steps);
             }}
     }
-    return lines;
+    return {lines,setup};
 }

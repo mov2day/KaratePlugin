@@ -231,8 +231,9 @@ export class KarateTestController {
         events?: [number, string][]
     ) {
         const native = this.controller.createTestRun(request);
-        const run = events ? new Proxy(native, {
-            get(target, key) {
+        const run = events ? new Proxy({} as vscode.TestRun, {
+            get(_target, key) {
+                const target = native;
                 const method = Reflect.get(target, key);
                 if (typeof method !== 'function') {return method;}
                 return (...args: unknown[]) => {

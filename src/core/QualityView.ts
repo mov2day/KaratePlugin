@@ -50,6 +50,39 @@ function chart(title: string, points: Point[], unit = '%', color = 'var(--vscode
     );
 }
 
+function sampleTable(record: RunRecord) {
+    const samples = record.samples ?? [];
+    if (!samples.length) return '';
+    const choice = (v: string | undefined, options: string[]) => (v && options.includes(v) ? v : 'unknown');
+    const rows = samples.slice(-500).map((s) => {
+        const phase = s.setup ? 'setup or helper' : s.warmup ? 'warm-up' : 'scenario';
+        const cells = [
+            label(s.operation),
+            choice(s.source, ['loopback', 'remote']),
+            phase,
+            choice(s.provenance, ['karate-http', 'report', 'recorder']),
+            Number.isInteger(s.status) ? s.status : 'unknown',
+            choice(s.transport, ['response', 'timeout']),
+            choice(s.verdict, ['passed', 'failed', 'skipped']),
+            Number.isFinite(s.duration) ? s.duration : 'unknown',
+            s.setup || s.warmup || s.source === 'unknown' || s.outcome !== 'success' || !Number.isFinite(s.duration)
+                ? 'excluded'
+                : 'included',
+        ];
+        return '<tr>' + cells.map((c) => '<td>' + c + '</td>').join('') + '</tr>';
+    });
+    return (
+        '<details><summary>Latest run · HTTP samples · last ' +
+        rows.length +
+        ' of ' +
+        samples.length +
+        '</summary>' +
+        '<table><thead><tr><th>Operation</th><th>Target</th><th>Phase</th><th>Timing source</th><th>HTTP</th><th>Transport</th><th>Scenario</th><th>ms</th><th>Budget</th></tr></thead><tbody>' +
+        rows.join('') +
+        '</tbody></table></details>'
+    );
+}
+
 export function qualityView(records: RunRecord[], history: unknown) {
     const groups = new Map<string, RunRecord[]>();
     const mutations = new Map<string, Point[]>();
@@ -97,12 +130,14 @@ export function qualityView(records: RunRecord[], history: unknown) {
             runs.map((r) => ({ at: r.timestamp, value: metric(r) }));
         const timings = runs.map((r) => distributions(r.samples ?? []));
         const operations = new Map<string, string>();
-        for (const row of timings.flat())
-            {if (row.source !== 'unknown')
-                {operations.set(
+        for (const row of timings.flat()) {
+            if (row.source !== 'unknown') {
+                operations.set(
                     JSON.stringify([row.operation, row.source]),
                     label(row.operation) + ' · ' + (row.source === 'loopback' ? 'local' : 'remote'),
-                );}}
+                );
+            }
+        }
         const charts = [
             chart(
                 'Scenarios passed',
@@ -142,11 +177,13 @@ export function qualityView(records: RunRecord[], history: unknown) {
                 runs.length +
                 ' runs</summary><section>' +
                 charts.join('') +
-                '</section></details>',
+                '</section>' +
+                sampleTable(runs[runs.length - 1]) +
+                '</details>',
         );
     }
-    if (mutations.size)
-        {sections.push(
+    if (mutations.size) {
+        sections.push(
             '<h2>Passing mutation baselines</h2><p>Each scope is independent. Inconclusive mutations are excluded from the denominator.</p><section>' +
                 [...mutations]
                     .map(([scope, points]) =>
@@ -159,7 +196,8 @@ export function qualityView(records: RunRecord[], history: unknown) {
                     )
                     .join('') +
                 '</section>',
-        );}
+        );
+    }
     return `<!doctype html><html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
     <style>body{max-width:1080px;margin:2rem auto;padding:0 2rem}h1{font-weight:500}p,td{color:var(--vscode-descriptionForeground)}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;margin:1rem 0}article{border:1px solid var(--vscode-panel-border);padding:18px;border-radius:6px}strong{font-size:26px;font-weight:500}svg{display:block;width:100%;height:100px;margin:12px 0}summary{cursor:pointer;padding:9px 0}h3{margin:0 0 12px}table{width:100%;font-variant-numeric:tabular-nums}td:last-child{text-align:right}</style></head>
     <body><h1>Quality trends</h1><p>Latest 30 observations per series, oldest first. Gray marks indicate missing evidence. Excluded records · ${excluded}</p>${sections.join('') || '<p>Run a selective regression or save a comparable mutation baseline to begin.</p>'}</body></html>`;

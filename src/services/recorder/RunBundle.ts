@@ -62,6 +62,7 @@ export interface RecordedRuntime {
     name: string;
     file: string;
     line?: number;
+    exampleIndex?: number;
     tags: string[];
     depth: number;
     called: boolean;
@@ -159,6 +160,7 @@ function toRuntime(value: unknown): RecordedRuntime | undefined {
         name: str(value.name),
         file: str(value.file),
         line: num(value.line),
+        exampleIndex: num(value.exampleIndex),
         tags: (Array.isArray(value.tags) ? value.tags : []).map(String),
         depth: num(value.depth) ?? 0,
         called: value.called === true,

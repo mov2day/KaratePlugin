@@ -14,6 +14,7 @@ import { ProcessResult } from './ProcessRunner';
 import { ConfigDiscovery } from './ConfigDiscovery';
 import { karateV2Preflight } from './KarateV2Preflight';
 import { RUN_BUNDLE_FILE, karateSupportsRecorder, planBuildToolRecorder } from '../recorder/RunRecorder';
+import { attachRecordedTimings } from '../recorder/RecordedTiming';
 import { readRunBundle } from '../recorder/RunBundle';
 import { missingFromReport } from './ReportCompleteness';
 import { UnreadableResults, invalidReport, missingReport } from './MissingReport';
@@ -211,6 +212,7 @@ export class TestExecutor {
                 scenario.line = options.scenarioLine;
             }
 
+            if (bundle) {attachRecordedTimings(parsedResult, bundle, reviewed);}
             // Build final result
             const duration = Date.now() - startTime;
             const result: TestExecutionResult = {

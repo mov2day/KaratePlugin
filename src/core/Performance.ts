@@ -13,6 +13,8 @@ export interface Sample {
     provenance?: 'karate-http' | 'recorder' | 'report';
     resolution?: 'literal' | 'contract' | 'unresolved';
     warmup?: boolean;
+    setup?: boolean;
+    order?: 'recorder' | 'report';
 }
 
 export function distributions(samples: Sample[]) {
@@ -25,7 +27,7 @@ export function distributions(samples: Sample[]) {
     }
     return [...groups.values()].map((group) => {
         const values = group
-            .filter((s) => !s.warmup && s.outcome === 'success' && s.duration !== undefined)
+            .filter((s) => !s.setup && !s.warmup && s.outcome === 'success' && s.duration !== undefined)
             .map((s) => s.duration!);
         return {
             service: group[0].service,
@@ -35,6 +37,7 @@ export function distributions(samples: Sample[]) {
             timeouts: group.filter((s) => s.outcome === 'timeout').length,
             failed: group.filter((s) => s.outcome === 'failed' || s.outcome === 'timeout').length,
             missing: group.filter((s) => s.duration === undefined).length,
+            setup: group.filter((s) => s.setup).length,
             warmups: group.filter((s) => s.warmup).length,
             ...latency(values),
         };
@@ -44,7 +47,7 @@ export function distributions(samples: Sample[]) {
 export function measurements(samples: Sample[]) {
     const groups = new Map<string, { service: string; operation: string; values: number[] }>();
     for (const sample of samples) {
-        if (!sample.service || sample.source === 'unknown') continue;
+        if (sample.setup || !sample.service || sample.source === 'unknown') continue;
         const key = JSON.stringify([sample.service, sample.operation]);
         const group = groups.get(key) ?? {
             service: sample.service,

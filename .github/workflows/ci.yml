@@ -83,20 +83,24 @@ jobs:
           cache: npm
       - run: npm ci
       - uses: actions/setup-java@v4
-        if: runner.os == 'Linux'
         with:
           distribution: temurin
           java-version: 21
           cache: maven
           cache-dependency-path: scripts/fixtures/classic-load-pom.xml
       - name: Fetch pinned runtime for installed row checks
-        if: runner.os == 'Linux'
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download v2.1.4 --repo karatelabs/karate --pattern 'karate-2.1.4.jar' --dir "$RUNNER_TEMP"
-          echo "1f743f4acc56526b39bd88c84bfe4491c46d5e94f4ab5a38c437c9400dbc2488  $RUNNER_TEMP/karate-2.1.4.jar" | sha256sum -c -
-          echo "KARATE_TEST_JAR=$RUNNER_TEMP/karate-2.1.4.jar" >> "$GITHUB_ENV"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const file = require('node:path').join(process.env.RUNNER_TEMP, 'karate-2.1.4.jar');
+          const hash = require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+          if (hash !== '1f743f4acc56526b39bd88c84bfe4491c46d5e94f4ab5a38c437c9400dbc2488') throw Error('Karate JAR digest mismatch');
+          fs.appendFileSync(process.env.GITHUB_ENV, 'KARATE_TEST_JAR=' + file + '\n');
+          NODE
       - name: Fetch previous release for upgrade and rollback
         if: runner.os == 'Linux' && matrix.editor == '1.108.2'
         env:

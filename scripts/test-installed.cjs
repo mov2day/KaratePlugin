@@ -34,7 +34,7 @@ async function main() {
     }
     console.log('Installed test candidate SHA-256', actual);
     const version = process.env.KW_TEST_EDITOR || '1.108.2';
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kw-'));
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kw-')));
     const ws = path.join(dir, 'sample');
     const probe = path.join(dir, 'probe');
     fs.mkdirSync(ws);

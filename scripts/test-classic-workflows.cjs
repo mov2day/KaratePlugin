@@ -1174,3 +1174,24 @@ test('operation identity prefers literal paths and rejects route collisions and 
     readKarateTiming(step,[{mime_type:'text/plain',data:Buffer.from('response time in milliseconds: 0').toString('base64')}]);
     assert.equal(exchangeFor(step),undefined);
 });
+test('recorder warm-up uses execution order and excludes setup from budgets and private table labels',()=>{
+    const {runtimeHttp,setupHttp}=require('../out/core/HttpEvidence');
+    const {measurements}=require('../out/core/Performance');
+    const {qualityView}=require('../out/core/QualityView');
+    const steps=[1,4,2,3].map(at=>{
+        const s={line:at,status:'passed'};
+        runtimeHttp.set(s,{url:'https://example.test/items',method:'GET',status:200,duration:at,startedAt:at,provenance:'recorder'});
+        return s;
+    });
+    setupHttp.add(steps[0]);
+    const entry=recordRun({id:'run',timestamp:42,status:'success',summary:{totalScenarios:1,failed:0},features:[
+        {relativePath:'x',scenarios:[{line:1,status:'passed',steps}]}
+    ]},'scope',['["x",1]'],false,s=>s,s=>s,1);
+    assert.deepEqual(entry.samples.map(s=>s.warmup),[false,false,true,false]);
+    assert.deepEqual(measurements(entry.samples)[0].values,[4,3]);
+    entry.samples[0].provenance='<script>PRIVATE';
+    const html=qualityView([entry],[]);
+    assert.match(html,/HTTP samples · last 4 of 4/);
+    assert.match(html,/setup or helper/);
+    assert.doesNotMatch(html,/PRIVATE|example.test|<script/);
+});
