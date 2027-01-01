@@ -20,6 +20,7 @@ export interface RunRecord {
     revision?: string;
     inputs?: string;
     samples?: Sample[];
+    captures?: string[];
     recorder?: Corroboration;
 }
 
@@ -36,6 +37,7 @@ export function recordRun(
     const actual: Evidence['actual'] = [];
     const failures: RunRecord['failures'] = [];
     const samples: Sample[] = [];
+    const captures: string[] = [];
     const order = new Map<string, { sample: Sample; at?: number }[]>();
     const seen = new Set<string>();
     const allowed = new Set(expected);
@@ -57,6 +59,10 @@ export function recordRun(
                 incomplete = true;
             }
             for (const step of scenario.steps) {
+                const verb = /^method\s+(\w+)\s*$/i.exec(step.text)?.[1];
+                if (verb && step.line && !setupHttp.has(step) && !step.keyword?.startsWith('>')) {
+                    captures.push(hash(JSON.stringify([file, scenario.line, step.line, verb.toLowerCase()])));
+                }
                 const http = exchangeFor(step);
                 if (!http) continue;
                 let source: Sample['source'] = 'unknown';
@@ -183,6 +189,7 @@ export function recordRun(
         incomplete,
         failures,
         samples,
+        captures,
         evidence: {
             version: 1,
             expected,

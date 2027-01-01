@@ -470,8 +470,20 @@ export class LocalMock {
         }
         if (generation !== this.generation) return stop(409);
         let key = parts.map(encodeURIComponent).join('/');
-        if (route.method === 'post' && data?.id !== undefined) {
-            key += '/' + encodeURIComponent(String(data.id));
+        let stored = data;
+        if (route.method === 'post') {
+            const id = route.body?.id ?? data?.id;
+            const itemRoutes = this.routes.filter(r => r.method === 'get' && r.parts.length === route.parts.length + 1 &&
+                r.parts.slice(0,-1).every((part,i) => part === route.parts[i]) && /^\{[^}]+\}$/.test(r.parts[r.parts.length-1]));
+            if (id !== undefined || itemRoutes.length) {
+                if ((typeof id !== 'string' && !Number.isSafeInteger(id)) || !String(id).trim() ||
+                    ['.','..'].includes(String(id)) || /[\\/]/.test(String(id)) ||
+                    (raw && (!data || typeof data !== 'object' || Array.isArray(data)))) return stop(422);
+                key += '/' + encodeURIComponent(String(id));
+                if (this.state.has(key)) return stop(409);
+                stored = { ...(route.body && typeof route.body === 'object' ? route.body : {}), ...data, id };
+                if (itemRoutes.some(r => r.responseValidator && !r.responseValidator(stored))) return stop(422);
+            }
         }
         const body = route.method === 'get' && this.state.has(key) ? this.state.get(key) : route.body;
         if (route.method === 'get' && this.deleted.has(key)) return stop(404);
@@ -482,11 +494,11 @@ export class LocalMock {
             }
             this.state.delete(key);
             this.deleted.add(key);
-        } else if (['post', 'put', 'patch'].includes(route.method) && raw) {
+        } else if (['post', 'put', 'patch'].includes(route.method) && (raw || stored !== undefined)) {
             if (this.state.size >= 1000 && !this.state.has(key)) {
                 return stop(507);
             }
-            this.state.set(key, route.method === 'patch' ? { ...(this.state.get(key) as object), ...data } : data);
+            this.state.set(key, route.method === 'patch' ? { ...(this.state.get(key) as object), ...data } : stored);
             this.deleted.delete(key);
         } else if (this.deleted.has(key)) {
             return stop(404);

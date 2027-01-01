@@ -1261,7 +1261,7 @@ async function regression(
 export function registerClassic(context: vscode.ExtensionContext, facts: WorkspaceFactsService, runner: TestExecutor) {
     context.subscriptions.push(
         { dispose: cancelJobs },
-        TestExecutor.observe((options, properties) => captureRun(context, facts, options, properties)),
+        TestExecutor.observe((options, properties) => captureRun(context, facts, options, properties, stage => TestExecutor.traceEvidence(stage))),
     );
     const interrupted = context.workspaceState.keys().filter((key) => key.startsWith('classic.pending.'));
     if (interrupted.length) {
@@ -1777,6 +1777,7 @@ async function maintenance(context: vscode.ExtensionContext, root: string, facts
             data: 'Extract JSON',
             xml: 'Extract XML',
             examples: 'Extract repeated Examples tables',
+            request: 'Extract repeated GET and two response bindings',
             helper: 'Extract identical setup',
             parameterized: 'Extract parameterized setup',
         }[p.kind],
@@ -1920,7 +1921,12 @@ async function maintenance(context: vscode.ExtensionContext, root: string, facts
         return;
     }
     if (!valid() || after.getText() !== updated) {
-        throw Error();
+        const retry = await ui.showWarningMessage('Preview expired. Save changes before rebuilding.', 'Rebuild preview');
+        if (retry && !doc.isDirty && !doc.isClosed) {
+            await ui.showTextDocument(doc);
+            await maintenance(context,root,facts);
+        }
+        return;
     }
     const edit = new vscode.WorkspaceEdit();
     edit.createFile(target, { overwrite: false, ignoreIfExists: false });

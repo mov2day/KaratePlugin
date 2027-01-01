@@ -207,7 +207,7 @@ export async function runWorkspace(folder: string, options: Options) {
                             // Preserve duplicate mutations but ignore traversal order, values and replay outcomes.
                             mutations: report.rows.map(row => JSON.stringify([row.path, row.operation, row.category])).sort()
                         }));
-                        entries.push({ file, line, report });
+                        entries.push({ file, line, scenarioLine: scenario.line + 1, verb: methodVerb(scenario.steps[frame.index].text), report });
                     }
                 });
             } catch {

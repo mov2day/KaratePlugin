@@ -475,3 +475,20 @@ Generated build and report folders are excluded from this scan.
 Mutation hints show survivors and inconclusive changes at the first captured
 request, per-assertion catches and errors, and skipped checks at their source
 lines. Editing or closing the source clears the hints and invalidates its draft.
+
+### Capture ownership and recovery
+
+Mutation floors on a test run require matching project, revision, scenario IDs
+and HTTP capture sites (method line and verb). A replay from a sibling feature,
+an overlapping subset or an older record without this information cannot
+supply the score. Run the same selection again to collect matching evidence.
+
+Mock Studio uses the response ID for a create operation, falling back to the
+submitted ID. Submitted fields override response defaults in the stored
+resource. A duplicate create returns 409. An item route without a usable
+identity returns 422 on create.
+
+Maintenance Studio can extract a repeated GET with a literal path, optional
+path argument, status and two direct response bindings. Each caller makes its
+own request. Review the helper and caller changes together. If the preview
+expires, save any edits and choose **Rebuild preview** to select a fresh proposal.

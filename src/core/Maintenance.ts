@@ -3,7 +3,7 @@ import { staticExamples, tableCells } from './ScenarioManifest';
 import { parseFeature, Step } from '../generation/quality/FeatureParser';
 
 interface Proposal {
-    kind: 'helper' | 'data' | 'xml' | 'parameterized' | 'examples';
+    kind: 'request' | 'helper' | 'data' | 'xml' | 'parameterized' | 'examples';
     content: string;
     replacements: { line: number; text: string }[];
 }
@@ -95,6 +95,45 @@ function exampleGroups(source: string, stem: string): Proposal[] {
         groups.set(content, group);
     }
     return [...groups.values()].filter((g) => g.replacements.filter((r) => r.text).length >= 2);
+}
+
+// A scoped call has its own HTTP builder. Re-establish a static URL and
+// explicitly return both values. Never cache or coalesce a request.
+function requestGroups(source: string, stem: string): Proposal[] {
+    if (/\b(?:classicSetup|classicPath|classicUrl)\b/.test(source)) return [];
+    const feature = parseFeature(source);
+    const groups = new Map<string, Proposal>();
+    const background = feature.background?.steps ?? [];
+    if (background.some(s=>!/^(?:url |def )/.test(s.text))) return [];
+    for (const scenario of feature.scenarios) {
+        if (scenario.ignored || scenario.isOutline) continue;
+        const steps = scenario.steps;
+        const at = steps.findIndex(s=>/^path /.test(s.text));
+        if (at < 0 || steps.length < at+5 || steps.slice(0,at).some(s=>!/^url /.test(s.text) && !literal(s))) continue;
+        const block = steps.slice(at,at+5);
+        if (block.some((s,i)=>s.line !== block[0].line+i || s.doc.length || sensitive.test(s.text))) continue;
+        const [pathStep,method,status,...outputs] = block;
+        if (!/^method get$/i.test(method.text) || !/^status [1-5]\d\d$/.test(status.text)) continue;
+        const path = /^path\s+(['"][\w./-]+['"])(?:\s*,\s*('[\w.-]+'|"[\w.-]+"|\d+|[a-zA-Z_]\w*))?$/.exec(pathStep.text);
+        if (!path || path[1][0] !== path[1].slice(-1)) continue;
+        const url = [...background,...steps.slice(0,at)].filter(s=>/^url /.test(s.text)).pop()?.text;
+        if (url && (!/^url (?:[a-zA-Z_]\w*|'https?:\/\/[\w.:/-]+'|"https?:\/\/[\w.:/-]+")$/.test(url) || sensitive.test(url))) continue;
+        const names = outputs.map(s=>/^def\s+([a-zA-Z_]\w*)\s*=\s*response(?:\.\w+)+$/.exec(s.text)?.[1]);
+        if (!names[0] || !names[1] || names[0]===names[1] || names.some(n=>/^(?:response\w*|karate|__.*)$/.test(n!))) continue;
+        if (steps.slice(at+5).some(s=>/\b(?:response\w*|request|callonce|eval|configure)\b/.test(s.text) ||
+            names.some(n=>new RegExp('^def\\\\s+'+n+'\\\\s*=').test(s.text)))) continue;
+        const arg = path[2];
+        const content = ['@ignore','Feature: Shared request','Scenario: Read setup',
+            ...(url ? ['* '+url] : []),'* path '+path[1]+(arg ? ', classicPath' : ''),
+            ...block.slice(1).map(s=>'* '+s.text),''].join('\n');
+        const group = groups.get(content) ?? {kind:'request',content,replacements:[] as Proposal['replacements']};
+        const value = arg && /^[a-zA-Z_]/.test(arg) ? "'#("+arg+")'" : arg;
+        const call = "* def classicSetup = call read('this:"+stem+"-setup.feature')" + (arg ? ' { classicPath: '+value+' }' : '');
+        const replacement = [call,'','',...names.map(n=>'* def '+n+' = classicSetup.'+n)];
+        block.forEach((s,i)=>group.replacements.push({line:s.line,text:replacement[i]}));
+        groups.set(content,group);
+    }
+    return [...groups.values()].filter(g=>g.replacements.length>=10);
 }
 
 export function proposals(source: string, stem: string) {
@@ -226,6 +265,7 @@ export function proposals(source: string, stem: string) {
     }
     const exact = [...groups.values()].filter((g) => g.replacements.length >= (g.kind === 'helper' ? 4 : 2));
     return [
+        ...requestGroups(source,stem),
         ...exact,
         ...exampleGroups(source, stem),
         ...[...variants.values()].filter((v) => v.values.size > 1).map((v) => v.proposal),
@@ -522,6 +562,12 @@ export function compareTransform(before: string, after: string, proposal: Propos
     };
     const left = parse(before),
         right = parse(after);
+    if (proposal.kind === 'request') {
+        const stem = /read\('this:([\w-]+)-setup\.feature'\)/.exec(proposal.replacements[0]?.text)?.[1];
+        const equivalent = !!stem && requestGroups(before,stem).some(p =>
+            JSON.stringify(p) === JSON.stringify(proposal) && rewrite(before,p) === after);
+        return {equivalent, scenarios:left.scenarios, requests:left.requests, assertions:left.assertions};
+    }
     const allowed = proposals(before, 'preview').some(
         (p) =>
             p.content === proposal.content &&

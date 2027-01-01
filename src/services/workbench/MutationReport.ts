@@ -10,7 +10,7 @@ export interface Gates {
     maxDrop?: number;
     failOnPartial?: boolean;
 }
-export interface RunEntry { file: string; line: number; report?: MutationReport; error?: string }
+export interface RunEntry { file: string; line: number; scenarioLine?: number; verb?: string; report?: MutationReport; error?: string }
 interface Summary { scopeId: string; at: string; score: number | null; total: number; killed: number; inconclusive: number }
 
 const escape = (text: string) => [...text].filter(c => c >= ' ' || '\t\n\r'.includes(c)).join('')

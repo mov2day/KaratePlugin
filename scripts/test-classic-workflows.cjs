@@ -1410,3 +1410,105 @@ test('explicit missing bindings outrank unrelated feature edits and contrary att
     assert.equal(analysis.leads.find(l=>l.cause==='Configuration').confidence,'low');
     assert.doesNotMatch(JSON.stringify([failing,analysis]),/PRIVATE_MARKER/);
 });
+
+test('mutation gate requires exact scenario and method ownership',()=>{
+    const {digest}=require('../out/services/language/Contracts');
+    const {runGate}=require('../out/core/ClassicEvidence');
+    const {replayRecord}=require('../out/core/MutationEvidence');
+    const run=recordRun({id:'run',timestamp:10,status:'success',summary:{totalScenarios:1,failed:0},
+        features:[{relativePath:'orders.feature',scenarios:[{line:2,status:'passed',steps:[
+            {text:'method get',line:4,status:'passed'}]}]}]},'scope',[digest('["orders.feature",2]')],false,x=>x,digest);
+    run.snapshot={root:'root'};run.revision='rev';
+    const capture={file:'orders.feature',scenarioLine:2,line:4,verb:'get',report:{skipped:[],limited:false,
+        rows:[{path:'response.id',operation:'delete',category:'Structural',outcome:'Killed'}]}};
+    const check=entries=>{
+        const replay={...replayRecord('root','a'.repeat(64),entries,true,true,5),root:'root',revision:'rev'};
+        return evaluate(runGate([],run,[replay],{limits:{mutation:100}})).exit;
+    };
+    assert.equal(check([capture]),0);
+    for(const delta of [{file:'other.feature'},{scenarioLine:3},{line:5},{verb:'post'},{verb:undefined}])
+        assert.equal(check([{...capture,...delta}]),2);
+    assert.equal(check([capture,{...capture,line:7}]),2);
+    assert.equal(check([capture,capture]),2);
+});
+
+test('server-assigned mock identity round-trips the submitted representation and isolates sessions',async t=>{
+    const route=(code,body)=>({responses:{[code]:{content:{'application/json':{example:body}}}}});
+    const routes=mockRoutes({paths:{'/orders':{post:route(201,{id:999,state:'created'})},
+        '/orders/{id}':{get:route(200,{id:999,state:'default'}),patch:route(200,{}),delete:{responses:{204:{}}}}}});
+    const a=new LocalMock(routes),b=new LocalMock(routes);
+    t.after(()=>{a.dispose();b.dispose()});
+    const base=await a.start(),other=await b.start();
+    const send=(method,url,state)=>fetch(url,{method,headers:{'content-type':'application/json'},body:JSON.stringify({state})});
+    const created=await send('POST',base+'/orders','shipped');
+    assert.equal(created.status,201);
+    const key='/orders/'+(await created.json()).id;
+    const read=async root=>(await fetch(root+key)).json();
+    assert.deepEqual(await read(base),{id:999,state:'shipped'});
+    assert.equal((await read(other)).state,'default');
+    assert.equal((await send('POST',base+'/orders','duplicate')).status,409);
+    await send('PATCH',base+key,'updated');
+    assert.equal((await read(base)).state,'updated');
+    await fetch(base+key,{method:'DELETE'});
+    assert.equal((await fetch(base+key)).status,404);
+    a.reset();assert.equal((await read(base)).state,'default');
+});
+
+test('scoped request extraction preserves real GET count, parameters and both outputs',{skip:!process.env.KARATE_TEST_JAR},async t=>{
+    const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
+    const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'kw-get-'));
+    const hits=[];
+    const server=http.createServer((req,res)=>{
+        hits.push(req.url);res.setHeader('content-type','application/json');
+        res.end(JSON.stringify({id:req.url.split('/').pop(),state:'ready'}));
+    });
+    t.after(()=>{server.close();fs.rmSync(dir,{recursive:true,force:true})});
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const source=['Feature: shipments','Background:',"* url 'http://127.0.0.1:"+server.address().port+"'",
+        ...[1,2].flatMap(n=>['Scenario: order '+n,"Given path 'orders', "+n,'When method get','Then status 200',
+            '* def id = response.id','* def state = response.state',"* match id == '"+n+"'","* match state == 'ready'"])].join('\n');
+    const proposal=proposals(source,'orders').find(p=>p.kind==='request');
+    assert.ok(proposal);
+    const updated=rewrite(source,proposal);
+    assert.ok(require('../out/core/Maintenance').compareTransform(source,updated,proposal).equivalent);
+    for(const bad of [source.replace('200','404'),source.replace('method get','method post'),source.replace('orders\', 1','orders\', nextId()')])
+        assert.equal(proposals(bad,'orders').length,0);
+    for(const [i,text] of [source,updated].entries()){
+        fs.writeFileSync(path.join(dir,'orders.feature'),text);
+        if(i) fs.writeFileSync(path.join(dir,'orders-setup.feature'),proposal.content);
+        await require('node:util').promisify(require('node:child_process').execFile)('java',
+            ['-cp',path.resolve(process.env.KARATE_TEST_JAR),'com.intuit.karate.Main','--workdir',dir,'--output',path.join(dir,'run'+i),path.join(dir,'orders.feature')],{cwd:dir,timeout:60000});
+        assert.deepEqual(hits.splice(0).sort(),['/orders/1','/orders/2']);
+    }
+});
+
+test('cancellation and timeout clean up a detached host group after leader exit',{skip:process.platform!=='linux'},async t=>{
+    const {WorkbenchSession}=require('../out/services/workbench/WorkbenchSession');
+    const fs=require('node:fs'),path=require('node:path');
+    const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'kw-tree-'));
+    const wait=ms=>new Promise(r=>setTimeout(r,ms));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    for(const mode of ['cancel','timeout']){
+        const host=path.join(dir,mode),file=host+'.pid';
+        fs.writeFileSync(host,`#!/usr/bin/env node
+const code="process.on('SIGTERM',()=>{});require('fs').writeFileSync("+JSON.stringify(${JSON.stringify(file)})+",String(process.pid));setInterval(()=>{},1000)";
+require('child_process').spawn(process.execPath,['-e',code],{stdio:'ignore'});
+setInterval(()=>{},1000);
+`,{mode:0o755});
+        const session=WorkbenchSession.launch({javaPath:host,hostDir:dir,classpath:[],workDir:dir});
+        let pid;
+        try {
+            for(let i=0;i<100 && !fs.existsSync(file);i++) await wait(50);
+            pid=Number(fs.readFileSync(file,'utf8'));
+            assert.ok(pid>1);
+            if(mode==='cancel') session.cancel();
+            else await assert.rejects(session.request({cmd:'test'},50),e=>e.code==='timeout');
+            const alive=()=>fs.existsSync('/proc/'+pid+'/stat') && !fs.readFileSync('/proc/'+pid+'/stat','utf8').includes(') Z ');
+            for(let i=0;i<90 && alive();i++) await wait(50);
+            assert.equal(alive(),false);
+        } finally {
+            session.kill();
+            if(pid>1) try { process.kill(pid,'SIGKILL'); } catch {}
+        }
+    }
+});

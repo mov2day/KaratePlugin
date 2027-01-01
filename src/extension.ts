@@ -86,6 +86,7 @@ export async function activate(context: vscode.ExtensionContext) {
         executionTesting: executorHandle,
         explorerTesting: () => explorerHandle?.discoveredRows(),
         classicTesting: process.env.KW_CLASSIC_FIXTURE === '1' ? {
+            evidenceTrace: () => TestExecutor.evidenceTrace.slice(),
             runDecisions: (root: string) => {
                 const key = digest(root);
                 return retain(context.workspaceState.get<RunRecord[]>('classic.records.1.' + key, []), Date.now(), key)

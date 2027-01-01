@@ -3,7 +3,7 @@ import { Evidence, evaluate } from './Quality';
 
 interface Capture {
     file: string;
-    line: number;
+    line: number; scenarioLine?: number; verb?: string;
     error?: string;
     report?: {
         limited: boolean;
@@ -18,6 +18,7 @@ export interface ReplayRecord {
     evidence: Evidence;
     id: string;
     eligible: boolean;
+    owners?: { scenario: string; capture: string }[];
     revision?: string;
     root?: string;
 }
@@ -35,6 +36,7 @@ export function replayRecord(
     if (!/^[a-f0-9]{64}$/.test(scope) || !Number.isSafeInteger(timestamp)) throw Error('Invalid replay identity');
     const cohort = hash([root, scope]);
     const expected: string[] = [];
+    const owners: NonNullable<ReplayRecord['owners']> = [];
     const actual: Evidence['actual'] = [];
     const mutations: NonNullable<Evidence['mutations']> = [];
     let incomplete = !verified;
@@ -47,6 +49,12 @@ export function replayRecord(
         return hash([id, ordinal]);
     }
     for (const entry of entries) {
+        if (entry.verb && Number.isSafeInteger(entry.scenarioLine) && entry.scenarioLine! > 0) {
+            owners.push({
+                scenario: 'sha256:' + hash([entry.file, entry.scenarioLine]),
+                capture: 'sha256:' + hash([entry.file, entry.scenarioLine, entry.line, entry.verb.toLowerCase()]),
+            });
+        }
         const capture = unique([cohort, entry.file, entry.line]);
         expected.push(capture);
         if (entry.error || !entry.report) {
@@ -67,7 +75,7 @@ export function replayRecord(
     incomplete ||= !mutations.some((m) => m.result !== 'inconclusive');
     const evidence: Evidence = { version: 1, cohort, expected, actual, mutations, incomplete, infrastructure };
     const decision = evaluate(evidence);
-    return { timestamp, evidence, id: hash([timestamp, decision.evidenceId]), eligible: passed && decision.exit === 0 };
+    return { timestamp, evidence, owners: owners.length === entries.length ? owners : undefined, id: hash([timestamp, decision.evidenceId]), eligible: passed && decision.exit === 0 };
 }
 
 export function replayGate(records: ReplayRecord[], selected: ReplayRecord) {

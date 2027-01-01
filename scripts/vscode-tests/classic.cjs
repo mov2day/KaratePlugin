@@ -39,7 +39,7 @@ exports.run = async function () {
         assert.deepEqual(events.sort((a,b)=>a[0]-b[0]), [[0,'passed'],[11,'passed'],[12,'passed'],[14,'passed']]);
         assert.deepEqual(await api.classicTesting.runExplorer(feature,12),[[12,'passed']]);
         const recorded = api.classicTesting.runDecisions(folder.uri.fsPath);
-        assert.equal(recorded.length,3);
+        assert.equal(recorded.length,3,JSON.stringify(api.classicTesting.evidenceTrace()));
         assert.deepEqual(recorded.map(r=>r.decision.observed).sort(),[1,1,3]);
         assert.ok(recorded.every(r=>r.origin==='editor' && r.decision.exit===0 && r.stored===r.decision.decisionId));
         assert.deepEqual(api.classicTesting.runDecisions(root.uri.fsPath),[]);

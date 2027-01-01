@@ -26,6 +26,11 @@ import { pruneRecordings } from '../recorder/RunHistory';
  * Coordinates different execution modes and parsers
  */
 export class TestExecutor {
+    static readonly evidenceTrace: string[] = [];
+    static traceEvidence(stage: string) {
+        this.evidenceTrace.push(stage);
+        if (this.evidenceTrace.length > 64) this.evidenceTrace.shift();
+    }
     private static observer?: (options:TestExecutionOptions,properties:Record<string,string>) =>
         ReturnType<typeof import('../RunLedger').captureRun>;
     static observe(observer:NonNullable<typeof TestExecutor.observer>){
@@ -57,8 +62,11 @@ export class TestExecutor {
         }, async () => {
             let capture: Awaited<ReturnType<typeof import('../RunLedger').captureRun>>;
             if (!batch && TestExecutor.observer) {
-                try { capture = await TestExecutor.observer(options, runtimeSystemProperties); }
-                catch { logger.warn('Quality evidence unavailable. Check the project index, saved dependencies and gate settings.'); }
+                try {
+                    capture = await TestExecutor.observer(options, runtimeSystemProperties);
+                    TestExecutor.traceEvidence(capture ? 'captured' : 'unsupported root');
+                }
+                catch (error) { TestExecutor.traceEvidence('capture failed ' + (error instanceof Error ? error.name : 'unknown')); logger.warn('Quality evidence unavailable. Check the project index, saved dependencies and gate settings.'); }
             }
             if (vscode.workspace.isTrusted === false) { throw Error('Workspace trust changed before launch'); }
             if (cancellationToken?.isCancellationRequested) { throw new vscode.CancellationError(); }
@@ -66,8 +74,8 @@ export class TestExecutor {
                 exactExample, preserveInterrupted || !!capture, bindings, capture?.reviewed));
             logger.info('Karate execution ' + result.status + ' · ' + result.summary.totalScenarios + ' scenarios');
             if (capture) {
-                try { await capture.finish(result, !!cancellationToken?.isCancellationRequested); }
-                catch { logger.warn('Quality history unavailable. Original run results preserved.'); }
+                try { await capture.finish(result, !!cancellationToken?.isCancellationRequested); TestExecutor.traceEvidence("saved"); }
+                catch (error) { TestExecutor.traceEvidence('save failed ' + (error instanceof Error ? error.name : 'unknown')); logger.warn('Quality history unavailable. Original run results preserved.'); }
             }
             if (!preserveInterrupted && cancellationToken?.isCancellationRequested) { throw new vscode.CancellationError(); }
             return result;

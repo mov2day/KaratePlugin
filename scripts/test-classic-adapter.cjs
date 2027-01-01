@@ -29,7 +29,7 @@ const vscode = {
         textDocuments: [],
         getConfiguration: () => ({
             get: (k, d) =>
-                k === 'jarPath' && process.env.KARATE_TEST_JAR
+                k === 'classic.gates' ? new Proxy({}, {}) : k === 'jarPath' && process.env.KARATE_TEST_JAR
                     ? p.resolve(process.env.KARATE_TEST_JAR)
                     : k === 'defaultBuildTool'
                       ? 'cli'

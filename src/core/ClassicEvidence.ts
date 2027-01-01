@@ -32,6 +32,15 @@ export function gatePolicy(value: unknown): GatePolicy {
 
 // Joins are confined to one root and source revision. Replay and execution
 // retain independent denominators. Only the replay baseline supplies a score.
+function ownsSelection(run: RunRecord, replay: ReplayRecord) {
+    if (!run.captures?.length || !replay.owners?.length || replay.owners.length !== replay.evidence.expected.length) return false;
+    const scenarios = new Set(replay.owners.map(o => o.scenario));
+    const captures = new Set(replay.owners.map(o => o.capture));
+    return scenarios.size === run.evidence.expected.length && run.evidence.expected.every(id => scenarios.has(id)) &&
+        captures.size === replay.owners.length && captures.size === run.captures.length &&
+        new Set(run.captures).size === captures.size && run.captures.every(id => captures.has(id));
+}
+
 export function runGate(
     records: RunRecord[],
     run: RunRecord,
@@ -46,7 +55,7 @@ export function runGate(
             ? replays
                   .filter(
                       (r) =>
-                          r.root === run.snapshot!.root && r.revision === run.revision && r.timestamp <= run.timestamp,
+                          r.root === run.snapshot!.root && r.revision === run.revision && r.timestamp <= run.timestamp && ownsSelection(run,r),
                   )
                   .sort((a, b) => b.timestamp - a.timestamp)[0]
             : undefined;
@@ -54,7 +63,7 @@ export function runGate(
         replay && !replay.evidence.infrastructure && !replay.evidence.incomplete && evaluate(replay.evidence).exit < 2;
     const mutation = verified
         ? replayGate(
-              replays.filter((r) => r.root === run.snapshot!.root),
+              replays.filter((r) => r.root === run.snapshot!.root && ownsSelection(run,r)),
               replay,
           )
         : undefined;

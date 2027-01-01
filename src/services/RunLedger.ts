@@ -16,7 +16,7 @@ import { snapshot, coverageView } from './ProjectSnapshot';
 import { readExecutionSettings } from './execution/ExecutionSettings';
 
 export const policyFor = (root: string) =>
-    gatePolicy(vscode.workspace.getConfiguration('karateDsl', vscode.Uri.file(root)).get('classic.gates', {}));
+    gatePolicy(JSON.parse(JSON.stringify(vscode.workspace.getConfiguration('karateDsl', vscode.Uri.file(root)).get('classic.gates', {}))));
 
 // Serialize read-modify-write operations, including pins changed while another run finishes.
 const pending = new Map<string, Promise<void>>();
@@ -117,6 +117,7 @@ export async function captureRun(
     facts: WorkspaceFactsService,
     options: TestExecutionOptions,
     properties: Record<string, string>,
+    trace: (stage: string) => void = () => undefined,
 ) {
     const targets = Array.isArray(options.target) ? options.target : [options.target];
     const absolute = targets.map((f) => path.resolve(options.workingDirectory ?? '', f));
@@ -127,8 +128,10 @@ export async function captureRun(
     if (absolute.some((f) => vscode.workspace.getWorkspaceFolder(vscode.Uri.file(f))?.uri.fsPath !== root)) {
         throw Error('Mixed roots');
     }
+    trace('root ' + digest(root).slice(7,15));
     await facts.ready;
     const index = snapshot(facts, root);
+    trace('index ' + index.features.length);
     const directories = options.type === 'folder' || options.type === 'tags';
     const names = absolute.map(relative);
     const selected = index.features.filter((f) =>
@@ -160,7 +163,9 @@ export async function captureRun(
             facts,
         );
     const inputs = scope();
+    trace('inputs ' + inputs.digest.slice(7,15));
     const policy = policyFor(root);
+    trace('policy');
     const settings = () => readExecutionSettings(absolute[0]);
     const runtime = digest(
         JSON.stringify([
@@ -209,6 +214,7 @@ export async function captureRun(
             } catch {
                 /* Deleted or dirty inputs invalidate the comparison. */
             }
+            trace(stale ? 'stale' : 'finish');
             const engine = result.options.buildTool ?? 'auto';
             const cohort = digest(
                 JSON.stringify(['editor', index.rootId, index.revision, inputs.digest, runtime, engine, expected]),
@@ -252,6 +258,7 @@ export async function captureRun(
                     current: !coverage.rows.some((row) => row.state === 'stale' || row.state === 'unknown'),
                 };
             }
+            trace('persistence');
             await saveRun(context, root, record, policy, stale);
         },
     };

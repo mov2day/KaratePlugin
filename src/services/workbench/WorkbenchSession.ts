@@ -58,7 +58,11 @@ export class WorkbenchSession {
         child.stdin?.on('error', () => undefined);
         child.on('error', error => this.onExit(new WorkbenchError(`Could not start Java: ${error.message}`, 'spawn')));
         this.closed = new Promise(resolve => child.once('close', () => {
-            clearTimeout(this.escalation);
+            // The leader may exit before a descendant that ignored SIGTERM.
+            if (this.escalation && child.pid) {
+                try { process.kill(-child.pid, 0); }
+                catch { clearTimeout(this.escalation); }
+            }
             this.onExit(new WorkbenchError('The Karate session ended.', 'exited'));
             resolve();
         }));
@@ -186,8 +190,12 @@ export class WorkbenchSession {
             if (process.platform !== 'win32' && pid) {
                 process.kill(-pid, 'SIGTERM');
                 this.escalation = setTimeout(() => {
+                    // A live leader with the same PID after exit belongs to a new group.
+                    if (this.child.exitCode !== null || this.child.signalCode !== null) {
+                        try { process.kill(pid, 0); return; } catch { /* leader is gone */ }
+                    }
                     try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
-                }, 2000).unref();
+                }, 2000);
             } else {
                 this.child.kill();
             }
