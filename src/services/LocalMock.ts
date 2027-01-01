@@ -18,14 +18,16 @@ function resolve<T>(spec: Spec, input: T): T {
             visited.has(ref) ||
             visited.size >= 32 ||
             Object.keys(value).length !== 1
-        )
-            {throw Error('Unsupported or cyclic local reference');}
+        ) {
+            throw Error('Unsupported or cyclic local reference');
+        }
         visited.add(ref);
         value = spec;
         for (const segment of decodeURIComponent(ref.slice(2)).split('/')) {
             const key = segment.replace(/~1/g, '/').replace(/~0/g, '~');
-            if (!value || typeof value !== 'object' || !Object.prototype.hasOwnProperty.call(value, key))
-                {throw Error('Missing local reference');}
+            if (!value || typeof value !== 'object' || !Object.prototype.hasOwnProperty.call(value, key)) {
+                throw Error('Missing local reference');
+            }
             value = (value as Record<string, unknown>)[key];
         }
         if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Invalid local reference');
@@ -248,6 +250,22 @@ export class LocalMock {
     get pendingFaults() {
         return [...this.faults.values()].map((f) => ({ ...f, ordinal: f.ordinal - (this.counts.get(f.route) ?? 0) }));
     }
+    private children = new Set<LocalMock>();
+    async withIsolatedSession<T>(run: (url: string) => Promise<T>): Promise<T> {
+        if (this.closed || this.expired) throw Error('Mock unavailable');
+        const child = new LocalMock(this.routes);
+        this.children.add(child);
+        try {
+            child.seedState(Object.fromEntries(this.seed));
+            for (const f of this.pendingFaults) child.inject(f);
+            const url = await child.start();
+            if (this.closed || !(await child.healthy())) throw Error('Mock stopped');
+            return await run(url);
+        } finally {
+            this.children.delete(child);
+            child.dispose();
+        }
+    }
     private expiry?: NodeJS.Timeout;
     get expired() {
         return !this.server.listening;
@@ -296,7 +314,10 @@ export class LocalMock {
         return 'http://127.0.0.1:' + address.port;
     }
     dispose() {
+        if (this.closed) return;
         this.closed = true;
+        for (const child of this.children) child.dispose();
+        this.children.clear();
         clearTimeout(this.expiry);
         for (const timer of this.timers) {
             clearTimeout(timer);

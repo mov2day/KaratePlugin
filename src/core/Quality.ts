@@ -207,6 +207,7 @@ export function evaluate(input: Evidence) {
         version: 1,
         evidenceId,
         decisionId,
+        cohort: input.cohort ? hash(input.cohort) : null,
         exit,
         expected: expected.length,
         observed: actual.length,
@@ -221,7 +222,13 @@ export function evaluate(input: Evidence) {
 export function reports(input: Evidence) {
     const decision = evaluate(input);
     // Only controlled labels and numeric observations leave the evaluator.
-    const provenance = 'Decision ' + decision.decisionId + ' Evidence ' + decision.evidenceId;
+    const provenance =
+        'Decision ' +
+        decision.decisionId +
+        ' Evidence ' +
+        decision.evidenceId +
+        ' Cohort ' +
+        (decision.cohort ?? 'unknown');
     const rows = decision.rules.map((r) => [r.id, r.result, r.actual ?? 'unknown', r.reason, r.threshold].join(' '));
     const cases = decision.rules.map((r, i) => {
         const tag = r.result === 'failed' ? 'failure' : 'error';
@@ -258,6 +265,8 @@ export function reports(input: Evidence) {
             decision.decisionId +
             '"/><property name="evidence" value="' +
             decision.evidenceId +
+            '"/><property name="cohort" value="' +
+            (decision.cohort ?? 'unknown') +
             '"/></properties>' +
             cases.join('') +
             '</testsuite>',
@@ -340,8 +349,14 @@ function scopedBudgets(input: Evidence, comparable: boolean) {
 // misspelled policy names before a missing threshold can silently pass a build.
 export function externalReports(value: unknown) {
     function fields(row: unknown, allowed: string[]) {
-        if (!row || typeof row !== 'object' || Array.isArray(row) || Object.keys(row).some((k) => !allowed.includes(k)))
-            {throw Error('Unknown evidence field');}
+        if (
+            !row ||
+            typeof row !== 'object' ||
+            Array.isArray(row) ||
+            Object.keys(row).some((k) => !allowed.includes(k))
+        ) {
+            throw Error('Unknown evidence field');
+        }
     }
     fields(value, [
         'version',

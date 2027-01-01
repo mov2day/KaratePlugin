@@ -1,12 +1,13 @@
+import { reviewHistoricalRun } from './services/LegacyProfiles';
 import { impacted, Queue } from './core/Planner';
 import { LocalMock, mockRoutes } from './services/LocalMock';
 import { proposals, rewrite, loadScripts } from './core/Maintenance';
 import { prepare, restorePlan } from './core/Patch';
-import { recordRun, investigate } from './core/RunEvidence';
+import { recordRun, investigate, retain, RunRecord } from './core/RunEvidence';
 import { reports, evaluate } from './core/Quality';
 import { snapshot } from './services/ProjectSnapshot';
 import { registerClassic } from './services/Classic';
-import { contract } from './services/language/Contracts';
+import { contract, digest } from './services/language/Contracts';
 import { registerIntelligence } from './services/language/Providers';
 import * as vscode from 'vscode';
 import { insertAssertions } from './commands/insertAssertions';
@@ -85,6 +86,11 @@ export async function activate(context: vscode.ExtensionContext) {
         executionTesting: executorHandle,
         explorerTesting: () => explorerHandle?.discoveredRows(),
         classicTesting: process.env.KW_CLASSIC_FIXTURE === '1' ? {
+            runDecisions: (root: string) => {
+                const key = digest(root);
+                return retain(context.workspaceState.get<RunRecord[]>('classic.records.1.' + key, []), Date.now(), key)
+                    .map(r => ({origin: r.snapshot?.origin, decision: evaluate(r.evidence), stored: r.decision}));
+            },
             runExplorer: (uri: vscode.Uri, line?: number) => explorerHandle?.fixtureRun(uri, line),
             snapshot: async (root: string) => {
                 if (!factsHandle) throw Error('Project index unavailable');
@@ -1171,7 +1177,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
                     title: replayOptions ? `Rerunning tests in ${path.basename(folderPath)}...` : `Running all tests in ${path.basename(folderPath)}...`,
                     cancellable: true
                 }, async (progress, token) => {
-                    const result = await testExecutor.execute(replayOptions ? {
+                    const options: TestExecutionOptions = replayOptions ? {
                         ...replayOptions,
                         environment: profile?.environment || replayOptions.environment,
                         parallel: profile?.parallel || replayOptions.parallel,
@@ -1183,7 +1189,9 @@ async function activateExtension(context: vscode.ExtensionContext) {
                         environment: profile?.environment,
                         parallel: profile?.parallel || vscode.workspace.getConfiguration('karateDsl', vscode.Uri.file(folderPath)).get('execution.parallelThreads') || 1,
                         workingDirectory: executionWorkspaceRoot
-                    }, token);
+                    };
+                    const execute = (approved:TestExecutionOptions) => testExecutor.execute(approved,token);
+                    const result = profile ? await reviewHistoricalRun(executionWorkspaceRoot,options,execute) : await execute(options);
 
                     await attachFlakinessSummary(result, executionWorkspaceRoot);
 

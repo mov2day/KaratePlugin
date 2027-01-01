@@ -45,7 +45,8 @@ export function profiles(input: unknown, fixed: string, runner: Profile['runner'
                     profile.targets.some(
                         (t) =>
                             typeof t !== 'string' ||
-                            /[\\:]/.test(t) || t.includes('\0') ||
+                            /[\\:]/.test(t) ||
+                            t.includes('\0') ||
                             t.split('/').some((part) => !part || part === '.' || part === '..'),
                     ))) ||
             !Array.isArray(profile.resources ?? []) ||
@@ -56,8 +57,9 @@ export function profiles(input: unknown, fixed: string, runner: Profile['runner'
             throw Error('Invalid or conflicting profile');
         }
         names.add(profile.name.toLowerCase());
-        for (const list of [profile.targets, profile.resources, profile.tags, profile.requiredVariables])
-            {if (list) Object.freeze(list);}
+        for (const list of [profile.targets, profile.resources, profile.tags, profile.requiredVariables]) {
+            if (list) Object.freeze(list);
+        }
         return Object.freeze(profile);
     });
 }
@@ -87,6 +89,7 @@ export function environments(input: unknown) {
             secretVariables?: string[];
             baseUrlVariable?: string;
             mock: boolean;
+            isolateMock?: boolean;
         }
     >();
     for (const row of input) {
@@ -109,6 +112,8 @@ export function environments(input: unknown) {
             (row.baseUrlVariable !== undefined &&
                 (typeof row.baseUrlVariable !== 'string' || !/^[A-Za-z_]\w*$/.test(row.baseUrlVariable))) ||
             (row.mock !== undefined && typeof row.mock !== 'boolean') ||
+            (row.isolateMock !== undefined &&
+                (typeof row.isolateMock !== 'boolean' || (row.isolateMock && !row.mock))) ||
             (row.mock && row.baseUrlVariable) ||
             (row.production !== undefined && typeof row.production !== 'boolean')
         ) {
@@ -119,6 +124,7 @@ export function environments(input: unknown) {
             ...(row.secretVariables?.length ? { secretVariables: [...row.secretVariables] } : {}),
             baseUrlVariable: row.baseUrlVariable,
             mock: row.mock === true,
+            ...(row.isolateMock ? { isolateMock: true } : {}),
             environment: row.environment,
             requiredVariables: row.requiredVariables ?? [],
             production: row.production === true || /^(prod|production|live)$/i.test(row.environment),

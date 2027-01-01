@@ -19,7 +19,7 @@ the supported subset and [baseline](classic-baseline.md) for provenance.
 | TD01, TD02, TD04 | Seeded dataset preview, validated synthetic subset, pair coverage, decimal boundaries, negative cases and cross-feature output trace | Dynamic argument mapping, broader schema support and cleanup |
 | SV01, SV02, SV03, SV04 | Loopback CRUD, reset, precedence, snapshot, collision, multiple one-shot faults, validated JSON examples and Karate preview | Verify full request and response conformance beyond the literal, templated and unmatched routes exercised in the Linux worker |
 | PF01, PF02, PF03 | Report-order warm-ups, scoped overrides, regression and advisory budgets | Verify parallel runner ordering and setup separation in installed editors |
-| QI01, QI02, QI03 | History navigation, scope-separated trend charts and assertion hints | Decoration lifecycle and verified remapping |
+| QI01, QI02, QI03 | Editor and selective run ledger, scoped filters, history navigation, trend charts and assertion hints | Decoration lifecycle and verified remapping |
 | PF04 | Static Examples, literal query parameters, JSON bodies, response.id correlation, omissions and one-user CI harness | Qualify both targets with the packaged exporter and broader datasets |
 | FI01, FI02, FI03 | Exact scenario sets, complete baseline checks, transitions, manual group edits and recorder/CI attempt comparisons | Verify runtime path matching, changed configuration and cause ranking in installed editors |
 | QI04, QI05 | Shared evaluator, matching report IDs and cohort-scoped recommendations | Verify external evidence and root-specific mutation history joins in installed editors |
@@ -80,3 +80,10 @@ consent, private repair markers, minimized history, dependency failure, alias
 validation, Git objects after deletion, request validation before one-shot
 faults, seeded datasets, load export and negative ledger controls. Desktop
 Docker transport and installed editor interactions require separate host checks.
+
+
+## Editor evidence and isolation checks
+
+With `KARATE_TEST_JAR` set, the Classic adapter test launches the CLI through the production executor in a temporary project. It checks an outline with a passing example and a failing sibling in a filename containing spaces, then selects the passing example alone. It also checks the shipping fixture with a called helper and an ordinary scenario. This test substitutes VS Code APIs. The separate installed fixture checks actual TestRun updates and persisted gate identities in the shipping root, and verifies that the returns root receives no records.
+
+Additional controls cover concurrent history writes and pinning, changed fixtures, read-only legacy profile discovery, stale rerun approvals, cross-root and cross-revision filtering, per-job mock teardown, rollback identities and cohort parity. The installed tests and release review remain independent of these local results.

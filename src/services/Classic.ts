@@ -1,3 +1,6 @@
+import { CopilotProvider } from './ai/CopilotProvider';
+import { legacyProfiles } from './LegacyProfiles';
+import { selectEvidence, QualityFilter } from '../core/QualitySelection';
 import { gitHistoryIndex } from './GitHistoryIndex';
 import { executeModules } from './execution/ModuleBatch';
 import { inspectRuntime } from '../core/RuntimeDoctor';
@@ -9,7 +12,7 @@ import { withoutRunLogs } from '../utils/logger';
 import { mutationKey, ReplayRecord, replayGate } from '../core/MutationEvidence';
 import { ActionPolicy, classicResources as resources } from '../core/ActionPolicy';
 import { applyGroup, recover } from './Recovery';
-import { prepare } from '../core/Patch';
+import { prepare, patchPreview } from '../core/Patch';
 import { randomUUID } from 'crypto';
 import { containerFeature, workerImage } from './ContainerWorker';
 import { isolatedFeature } from './RestrictedWorker';
@@ -26,6 +29,7 @@ import { promisify } from 'util';
 import { WorkspaceFactsService } from './language/smart/WorkspaceFacts';
 import { digest } from './language/Contracts';
 import { TestHistoryService } from './execution/TestHistoryService';
+import { policyFor, saveRun, captureRun, inputScope, updateRuns } from './RunLedger';
 import { TestExecutor } from './execution/TestExecutor';
 import { readExecutionSettings } from './execution/ExecutionSettings';
 import { KarateCliExecutor } from './execution/KarateCliExecutor';
@@ -39,14 +43,12 @@ import {
     submitJob,
 } from './ClassicJobs';
 import { impacted, NodeFacts } from '../core/Planner';
-import { gatePolicy, runGate, changesSincePass } from '../core/ClassicEvidence';
+import { changesSincePass } from '../core/ClassicEvidence';
+import { exchangeFor } from '../core/HttpEvidence';
 import { latency, reports, externalReports, evaluate } from '../core/Quality';
 
 const ui = vscode.window;
 const workspace = vscode.workspace;
-const policyFor = (root: string) =>
-    gatePolicy(workspace.getConfiguration('karateDsl', vscode.Uri.file(root)).get('classic.gates', {}));
-
 async function presentGate(input: unknown) {
     const report = externalReports(input);
     const decision = JSON.parse(report.json);
@@ -83,7 +85,13 @@ const execute = promisify(execFile);
 const show = async (content: string, language = 'markdown') =>
     ui.showTextDocument(await workspace.openTextDocument({ content, language }), { preview: false });
 
-async function evidenceHistory(context: vscode.ExtensionContext, root: string, facts: WorkspaceFactsService) {
+async function evidenceHistory(
+    context: vscode.ExtensionContext,
+    root: string,
+    facts: WorkspaceFactsService,
+    runner: TestExecutor,
+    filtered = false,
+) {
     await facts.ready;
     const index = snapshot(facts, root);
     const freshness = (r: RunRecord) =>
@@ -97,24 +105,70 @@ async function evidenceHistory(context: vscode.ExtensionContext, root: string, f
     const key = 'classic.records.1.' + digest(root);
     const records = retain(context.workspaceState.get<RunRecord[]>(key, []), Date.now(), index.rootId);
     if (!records.length) {
-        await ui.showInformationMessage('Run selective regression to record evidence.');
+        await ui.showInformationMessage('Run a feature or selective regression to record evidence.');
+        return;
+    }
+    const filter: QualityFilter = {};
+    if (filtered) {
+        const operations = [...new Set(index.features.flatMap((f) => f.scenarios.flatMap((s) => s.operations)))].sort();
+        const operation = await ui.showQuickPick(['All operations', ...operations], {
+            title: 'Select an operation · only matching revisions can be linked',
+        });
+        if (!operation) return;
+        if (operation !== 'All operations') filter.operation = operation;
+        const aliases = environments(
+            workspace.getConfiguration('karateDsl', vscode.Uri.file(root)).get('classic.environments', []),
+        );
+        const labels = new Map([...aliases.values()].map((e) => [digest(e.environment), e.alias]));
+        labels.set(digest(''), 'default');
+        const choices = [...new Set(records.map((r) => r.snapshot?.environment).filter((x): x is string => !!x))];
+        const environment = await ui.showQuickPick(
+            [
+                { label: 'All environments', key: '' },
+                ...choices.map((key) => ({ label: labels.get(key) ?? 'Environment ' + key.slice(-8), key })),
+            ],
+            { title: 'Choose an environment' },
+        );
+        if (!environment) return;
+        filter.environment = environment.key;
+        const gate = await ui.showQuickPick(
+            ['All gate results', 'Passed', 'Failed', 'Incomplete', 'Infrastructure error'].map((label, i) => ({
+                label,
+                exit: i - 1,
+            })),
+            { title: 'Whole-run quality gate' },
+        );
+        if (!gate) return;
+        if (gate.exit >= 0) filter.exit = gate.exit;
+    }
+    const matches = selectEvidence(index, records, filter, facts.incomplete);
+    if (!matches.length) {
+        await ui.showInformationMessage('No matching evidence. Missing observations are unknown.');
         return;
     }
     const selected = await ui.showQuickPick(
-        records.map((r) => ({
+        matches.map(({ run: r, exit, observed, expected, failed }) => ({
             label: new Date(r.timestamp).toLocaleString() + (r.pinned ? ' · pinned' : ''),
             description:
                 'Gate ' +
-                reports(r.evidence).exit +
+                exit +
                 ' · ' +
-                r.evidence.actual.length +
+                observed +
                 '/' +
-                r.evidence.expected.length +
+                expected +
                 ' observed · ' +
+                failed +
+                ' failed · ' +
                 freshness(r),
+            detail:
+                (r.snapshot?.origin ?? 'legacy') +
+                ' · ' +
+                (r.snapshot?.engine ?? 'unknown engine') +
+                ' · ' +
+                r.id.slice(-12),
             r,
         })),
-        { title: 'Regression evidence · ' + root },
+        { title: 'Run evidence · ' + root, matchOnDetail: true, matchOnDescription: true },
     );
     if (!selected) {
         return;
@@ -124,6 +178,8 @@ async function evidenceHistory(context: vscode.ExtensionContext, root: string, f
         'Investigate',
         'Review decision and export',
         'Open scenario evidence',
+        'Review a rerun',
+        'Propose maintenance',
         r.investigation ? 'Close investigation' : 'Keep investigation open',
         'Compare CI summary',
         'Edit failure groups',
@@ -136,7 +192,7 @@ async function evidenceHistory(context: vscode.ExtensionContext, root: string, f
         return;
     }
     if (action === 'Review decision and export') return presentGate(r.evidence);
-    if (action === 'Open scenario evidence') {
+    if (['Open scenario evidence', 'Review a rerun', 'Propose maintenance'].includes(action)) {
         if (freshness(r) !== 'Index matches') {
             await ui.showWarningMessage('Source changed. Open the recorded snapshot instead.');
             return show(JSON.stringify(r.snapshot ?? {}, null, 2), 'json');
@@ -145,10 +201,11 @@ async function evidenceHistory(context: vscode.ExtensionContext, root: string, f
         const expected = new Set(r.evidence.expected);
         const rows = index.features.flatMap((f) =>
             f.scenarios
-                .filter((s) => expected.has(s.id))
+                .filter((s) => expected.has(s.id) && (!filter.operation || s.operations.includes(filter.operation)))
                 .map((s) => ({
                     label: (actual.get(s.id) ?? 'unobserved') + ' · ' + f.file + ':' + s.line,
                     description: s.operations.join(', '),
+                    id: s.id,
                     file: f.file,
                     line: s.line,
                     hash: f.digest,
@@ -166,14 +223,16 @@ async function evidenceHistory(context: vscode.ExtensionContext, root: string, f
         }
         const doc = await workspace.openTextDocument(file);
         if (doc.isDirty || digest(doc.getText()) !== item.hash) throw Error();
+        if (action === 'Review a rerun')
+            {return regression(context, facts, runner, root, { id: item.id, revision: index.revision });}
         const line = item.line - 1;
         await ui.showTextDocument(doc, { selection: new vscode.Range(line, 0, line, 0) });
+        if (action === 'Propose maintenance' && ui.activeTextEditor?.document === doc)
+            {return maintenance(context, root, facts);}
         return;
     }
     if (action === 'Close investigation' || action === 'Keep investigation open') {
-        const latest = retain(context.workspaceState.get<RunRecord[]>(key, []), Date.now(), index.rootId);
-        await context.workspaceState.update(
-            key,
+        await updateRuns(context, root, (latest) =>
             latest.map((x) => (x.id === r.id ? { ...x, investigation: action === 'Keep investigation open' } : x)),
         );
         return;
@@ -211,7 +270,7 @@ async function evidenceHistory(context: vscode.ExtensionContext, root: string, f
         return;
     }
     if (action === 'Recommendations') {
-        const dismissKey = 'classic.dismiss.' + digest(r.cohort);
+        const dismissKey = 'classic.dismiss.' + digest(JSON.stringify([index.rootId, r.cohort, r.contract]));
         const previous = context.workspaceState.get<Record<string, number>>(dismissKey, {});
         const dismissed = Object.fromEntries(
             Object.entries(previous).filter(([, expiry]) => typeof expiry === 'number' && expiry > Date.now()),
@@ -222,9 +281,31 @@ async function evidenceHistory(context: vscode.ExtensionContext, root: string, f
                 ...items.map((x) => ({ label: x.reason + ' · ' + x.count, description: x.action, id: x.key })),
                 { label: 'Restore dismissed recommendations', description: 'This cohort only', id: '' },
             ],
-            { title: 'Select a finding to dismiss for this cohort for 30 days' },
+            { title: 'Select a finding to inspect or dismiss' },
         );
         if (picked) {
+            if (picked.id) {
+                const row = items.find((f) => f.key === picked.id)!;
+                const action = await ui.showQuickPick(['Review supporting evidence', 'Dismiss for 30 days'], {
+                    title: row.action,
+                });
+                if (!action) return;
+                if (action === 'Review supporting evidence') {
+                    const evidence = {
+                        decision: r.decision,
+                        run: r.id,
+                        cohort: r.cohort,
+                        reason: row.reason,
+                        action: row.action,
+                        occurrences: row.count,
+                        failures: r.failures.filter((f) => f.key === picked.id).map((f) => f.scenario),
+                        mutation: r.evidence.mutations?.find((m) => 'mutation:' + m.id === picked.id),
+                        requests: r.samples?.filter((s) => s.operation === picked.id).length,
+                        rules: evaluate(r.evidence).rules.filter((rule) => rule.result !== 'passed'),
+                    };
+                    return show(JSON.stringify(evidence, null, 2), 'json');
+                }
+            }
             await context.workspaceState.update(
                 dismissKey,
                 picked.id ? { ...dismissed, [picked.id]: Date.now() + 30 * 86400000 } : {},
@@ -233,9 +314,7 @@ async function evidenceHistory(context: vscode.ExtensionContext, root: string, f
         return;
     }
     if (action === 'Pin' || action === 'Unpin') {
-        const latest = retain(context.workspaceState.get<RunRecord[]>(key, []), Date.now(), index.rootId);
-        await context.workspaceState.update(
-            key,
+        await updateRuns(context, root, (latest) =>
             latest.map((x) => (x.id === r.id ? { ...x, pinned: action === 'Pin' } : x)),
         );
     } else {
@@ -385,10 +464,7 @@ async function setup(context: vscode.ExtensionContext, root: string) {
                 vscode.env.appName + ' ' + vscode.version + ' · ' + process.platform,
                 'Test Explorer · ' +
                     (typeof vscode.tests?.createTestController === 'function' ? 'available' : 'unavailable'),
-                'Language model API · ' +
-                    (typeof vscode.lm?.selectChatModels === 'function'
-                        ? 'available, consent unchecked'
-                        : 'unavailable'),
+                'Language model API · ' + (CopilotProvider.supported ? 'available, consent unchecked' : 'unavailable'),
                 'Input · text',
                 choices.join(', ') || 'No build files at root',
                 'Unattended execution unavailable',
@@ -413,10 +489,10 @@ async function setup(context: vscode.ExtensionContext, root: string) {
                 : 'Speech extension unavailable',
         ];
         try {
-            const models = await vscode.lm?.selectChatModels();
+            const models = await CopilotProvider.accessSummary(context);
             if (!models?.length) rows.push('No chat models available');
             for (const model of models ?? []) {
-                const consent = context.languageModelAccessInformation?.canSendRequest(model);
+                const consent = model.consent;
                 rows.push(
                     model.vendor +
                         ' / ' +
@@ -495,6 +571,7 @@ async function regression(
     facts: WorkspaceFactsService,
     runner: TestExecutor,
     root: string,
+    rerun?: { id: string; revision: string },
 ) {
     await facts.ready;
     if (facts.incomplete) {
@@ -506,18 +583,21 @@ async function regression(
     const index = snapshot(facts, root);
     const current = index.features;
     const byName = new Map(current.map((n) => [n.file, n]));
-    const mode = await ui.showQuickPick(
-        [
-            'Working tree and staged changes',
-            'Working tree only',
-            'Staged changes',
-            'Compare branch',
-            'Contract operation',
-            'One scenario or example',
-            'All features',
-        ],
-        { title: 'Selective regression · ' + root },
-    );
+    if (rerun && rerun.revision !== index.revision) throw Error('Stale rerun');
+    const mode = rerun
+        ? 'One scenario or example'
+        : await ui.showQuickPick(
+              [
+                  'Working tree and staged changes',
+                  'Working tree only',
+                  'Staged changes',
+                  'Compare branch',
+                  'Contract operation',
+                  'One scenario or example',
+                  'All features',
+              ],
+              { title: 'Selective regression · ' + root },
+          );
     if (!mode) {
         return;
     }
@@ -622,21 +702,22 @@ async function regression(
         await ui.showWarningMessage('No runnable scope. Check indexing and the selected project.');
         return;
     }
-    const exact =
+    const candidates =
         mode === 'One scenario or example'
-            ? await ui.showQuickPick(
-                  current.flatMap((n) =>
-                      n.scenarios.map((s) => ({
-                          label: n.file + ':' + s.line,
-                          description:
-                              s.line === s.declaration ? 'Scenario' : 'Example from outline at ' + s.declaration,
-                          file: n.file,
-                          scenario: s,
-                      })),
-                  ),
-                  { title: 'Select one exact source line' },
+            ? current.flatMap((n) =>
+                  n.scenarios.map((s) => ({
+                      label: n.file + ':' + s.line,
+                      description: s.line === s.declaration ? 'Scenario' : 'Example from outline at ' + s.declaration,
+                      file: n.file,
+                      scenario: s,
+                  })),
               )
-            : undefined;
+            : [];
+    const exact = rerun
+        ? candidates.find((c) => c.scenario.id === rerun.id)
+        : mode === 'One scenario or example'
+          ? await ui.showQuickPick(candidates, { title: 'Select one exact source line' })
+          : undefined;
     if (mode === 'One scenario or example' && !exact) return;
     let selected = exact
         ? [{ label: exact.file, description: exact.description, picked: true }]
@@ -658,16 +739,31 @@ async function regression(
     const catalog = readCatalog();
     const aliases = environments(catalog);
     const available = profiles(rows, '', settings.defaultBuildTool ?? 'auto');
-    const chosen = available.length
-        ? await ui.showQuickPick(
-              available.map((p) => ({ label: p.name, description: p.runner + ' · ' + p.environment, profile: p })),
-              { title: 'Run profile' },
-          )
-        : undefined;
-    if (available.length && !chosen) {
-        return;
+    const saved = () => legacyProfiles(root, settings.defaultBuildTool ?? 'auto');
+    const legacy = saved();
+    if (legacy.rejected.length) {
+        await ui.showWarningMessage(
+            legacy.rejected.length + ' invalid legacy profiles skipped. Review the project run profiles.',
+        );
     }
+    const choices = [
+        ...available.map((p) => ({
+            label: p.name,
+            description: 'Settings · ' + p.runner + ' · ' + p.environment,
+            profile: p,
+            id: '',
+        })),
+        ...legacy.available,
+        ...(!available.length && legacy.available.length
+            ? [{ label: 'Use execution settings', description: 'No saved profile', profile: undefined, id: '' }]
+            : []),
+    ];
+    const chosen = choices.length ? await ui.showQuickPick(choices, { title: 'Run profile' }) : undefined;
+    if (choices.length && !chosen) return;
     const profile = chosen?.profile;
+    const unchangedProfile = () =>
+        !chosen?.id ||
+        JSON.stringify(saved().available.find((p) => p.id === chosen.id)?.profile) === JSON.stringify(profile);
     if (
         profile?.targets &&
         selected.some(({ label }) => !profile.targets!.some((t) => label === t || label.startsWith(t + '/')))
@@ -675,8 +771,18 @@ async function regression(
         await ui.showWarningMessage('Selected features are outside this profile’s allowed targets.');
         return;
     }
+    const legacyMatches =
+        chosen?.id && profile?.environment
+            ? [...aliases.values()].filter((e) => e.environment === profile.environment)
+            : [];
+    if (legacyMatches.length > 1) {
+        await ui.showWarningMessage(
+            'More than one alias resolves to this legacy environment. Select a Classic profile with an explicit alias.',
+        );
+        return;
+    }
     const alias =
-        profile?.environment ??
+        (legacyMatches[0]?.alias || profile?.environment || undefined) ??
         (aliases.size
             ? await ui
                   .showQuickPick(
@@ -850,57 +956,15 @@ async function regression(
         return;
     }
     const unresolved = !exact && selectedFeatures.some((n) => n.unresolvedOutlines.length > 0);
-    const dependencies = new Set<string>();
-    const pending = selectedFeatures.map((n) => n.file);
-    for (const name of pending) {
-        if (dependencies.has(name)) {
-            continue;
-        }
-        dependencies.add(name);
-        pending.push(...(byName.get(name)?.calls ?? []));
-    }
-    for (const [file, folder] of facts.index.roots) {
-        if (folder === root && /^karate-config.*\.js$/.test(path.basename(file))) {
-            dependencies.add(relative(file));
-        }
-    }
     const gate = policyFor(root);
-    const inputFiles: NonNullable<RunRecord['snapshot']>['files'] = [];
-    const inputDigest = (capture = false) => {
-        const hashes = [];
-        for (const name of [...dependencies].sort()) {
-            const file = path.resolve(root, name);
-            const rel = path.relative(fs.realpathSync(root), fs.realpathSync(file));
-            if (
-                path.isAbsolute(rel) ||
-                rel.startsWith('..') ||
-                fs.lstatSync(file).isSymbolicLink() ||
-                workspace.textDocuments.some((d) => d.fileName === file && d.isDirty)
-            ) {
-                throw Error('Changed dependency');
-            }
-            const value = digest(fs.readFileSync(file, 'utf8'));
-            if (byName.has(name) && byName.get(name)!.digest !== value) {
-                throw Error('Stale input');
-            }
-            if (capture) {
-                inputFiles.push({
-                    id: digest(name),
-                    digest: value,
-                    kind: /^karate-config.*\.js$/.test(path.basename(name))
-                        ? 'configuration'
-                        : selectedFeatures.some((f) => f.file === name)
-                          ? 'feature'
-                          : name.endsWith('.feature')
-                            ? 'helper'
-                            : 'fixture',
-                });
-            }
-            hashes.push([name, value]);
-        }
-        return digest(JSON.stringify(hashes));
-    };
-    const inputs = inputDigest(true);
+    const scope = () =>
+        inputScope(
+            root,
+            index,
+            selectedFeatures.map((f) => f.file),
+            facts,
+        );
+    const { files: inputFiles, digest: inputs } = scope();
     const contractDigest = () => (facts.selected(root) ? digest(fs.readFileSync(facts.selected(root)!, 'utf8')) : null);
     const contract = contractDigest();
     const reviewedSources = new Map(files.map((file) => [file, fs.readFileSync(file, 'utf8')]));
@@ -929,12 +993,17 @@ async function regression(
                 ...parents.map((p) => 'Requires success · ' + p.profile + ' ' + p.id.slice(0, 8)),
                 ...secretNames.map((n) => 'Local secret · ' + n),
                 ...plan.map((step) => step.folder + ' · ' + step.strategy + ' · ' + step.targets.length + ' files'),
-                (binding?.production ? 'PRODUCTION · ' : '') + (environment || 'default'),
+                (binding?.production || /^(prod|production|live)$/i.test(environment) ? 'PRODUCTION · ' : '') +
+                    (environment || 'default') +
+                    (binding ? ' · alias ' + alias : ''),
+                'Source · ' + (chosen?.id ? 'saved run profile' : profile ? 'workspace profile' : 'execution settings'),
                 tags.join(', ') || 'No tag filter',
                 (profile?.parallel ?? 1) + ' threads · ' + (profile?.timeoutSeconds ?? 600) + 's',
                 baseUrl
                     ? binding?.mock
-                        ? 'Mock Studio loopback'
+                        ? binding.isolateMock
+                            ? 'Private loopback session · seeded before launch and destroyed on exit'
+                            : 'Mock Studio loopback'
                         : 'Base URL from ' + binding?.baseUrlVariable
                     : 'Project URL configuration',
                 ...selected.map((t) => t.label + (exact ? ':' + exact.scenario.line : '')),
@@ -982,6 +1051,7 @@ async function regression(
                             !(
                                 shared.aborted ||
                                 timedOut ||
+                                !unchangedProfile() ||
                                 JSON.stringify(resolvePlan()) !== JSON.stringify(plan) ||
                                 !workspace.isTrusted ||
                                 context.workspaceState.get(profileKey) !== alias ||
@@ -990,7 +1060,7 @@ async function regression(
                                         initialMock?.expired ||
                                         initialMock?.revision !== mockRevision)) ||
                                 contractDigest() !== contract ||
-                                inputDigest() !== inputs ||
+                                scope().digest !== inputs ||
                                 JSON.stringify(policyFor(root)) !== JSON.stringify(gate) ||
                                 snapshot(facts, root).revision !== index.revision ||
                                 !bound() ||
@@ -1007,6 +1077,7 @@ async function regression(
                                     ]),
                                 ) !== config
                             );
+                        let runUrl = baseUrl;
                         const launch = () =>
                             executeModules(
                                 root,
@@ -1036,7 +1107,7 @@ async function regression(
                                     const result = await runner.execute(
                                         options,
                                         cancellation.token,
-                                        baseUrl ? { 'classic.baseUrl': baseUrl } : {},
+                                        runUrl ? { 'classic.baseUrl': runUrl } : {},
                                         !!exact && exact.scenario.declaration !== exact.scenario.line,
                                         true,
                                         secretNames.length
@@ -1057,7 +1128,16 @@ async function regression(
                             paths: [],
                         } as const;
                         const result = await Promise.resolve()
-                            .then(() => policy.dispatch(intent, grant, () => withoutRunLogs(launch)))
+                            .then(() =>
+                                policy.dispatch(intent, grant, async () => {
+                                    if (!binding?.isolateMock) return withoutRunLogs(launch);
+                                    if (!initialMock || !valid()) throw Error('Mock binding changed');
+                                    return initialMock.withIsolatedSession(async (url) => {
+                                        runUrl = url;
+                                        return withoutRunLogs(launch);
+                                    });
+                                }),
+                            )
                             .finally(() => {
                                 clearTimeout(timer);
                                 shared.removeEventListener('abort', cancel);
@@ -1091,9 +1171,7 @@ async function regression(
                                         line: step.line,
                                         status: step.status,
                                         duration: step.duration,
-                                        httpResponse: step.httpResponse
-                                            ? { status: step.httpResponse.status, duration: step.httpResponse.duration }
-                                            : undefined,
+                                        httpResponse: exchangeFor(step) ?? step.httpResponse,
                                     })),
                                 })),
                             })),
@@ -1129,14 +1207,14 @@ async function regression(
                             };
                         }
                         record.inputs = inputs;
-                        const store = 'classic.records.1.' + digest(root);
-                        const prior = retain(context.workspaceState.get<RunRecord[]>(store, []), Date.now(), index.rootId);
                         record.snapshot = {
                             version: 1,
                             root: index.rootId,
                             selection: digest(JSON.stringify([alias, expected.slice().sort()])),
                             runtime,
                             engine: settings.karateVersion || 'project',
+                            environment: digest(environment),
+                            origin: 'selective',
                             files: inputFiles,
                         };
                         let stale = true;
@@ -1145,17 +1223,8 @@ async function regression(
                         } catch {
                             /* Changed or removed inputs stay incomplete */
                         }
-                        record.incomplete ||= stale;
-                        record.evidence = runGate(
-                            prior,
-                            record,
-                            context.workspaceState.get<ReplayRecord[]>(mutationKey(root), []),
-                            gate,
-                            stale,
-                        );
+                        await saveRun(context, root, record, gate, stale);
                         const decision = evaluate(record.evidence);
-                        record.decision = decision.decisionId;
-                        await context.workspaceState.update(store, retain([record, ...prior], Date.now(), index.rootId));
                         if (!record.incomplete && result.status !== 'error') {
                             await context.workspaceState.update(key, current);
                         }
@@ -1190,7 +1259,10 @@ async function regression(
 }
 
 export function registerClassic(context: vscode.ExtensionContext, facts: WorkspaceFactsService, runner: TestExecutor) {
-    context.subscriptions.push({ dispose: cancelJobs });
+    context.subscriptions.push(
+        { dispose: cancelJobs },
+        TestExecutor.observe((options, properties) => captureRun(context, facts, options, properties)),
+    );
     const interrupted = context.workspaceState.keys().filter((key) => key.startsWith('classic.pending.'));
     if (interrupted.length) {
         void ui
@@ -1243,13 +1315,14 @@ export function registerClassic(context: vscode.ExtensionContext, facts: Workspa
             }),
         );
     }
-    command('karate-dsl.regressionEvidence', (root) => evidenceHistory(context, root, facts));
+    command('karate-dsl.regressionEvidence', (root) => evidenceHistory(context, root, facts, runner));
     command('karate-dsl.qualityCenter', async (root) => {
         const choice = await ui.showQuickPick(
             [
                 'Quality trends',
                 'Execution history',
                 'Regression evidence',
+                'Filter quality evidence',
                 'Contract coverage',
                 'Project index',
                 'Compare environments',
@@ -1262,6 +1335,7 @@ export function registerClassic(context: vscode.ExtensionContext, facts: Workspa
                 title: 'Quality Center · ' + path.basename(root),
             },
         );
+        if (choice === 'Filter quality evidence') return evidenceHistory(context, root, facts, runner, true);
         if (choice === 'Run selective regression') return regression(context, facts, runner, root);
         if (choice === 'Mutation evidence') {
             const records = context.workspaceState
@@ -1313,7 +1387,8 @@ export function registerClassic(context: vscode.ExtensionContext, facts: Workspa
             }
             const records = retain(
                 context.workspaceState.get<RunRecord[]>('classic.records.1.' + digest(root), []),
-                Date.now(), digest(root),
+                Date.now(),
+                digest(root),
             );
             const html = qualityView(records, history);
             const panel = ui.createWebviewPanel('karate.classic.trends', 'Quality trends', vscode.ViewColumn.Active, {
@@ -1368,7 +1443,7 @@ export function registerClassic(context: vscode.ExtensionContext, facts: Workspa
             await history(root);
         }
         if (choice === 'Regression evidence') {
-            await evidenceHistory(context, root, facts);
+            await evidenceHistory(context, root, facts, runner);
         }
         if (choice === 'Contract coverage') {
             await facts.ready;
@@ -1759,6 +1834,21 @@ async function maintenance(context: vscode.ExtensionContext, root: string, facts
     const updated = rewrite(source, proposal);
     const review = compareTransform(source, updated, proposal);
     if (!review.equivalent) throw Error('Changed control flow');
+    const relative = (file: string) => path.relative(root, file).split(path.sep).join('/');
+    const group = prepare([
+        { path: relative(target.fsPath), before: null, after: proposal.content },
+        { path: relative(doc.fileName), before: source, after: updated },
+    ]);
+    await facts.ready;
+    const index = snapshot(facts, root);
+    const original = index.features.find((f) => f.file === relative(doc.fileName));
+    if (facts.incomplete || !original || original.digest !== digest(source)) throw Error('Snapshot unavailable');
+    const callers = impacted(index.features, [], [original.file]);
+    const affected = new Set(callers.map((c) => c.file));
+    const ids = index.features.filter((f) => affected.has(f.file)).flatMap((f) => f.scenarios.map((s) => s.id));
+    const preview = patchPreview(index.rootId, index.revision, group, ids, digest);
+    const references = () => inputScope(root, index, [original.file, ...affected], facts).digest;
+    const inputs = references();
     const valid = () => {
         const real = fs.realpathSync(doc.fileName);
         const relative = path.relative(fs.realpathSync(root), real);
@@ -1767,11 +1857,14 @@ async function maintenance(context: vscode.ExtensionContext, root: string, facts
             !doc.isClosed &&
             !doc.isDirty &&
             doc.version === version &&
+            !facts.incomplete &&
+            snapshot(facts, root).revision === preview.revision &&
+            references() === inputs &&
             real === doc.fileName &&
             !relative.startsWith('..') &&
             !path.isAbsolute(relative) &&
             fs.readFileSync(real, 'utf8') === source &&
-            !fs.existsSync(target.fsPath) &&
+            !fs.lstatSync(target.fsPath, { throwIfNoEntry: false }) &&
             !workspace.textDocuments.some((d) => d.uri.toString() === target.toString())
         );
     };
@@ -1785,6 +1878,12 @@ async function maintenance(context: vscode.ExtensionContext, root: string, facts
         {
             modal: true,
             detail:
+                preview.scenarios.length +
+                ' potentially affected scenarios in ' +
+                callers.length +
+                ' runnable files · group ' +
+                preview.group.slice(-12) +
+                '\n' +
                 review.scenarios +
                 ' scenarios · ' +
                 review.requests +
@@ -1805,23 +1904,23 @@ async function maintenance(context: vscode.ExtensionContext, root: string, facts
     edit.createFile(target, { overwrite: false, ignoreIfExists: false });
     edit.insert(target, new vscode.Position(0, 0), proposal.content);
     edit.replace(doc.uri, new vscode.Range(doc.positionAt(0), doc.positionAt(source.length)), updated);
-    const relative = (file: string) => path.relative(root, file).split(path.sep).join('/');
-    const group = prepare([
-        { path: relative(target.fsPath), before: null, after: proposal.content },
-        { path: relative(doc.fileName), before: source, after: updated },
-    ]);
     const intent = {
         version: 1,
         action: 'maintenance.apply',
         effect: 'apply',
         root,
-        target: digest(JSON.stringify(group)),
+        target: digest(JSON.stringify([preview, inputs])),
     } as const;
     const grant = await policy.approve(intent, async () => ok === 'Apply');
     await policy.dispatch(intent, grant, () =>
         resources.use(
-            { kind: 'edit', target: intent.target, ids: [intent.target], paths: group.files.map((f) => f.path) },
-            () => applyGroup(context, root, group, () => valid() && after.getText() === updated, edit),
+            {
+                kind: 'edit',
+                target: intent.target,
+                ids: preview.scenarios.length ? preview.scenarios : [intent.target],
+                paths: group.files.map((f) => f.path),
+            },
+            () => applyGroup(context, root, group, () => valid() && after.getText() === updated, edit, preview),
         ),
     );
 }

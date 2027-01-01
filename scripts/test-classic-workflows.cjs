@@ -1195,3 +1195,45 @@ test('recorder warm-up uses execution order and excludes setup from budgets and 
     assert.match(html,/setup or helper/);
     assert.doesNotMatch(html,/PRIVATE|example.test|<script/);
 });
+
+test('data flow tracks dotted call inputs, quoted fields and every Examples block, without payloads',()=>{
+    const {argumentReferences,dataFlow}=require('../out/core/DataFlow');
+    const {dependencies}=require('../out/core/Maintenance');
+    const args=`{ "order": shipment.id, 'unused': 'PRIVATE,VALUE' }`;
+    assert.deepEqual([...argumentReferences(args)],[['order','shipment']]);
+    assert.equal(argumentReferences('{ item: a, item: b }'),undefined);
+    assert.equal(argumentReferences('{ item: evaluate() }'),undefined);
+    const from={file:'a.feature',source:"Feature: a\nScenario: a\n* def shipment = {id: 123}\n* call read('b.feature') "+args,links:[{line:4,target:'b.feature'}]};
+    const to={file:'b.feature',source:"Feature: b\nScenario: b\n* path order\n* def order = 42\n* path order",links:[]};
+    const flow=dataFlow(from.file,[from,to],[]);
+    assert.deepEqual(flow.calls[0].inputs,[{producer:3,consumer:3,binding:'order'}]);
+    assert.doesNotMatch(JSON.stringify(flow),/PRIVATE|VALUE|123/);
+    const outline="Feature: demo\nScenario Outline: example\n* path '<orderId>'\nExamples:\n| orderId |\n| 101 |\n@region=EU\nExamples:\n| orderId |\n| 102 |";
+    assert.deepEqual(dependencies(outline)[0].edges.map(e=>e.from),[5,9]);
+});
+
+test('patch preview binds the before and after digests, affected callers, project and rollback',()=>{
+    const {patchPreview,prepare}=require('../out/core/Patch');
+    const hash=text=>require('node:crypto').createHash('sha256').update(text).digest('hex');
+    const journal=prepare([{path:'data.json',before:null,after:'"PRIVATE"'},{path:'caller.feature',before:'old',after:'new'}]);
+    const preview=patchPreview('one','revision',journal,['b','a','a'],hash);
+    assert.deepEqual(preview.scenarios,['a','b']);
+    assert.equal(preview.paths[0].action,'create');
+    assert.equal(preview.paths[1].before,hash('old'));
+    assert.equal(preview.paths[1].after,hash('new'));
+    assert.doesNotMatch(JSON.stringify(preview),/PRIVATE/);
+    assert.notEqual(patchPreview('two','revision',journal,['a','b'],hash).rollback,preview.rollback);
+    assert.notEqual(patchPreview('one','revision',journal,['a'],hash).group,preview.group);
+    assert.throws(()=>patchPreview('one','revision',{...journal,phase:'restoring'},['b'],hash));
+});
+
+test('all exported gate formats include a common opaque cohort identifier',()=>{
+    const {externalReports}=require('../out/core/Quality');
+    const reports=externalReports({version:1,cohort:'PRIVATE',expected:['id'],actual:[{id:'id',outcome:'passed'}]});
+    const {cohort}=JSON.parse(reports.json);
+    assert.match(cohort,/^[a-f0-9]{64}$/);
+    for(const text of [reports.json,reports.html,reports.junit]){
+        assert.ok(text.includes(cohort));
+        assert.doesNotMatch(text,/PRIVATE/);
+    }
+});

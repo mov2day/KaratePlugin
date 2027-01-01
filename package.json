@@ -581,6 +581,7 @@
               "production": {"type": "boolean"},
               "secretVariables": {"type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^KARATE_SECRET_[A-Z0-9_]{1,60}$"},"description":"Names only. Bind locally in Quality Center. Passed only to the approved CLI run."},
               "baseUrlVariable": {"type": "string", "pattern": "^[A-Za-z_]\\w*$", "description": "Environment variable holding a credential-free URL for karate.properties['classic.baseUrl']."},
+              "isolateMock": {"type":"boolean","description":"With mock enabled, copy seed data and pending faults to a disposable server for each job."},
               "mock": {"type": "boolean", "description": "Bind classic.baseUrl to the current Mock Studio session in this workspace root."},
               "requiredVariables": {"type": "array", "items": {"type": "string"}}
             }

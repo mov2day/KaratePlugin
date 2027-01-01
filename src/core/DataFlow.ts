@@ -7,6 +7,30 @@ interface Unit {
     links: { line: number; target?: string; tag?: string }[];
 }
 
+// Parse only reference paths and literal scalars. Never evaluate the argument expression.
+export function argumentReferences(text: string) {
+    const refs = new Map<string, string>();
+    if (!text) return refs;
+    if (/^[a-zA-Z_]\w*(?:\.\w+)*$/.test(text)) {
+        refs.set('__arg', text.split('.')[0]);
+        return refs;
+    }
+    if (!text.startsWith('{') || !text.endsWith('}')) return;
+    const tokens = text.slice(1, -1);
+    const field =
+        /\s*(?:([a-zA-Z_]\w*)|"([a-zA-Z_]\w*)"|'([a-zA-Z_]\w*)')\s*:\s*(?:(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?)|([a-zA-Z_]\w*(?:\.\w+)*))\s*(,|$)/y;
+    const keys = new Set<string>();
+    while (field.lastIndex < tokens.length) {
+        const part = field.exec(tokens);
+        if (!part || part[0].includes('#(') || part[0].includes('${')) return;
+        const key = part[1] || part[2] || part[3];
+        if (keys.has(key)) return;
+        keys.add(key);
+        if (part[4] && !['true', 'false', 'null'].includes(part[4])) refs.set(key, part[4].split('.')[0]);
+    }
+    return refs;
+}
+
 // Reference locations only. Do not copy expressions, argument values or Examples cells into the manifest.
 export function dataFlow(entry: string, units: Unit[], fixtures: string[]) {
     const files = new Map(units.map((u) => [u.file, u]));
@@ -52,27 +76,18 @@ export function dataFlow(entry: string, units: Unit[], fixtures: string[]) {
                     !link.tag ||
                     [...helper.tags, ...s.tags].some((t) => t.name.replace(/^@/, '') === link.tag?.replace(/^@/, '')),
             );
-            const assignment = /^\s*(?:\*|Given|When|Then|And|But)\s+def\s+(\w+)\s*=\s*call(?:once)?\s+read\s*\(/.exec(
-                feature.lines[line - 1],
-            );
+            const assignment =
+                /^\s*(?:\*|Given|When|Then|And|But)\s+(?:def\s+(\w+)\s*=\s*)?call(?:once)?\s+read\s*\(/.exec(
+                    feature.lines[line - 1],
+                );
             if (!cycle && matches.length === 1 && !matches[0].isOutline && assignment) {
                 // Map only a single unambiguous binding or literal object fields. Dynamic
                 // expressions remain unresolved and their source never enters the manifest.
                 const args = /read\s*\(\s*['"][^'"]+['"]\s*\)\s*(.*?)\s*$/.exec(feature.lines[line - 1])?.[1];
                 if (args) {
-                    const references = new Map<string, string>();
-                    if (/^\w+$/.test(args)) references.set('__arg', args);
-                    else if (args.startsWith('{') && args.endsWith('}')) {
-                        const masked = args.slice(1, -1).replace(/'(?:\\.|[^'])*'|"(?:\\.|[^"])*"/g, "''");
-                        for (const part of masked.split(',')) {
-                            if (!part.trim()) continue;
-                            const pair = /^\s*(\w+)\s*:\s*(\w+)\s*$/.exec(part);
-                            if (pair && !/^(true|false|null|\d+)$/.test(pair[2])) references.set(pair[1], pair[2]);
-                            else if (!/^\s*\w+\s*:\s*(?:''|true|false|null|-?\d+(?:\.\d+)?)\s*$/.test(part))
-                                {unresolved.push({ file, line });}
-                        }
-                    } else unresolved.push({ file, line });
-                    for (const [binding, name] of references) {
+                    const references = argumentReferences(args);
+                    if (!references) unresolved.push({ file, line });
+                    for (const [binding, name] of references ?? []) {
                         const writers = new Set(
                             scenarios.flatMap((t) =>
                                 t.edges.filter((e) => e.to === line && e.binding === name).map((e) => e.from),
@@ -86,8 +101,14 @@ export function dataFlow(entry: string, units: Unit[], fixtures: string[]) {
                         for (const step of [...(helper.background?.steps ?? []), ...matches[0].steps]) {
                             if (step.text.match(/^def\s+(\w+)\s*=/)?.[1] === binding) break;
                             const text = step.text.replace(/'(?:\\.|[^'])*'|"(?:\\.|[^"])*"/g, ' ');
-                            if (text.match(/\b\w+\b/g)?.includes(binding))
-                                {call.inputs.push({ producer: source, consumer: step.line, binding });}
+                            if (
+                                text
+                                    .replace(/\.\w+|\b\w+\s*:/g, ' ')
+                                    .match(/\b\w+\b/g)
+                                    ?.includes(binding)
+                            ) {
+                                call.inputs.push({ producer: source, consumer: step.line, binding });
+                            }
                         }
                     }
                 }
@@ -99,7 +120,7 @@ export function dataFlow(entry: string, units: Unit[], fixtures: string[]) {
                 }
                 for (const trace of scenarios) {
                     for (const edge of trace.edges) {
-                        if (edge.from !== line || edge.binding !== assignment[1]) continue;
+                        if (!assignment[1] || edge.from !== line || edge.binding !== assignment[1]) continue;
                         const text = feature.lines[edge.to - 1].replace(/'(?:\\.|[^'])*'|"(?:\\.|[^"])*"/g, ' ');
                         for (const ref of text.matchAll(/\b(\w+)\.(\w+)/g)) {
                             if (ref[1] !== assignment[1]) continue;
@@ -120,7 +141,7 @@ export function dataFlow(entry: string, units: Unit[], fixtures: string[]) {
         entry,
         traces,
         calls,
-        unresolved,
+        unresolved: [...new Map(unresolved.map((e) => [JSON.stringify([e.file, e.line]), e])).values()],
         possiblyUnused: fixtures.filter((f) => !referenced.has(f)).sort(),
     };
 }

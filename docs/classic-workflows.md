@@ -54,7 +54,7 @@ Review the omission list. Save the scripts as smoke.js and KarateSmoke.java in a
 Gatling Java project respectively. Set PORT to the disposable loopback mock port.
 Run `k6 run smoke.js` or select KarateSmoke in the Gatling runner. No script runs automatically.
 
-## Investigate a selective run
+## Investigate an editor or selective run
 
 Choose Regression Evidence to see expected and observed counts, export gate input,
 pin a record or investigate grouped failures. New summaries use hashed scenario IDs
@@ -307,11 +307,11 @@ in Execution Settings and reopen Runtime Setup, or choose Recheck after an
 external change. This inspection does not download the runtime, run a build
 wrapper or request model access.
 
-Each extension host admits two selective executions and one maintenance group
+Each extension host admits two test executions and one maintenance group
 at a time, with up to 32 affected paths per group. Waiting jobs reserve nothing.
 Changing an alias, replacing a bound mock or changing a required variable while
 the job waits invalidates its approval. Required values are compared in memory.
-Selective runs suppress extension runner logging, including exception stacks
+The execution service suppresses raw process logging, including exception stacks
 and multipart chunks. Native build reports and opt-in recordings are separate
 local files and can contain sensitive project data.
 
@@ -408,3 +408,34 @@ and disconnects without raw request paths or bodies. Invalid inputs do not
 consume scheduled faults. Local OpenAPI references are resolved in memory.
 External references are unsupported. Load exports expand supported static
 Examples and literal query parameters. Review omissions before running either script.
+
+
+### From Test Explorer to a decision
+
+Run a saved feature, folder or example from the editor. Open **Quality Center → Filter quality evidence** and choose an operation, environment and gate outcome. The scenario counts reflect the selected operation. The gate outcome always covers the entire original run. An old revision stays in **All operations** and cannot be attributed to a current operation. Missing or partial results cannot pass the scope rule.
+
+Select **Review a rerun** to choose one saved scenario or example. Verify the profile, environment and line before running. **Propose maintenance** opens the matching saved source and previews changes. Both actions stop if the source revision no longer matches. Open **Recommendations** to inspect the supporting failures, mutation or request count before dismissing a finding for 30 days. The JSON, HTML and JUnit reports include the same opaque cohort identifier.
+
+Editor evidence and selective evidence have separate baseline groups. Editor runs capture their expected IDs before execution. A successful child process cannot turn an incomplete manifest into a pass. If the index, runtime configuration or an input changes during execution, review the run as incomplete. Missing permissions or unavailable inputs can prevent evidence capture. The execution result still appears in the original editor workflow.
+
+### Existing profiles and private mocks
+
+Profiles saved in **Test Management** appear alongside settings profiles in **Run Selective Regression**. The picker reads the project store without rewriting it. A saved environment must resolve unambiguously when using aliases. A management rerun asks you to review the runner, workspace target, tags and environment. If the reviewed file changes, start again.
+
+To start each selected job with a private copy of the active mock seed and pending faults, configure a folder environment like the following.
+
+```json
+{
+  "karateDsl.classic.environments": [
+    { "alias": "local", "environment": "test", "mock": true, "isolateMock": true }
+  ]
+}
+```
+
+Choose that alias after starting and seeding Mock Studio. Use `karate.properties['classic.baseUrl']` in the project. Each job receives its own loopback port and server. Completed writes and consumed faults stay in that child. Completion, cancellation and parent shutdown dispose of the child. Requests to hard-coded URLs are outside this binding.
+
+### Reviewing extraction scope
+
+A maintenance preview binds the source revision, root-relative paths, before and after digests, affected callers and rollback reference. The approval dialog shows the affected scenario count. Saving a different input while the diff is open invalidates the approval. Dynamic calls expand the impact estimate. The count describes potentially affected scenarios and does not imply they were re-executed.
+
+**Trace data dependencies** follows quoted argument names and simple property paths. Multiple Examples blocks can contribute separate producers. Expressions that require evaluation stay unresolved. The exported graph contains references and source coordinates, without the input values.

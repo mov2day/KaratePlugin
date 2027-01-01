@@ -8,6 +8,18 @@ class StaleLanguageModelError extends Error {}
 
 /** GitHub Copilot adapter backed exclusively by live VS Code model discovery. */
 export class CopilotProvider implements AIProvider {
+    static get supported(): boolean {
+        return typeof vscode.lm?.selectChatModels === 'function';
+    }
+
+    /** Read consent only. No request, model selection preference or prompt is sent. */
+    static async accessSummary(context: vscode.ExtensionContext) {
+        if (!this.supported) { return []; }
+        return (await vscode.lm.selectChatModels()).map(model => ({
+            vendor: model.vendor, name: model.name, consent: context.languageModelAccessInformation?.canSendRequest(model)
+        }));
+    }
+
     readonly id: 'copilot' | 'vscode-lm';
     readonly name: string;
 
@@ -21,6 +33,7 @@ export class CopilotProvider implements AIProvider {
 
     initialize(context: vscode.ExtensionContext): void {
         this.accessInformation = context.languageModelAccessInformation;
+        if (!CopilotProvider.supported || !vscode.lm.onDidChangeChatModels) { return; }
         context.subscriptions.push(vscode.lm.onDidChangeChatModels(() => {
             this.models = undefined;
             logger.info(`${this.name} availability changed; live model cache cleared`);

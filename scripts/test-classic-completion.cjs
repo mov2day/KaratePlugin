@@ -65,9 +65,9 @@ async function mock() {
     const server = new LocalMock(mockRoutes(spec));
     try {
         const url = await server.start();
-        const send = async (body) =>
+        const send = async (body, base = url) =>
             (
-                await fetch(url + '/items?private=MARKER', {
+                await fetch(base + '/items?private=MARKER', {
                     method: 'POST',
                     headers: { 'content-type': 'application/json' },
                     body: JSON.stringify(body),
@@ -76,6 +76,26 @@ async function mock() {
         const initial = server.revision;
         server.inject({ route: 'POST /items', ordinal: 1, action: '503' });
         assert.notEqual(server.revision, initial);
+        let disposed;
+        await Promise.all(
+            [1, 2].map(() =>
+                server.withIsolatedSession(async (child) => {
+                    assert.notEqual(url, child);
+                    assert.equal(await send({ id: 1 }, child), 503);
+                    assert.equal(await send({ id: 1 }, child), 201);
+                }),
+            ),
+        );
+        await assert.rejects(
+            server.withIsolatedSession(async (child) => {
+                disposed = child;
+                throw Error('Cancelled');
+            }),
+            /Cancelled/,
+        );
+        await assert.rejects(send({ id: 2 }, disposed));
+        assert.deepEqual(server.snapshot(), {});
+        assert.equal(server.pendingFaults.length, 1);
         assert.equal(await send({ id: 'MARKER' }), 400);
         assert.equal(await send({ id: 1 }), 503);
         assert.equal(await send({ id: 2 }), 201);

@@ -16,7 +16,7 @@ Run just the tests affected by a change, compare quality trends and investigate 
 | --- | --- |
 | Check Runtime Setup | Review Java, your Karate JAR and detected build files. |
 | Run Selective Regression | Choose Git changes, a contract operation or one scenario. Review the module and environment before starting. |
-| Quality Center | Compare pass rates, coverage and operation latency, or inspect a recorded failure group. |
+| Quality Center | Filter run evidence by operation, environment and gate outcome. Review a failure or rerun one example. |
 | Mock Studio | Open a synthetic OpenAPI document and start a loopback service. |
 | Data Studio | Open a JSON schema or a factor model to preview reproducible fixtures. |
 | Maintenance Studio | Open a saved feature to review repeated setup, trace dependencies or generate a one-user load script. |

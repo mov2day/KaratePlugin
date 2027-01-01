@@ -47,3 +47,32 @@ export function restorePlan(journal: Journal, read: (file: string) => string | n
     }
     return { restore, conflicts };
 }
+
+// A preview links to the local recovery journal without embedding any source or fixture values.
+export function patchPreview(
+    rootId: string,
+    revision: string,
+    journal: Journal,
+    affected: string[],
+    hash: (value: string) => string,
+) {
+    if (journal.version !== 1 || journal.phase !== 'prepared' || !rootId || !revision || affected.some((id) => !id))
+        {throw Error('Invalid patch scope');}
+    const paths = prepare(journal.files).files.map((f) => ({
+        path: f.path,
+        action: f.before === null ? 'create' : 'edit',
+        before: f.before === null ? null : hash(f.before),
+        after: hash(f.after),
+    }));
+    const scenarios = [...new Set(affected)].sort();
+    const group = hash(JSON.stringify([rootId, revision, paths, scenarios]));
+    return {
+        version: 1 as const,
+        rootId,
+        revision,
+        paths,
+        scenarios,
+        group,
+        rollback: hash(JSON.stringify([rootId, group, 'restore'])),
+    };
+}

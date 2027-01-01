@@ -10,6 +10,8 @@ export interface RunSnapshot {
     selection: string;
     runtime: string;
     engine: string;
+    environment?: string;
+    origin?: 'editor' | 'selective';
     files: { id: string; kind: 'feature' | 'helper' | 'fixture' | 'configuration'; digest: string }[];
 }
 

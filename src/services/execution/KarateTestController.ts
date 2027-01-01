@@ -1,3 +1,4 @@
+import { digest } from '../language/Contracts';
 import { scenarioManifest } from '../../core/ScenarioManifest';
 import { parseFeature } from '../../generation/quality/FeatureParser';
 import * as vscode from 'vscode';
@@ -16,6 +17,7 @@ import { scenarioLineFromEditorLine } from './ExecutionArguments';
  */
 export class KarateTestController {
     private controller: vscode.TestController;
+    private readonly discovered = new WeakMap<vscode.TestItem,string>();
     private testExecutor: TestExecutor;
     private zephyrPublisher: ZephyrScalePublisher;
     private fileWatcher: vscode.FileSystemWatcher;
@@ -130,6 +132,9 @@ export class KarateTestController {
 
             // Parse scenarios
             this.parseScenarios(content, featureItem, uri);
+            const fingerprint=digest(content);
+            this.discovered.set(featureItem,fingerprint);
+            for(const leaf of this.leaves(featureItem))this.discovered.set(leaf,fingerprint);
 
             if (!featureItem.children.size) {return;}
             const folderId = workspaceFolder.uri.toString();
@@ -209,13 +214,19 @@ export class KarateTestController {
     async fixtureRun(uri: vscode.Uri, line?: number) {
         if (process.env.KW_CLASSIC_FIXTURE !== '1') {throw Error('Unavailable outside installed tests');}
         await this.initialScan;
+        // Exercise the file watcher rather than starting a run against a stale tree.
+        const expected = digest(await fs.promises.readFile(uri.fsPath, 'utf8'));
         let item: vscode.TestItem | undefined;
-        this.controller.items.forEach(folder => folder.children.forEach(feature => {
-            if (feature.uri?.toString() === uri.toString()) {
-                item = line ? this.leaves(feature).find(t => t.range!.start.line + 1 === line) : feature;
-            }
-        }));
-        if (!item) {throw Error('Fixture item missing');}
+        for (let attempt = 0; attempt < 100; attempt++) {
+            this.controller.items.forEach(folder => folder.children.forEach(feature => {
+                if (feature.uri?.toString() === uri.toString() && this.discovered.get(feature) === expected) {
+                    item = line ? this.leaves(feature).find(t => t.range!.start.line + 1 === line) : feature;
+                }
+            }));
+            if (item) {break;}
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        if (!item) {throw Error('Fixture item missing or stale after file change');}
         const events: [number, string][] = [];
         const request = new vscode.TestRunRequest([item]);
         const cancellation = new vscode.CancellationTokenSource();
@@ -311,8 +322,10 @@ export class KarateTestController {
                 run.errored(test, new vscode.TestMessage('Trust this workspace before running Karate tests.'));
                 return;
             }
-            if (exactExample && vscode.workspace.textDocuments.some(d=>d.uri.fsPath===featureUri.fsPath && d.isDirty)) {
-                run.errored(test,new vscode.TestMessage('Save the feature before selecting an example.'));
+            const changed=()=>vscode.workspace.textDocuments.some(d=>d.uri.fsPath===featureUri.fsPath && d.isDirty) ||
+                this.discovered.get(test)!==digest(fs.readFileSync(featureUri.fsPath,'utf8'));
+            if (changed()) {
+                run.errored(test,new vscode.TestMessage('Save the feature and refresh the test tree before running.'));
                 return;
             }
             const result = await this.testExecutor.execute({
@@ -323,7 +336,16 @@ export class KarateTestController {
                 buildTool: settings.defaultBuildTool,
                 workingDirectory: workspaceRoot
             }, token, {}, exactExample);
-            if (exactExample && result.status !== 'error' && (result.summary.totalScenarios !== 1 ||
+            if(changed()){
+                run.errored(test,new vscode.TestMessage('Source changed during execution. Refresh before rerunning.'));
+                return;
+            }
+            if (result.status !== 'error' && (result.features.length !== 1 ||
+                !result.features[0].absolutePath || fs.realpathSync(result.features[0].absolutePath)!==fs.realpathSync(featureUri.fsPath))) {
+                result.status='error';
+                result.error='The report belongs to a different feature or scope.';
+            }
+            if (isScenario && result.status !== 'error' && (result.summary.totalScenarios !== 1 ||
                 result.features.length !== 1 || result.features[0].scenarios.length !== 1 ||
                 result.features[0].scenarios[0].line !== test.range!.start.line + 1)) {
                 result.status = 'error';
@@ -334,7 +356,7 @@ export class KarateTestController {
                 const lines = result.features.flatMap(f => f.scenarios.map(s => s.line));
                 const reported = new Set(lines);
                 const leaves = this.leaves(test);
-                if (reported.size !== lines.length || leaves.some(item => !reported.has((item.range?.start.line ?? -1) + 1))) {
+                if (reported.size !== lines.length || leaves.length!==reported.size || leaves.some(item => !reported.has((item.range?.start.line ?? -1) + 1))) {
                     result.status = 'error';
                     result.error = 'The full feature report could not be matched to every discovered scenario and example.';
                 }
@@ -355,7 +377,7 @@ export class KarateTestController {
             }
             // Unreadable results are an error, not a failed test.
             if (result.status === 'error') {
-                run.errored(test, this.failureMessage(result.error || 'Test execution failed', result.recording), result.duration);
+                run.errored(test, this.failureMessage(result.errorSummary || 'Execution could not be verified. Check the local report.', result.recording), result.duration);
                 return;
             }
 
@@ -372,7 +394,7 @@ export class KarateTestController {
                     } else if (scenarioResult.status === 'passed') {
                         run.passed(test, scenarioResult.duration);
                     } else if (scenarioResult.status === 'failed') {
-                        run.failed(test, this.failureMessage(scenarioResult.error || 'Scenario failed', result.recording), scenarioResult.duration);
+                        run.failed(test, this.failureMessage('Scenario failed at line '+scenarioResult.line, result.recording), scenarioResult.duration);
                     } else {
                         run.skipped(test);
                     }
@@ -383,7 +405,7 @@ export class KarateTestController {
                 if (featureResult.status === 'passed') {
                     run.passed(featureTestItem, featureResult.duration);
                 } else {
-                    run.failed(featureTestItem, this.failureMessage(featureResult.error || 'Feature failed', result.recording), featureResult.duration);
+                    run.failed(featureTestItem, this.failureMessage('Feature failed', result.recording), featureResult.duration);
                 }
 
                 // Update all scenarios
@@ -396,17 +418,7 @@ export class KarateTestController {
                         } else if (scenarioResult.status === 'failed') {
                             // Find the failed step to get the real error
                             const failedStep = scenarioResult.steps.find(s => s.status === 'failed');
-                            let errorMsg = scenarioResult.error || 'Scenario failed';
-                            let detailedMsg = errorMsg;
-
-                            if (failedStep) {
-                                errorMsg = `${failedStep.keyword} ${failedStep.text}`;
-                                detailedMsg = `${failedStep.keyword} ${failedStep.text}\n\nError: ${failedStep.errorMessage || 'Unknown error'}`;
-                                if (failedStep.log) {
-                                    detailedMsg += `\n\nLog:\n${failedStep.log}`;
-                                }
-                            }
-
+                            const detailedMsg = failedStep?.line ? 'Failed step at line ' + failedStep.line : 'Scenario failed at line '+scenarioResult.line;
                             const message = this.failureMessage(detailedMsg, result.recording);
 
                             // Add location if line number is available
@@ -436,8 +448,8 @@ export class KarateTestController {
                 run.skipped(test);
                 return;
             }
-            logger.error('Test execution failed', error as Error);
-            run.errored(test, new vscode.TestMessage(`Execution failed: ${error}`));
+            logger.warn('Test execution failed');
+            run.errored(test, new vscode.TestMessage('Execution failed. Check the local runtime and source.'));
         }
     }
 

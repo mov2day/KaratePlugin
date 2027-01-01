@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { digest } from './language/Contracts';
 import { classicResources } from '../core/ActionPolicy';
-import { Journal, prepare, restorePlan } from '../core/Patch';
+import { Journal, prepare, restorePlan, patchPreview } from '../core/Patch';
 
 const key = (root: string) => 'classic.patch.v1.' + digest(root);
 function read(root: string, name: string) {
@@ -43,6 +43,7 @@ export async function applyGroup(
     journal: Journal,
     valid: () => boolean,
     edit: vscode.WorkspaceEdit,
+    preview?: ReturnType<typeof patchPreview>,
 ) {
     await exclusive(root, async () => {
         const id = key(root);
@@ -52,7 +53,13 @@ export async function applyGroup(
             );
             return;
         }
-        const prepared = prepare(journal.files);
+        const prepared = { ...prepare(journal.files), preview };
+        if (
+            preview &&
+            JSON.stringify(preview) !==
+                JSON.stringify(patchPreview(digest(root), preview.revision, prepared, preview.scenarios, digest))
+        )
+            {throw Error('Review changed');}
         const unchanged = () => valid() && prepared.files.every((f) => read(root, f.path) === f.before);
         if (!unchanged()) {
             throw Error();
@@ -75,10 +82,22 @@ export async function recover(context: vscode.ExtensionContext, root: string) {
             await vscode.window.showInformationMessage('No maintenance edit to recover.');
             return;
         }
-        const journal: Journal = JSON.parse(stored);
+        const journal: Journal & { preview?: ReturnType<typeof patchPreview> } = JSON.parse(stored);
+        const preview = journal.preview;
+        if (
+            preview &&
+            JSON.stringify(preview) !==
+                JSON.stringify(
+                    patchPreview(digest(root), preview.revision, prepare(journal.files), preview.scenarios, digest),
+                )
+        )
+            {throw Error('Inconsistent recovery manifest');}
         const check = () => restorePlan(journal, (name) => read(root, name));
         const first = check();
         const detail = [
+            ...(preview
+                ? ['Rollback ' + preview.rollback.slice(-12) + ' · ' + preview.scenarios.length + ' affected scenarios']
+                : []),
             ...journal.files.map((f) => f.path),
             ...first.conflicts.map((file) => 'Changed since preview: ' + file),
         ].join('\n');
