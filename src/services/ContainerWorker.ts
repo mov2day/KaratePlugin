@@ -7,20 +7,25 @@ import { promisify } from 'node:util';
 import { KNOWN_JAR_SHA256 } from './execution/KarateJarDownloader';
 
 const run = promisify(execFile);
-const docker = '/usr/bin/docker';
+const windows = process.platform === 'win32';
+const mac = process.platform === 'darwin';
+const docker = windows
+    ? 'C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe'
+    : mac
+      ? '/Applications/Docker.app/Contents/Resources/bin/docker'
+      : '/usr/bin/docker';
 export const workerImage = 'eclipse-temurin:21-jre-jammy';
 
 // Only this one-shot, explicit worker may use the local Docker daemon. No
 // workspace mount, remote daemon, image pull, user flags or inherited secrets.
 export async function containerFeature(jar: string, source: string, signal: AbortSignal, mock?: string) {
     if (
-        process.platform !== 'linux' ||
+        (!windows && !mac && process.platform !== 'linux') ||
         !source.trim() ||
         (mock !== undefined && (!mock.trim() || Buffer.byteLength(mock) > 1024 * 1024)) ||
         Buffer.byteLength(source) > 1024 * 1024 ||
         signal.aborted ||
-        !process.getuid?.() ||
-        !process.getgid?.()
+        (!windows && (!process.getuid?.() || !process.getgid?.()))
     ) {
         throw Error('Unsupported isolation host or input');
     }
@@ -32,9 +37,23 @@ export async function containerFeature(jar: string, source: string, signal: Abor
     if (createHash('sha256').update(runtime).digest('hex') !== KNOWN_JAR_SHA256['2.1.4']) {
         throw Error('Unverified runtime');
     }
-    const stage = await fs.mkdtemp(path.join(os.tmpdir(), 'classic-worker-'));
+    const stage = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'classic-worker-'));
     const name = 'classic-' + randomUUID();
-    const env = { PATH: '/usr/bin:/bin', HOME: stage };
+    const env = windows
+        ? {
+              SystemRoot: 'C:\\Windows',
+              USERPROFILE: stage,
+              DOCKER_CONFIG: stage,
+              DOCKER_HOST: 'npipe:////./pipe/dockerDesktopLinuxEngine',
+          }
+        : {
+              PATH: '/usr/bin:/bin',
+              HOME: stage,
+              DOCKER_CONFIG: stage,
+              DOCKER_HOST: mac
+                  ? 'unix://' + path.join(os.homedir(), '.docker/run/docker.sock')
+                  : 'unix:///var/run/docker.sock',
+          };
     const options = { env, signal, maxBuffer: 256 * 1024, timeout: 60000, killSignal: 'SIGKILL' as const };
     let attempted = false;
     try {
@@ -66,7 +85,7 @@ export async function containerFeature(jar: string, source: string, signal: Abor
             '--memory=768m',
             '--memory-swap=768m',
             '--user',
-            process.getuid() + ':' + process.getgid(),
+            windows ? '65532:65532' : process.getuid!() + ':' + process.getgid!(),
             '--tmpfs',
             '/tmp:rw,nosuid,nodev,size=128m,mode=1777',
             '--mount',

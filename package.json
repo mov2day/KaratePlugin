@@ -561,6 +561,11 @@
           "default": [],
           "description": "List of health check rules to disable"
         },
+        "karateDsl.classic.gates": {
+          "type":"object","scope":"resource","default":{},"additionalProperties":false,
+          "description":"Policy for selective runs. Use the same limits, warnings and operation budgets as the quality CLI.",
+          "properties":{"limits":{"type":"object"},"warnings":{"type":"array"},"budgets":{"type":"array"}}
+        },
         "karateDsl.classic.environments": {
           "type": "array",
           "scope": "resource",
@@ -574,6 +579,7 @@
               "alias": {"type": "string"},
               "environment": {"type": "string"},
               "production": {"type": "boolean"},
+              "secretVariables": {"type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^KARATE_SECRET_[A-Z0-9_]{1,60}$"},"description":"Names only. Bind locally in Quality Center. Passed only to the approved CLI run."},
               "baseUrlVariable": {"type": "string", "pattern": "^[A-Za-z_]\\w*$", "description": "Environment variable holding a credential-free URL for karate.properties['classic.baseUrl']."},
               "mock": {"type": "boolean", "description": "Bind classic.baseUrl to the current Mock Studio session in this workspace root."},
               "requiredVariables": {"type": "array", "items": {"type": "string"}}
@@ -594,6 +600,7 @@
               "environment": {"type": "string"},
               "runner": {"enum": ["auto", "cli", "gradle", "maven"]},
               "parallel": {"type": "integer", "minimum": 1, "maximum": 32},
+              "targets": {"type":"array","minItems":1,"items":{"type":"string"},"description":"Allowed root-relative feature paths or directories for this profile."},
               "warmupRequests": {"type":"integer","minimum":0,"maximum":10000,"description":"Exclude this many initial requests per operation in report order from latency percentiles."},
               "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
               "priority": {"type":"integer","minimum":-100,"maximum":100},
@@ -1287,7 +1294,7 @@
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src --ext ts",
     "verify": "npm run build:webview && node ./scripts/check-webview-assets.cjs && node ./scripts/check-webview-protocol.cjs && node ./scripts/check-management-webview-contract.cjs && node ./scripts/check-contributions.cjs && node ./scripts/test-telemetry-collector.cjs && node ./scripts/test-management-search.cjs && npm run test:execution && npm run test:classic && node ./scripts/test-curl.cjs && node ./scripts/test-runtime-coverage.cjs && npm run test:language && node scripts/test-formatter.cjs && node scripts/test-intelligence.cjs && node scripts/test-management-startup.cjs && npm run test:grammar && npm run test:debug && npm run test:recorder && npm run test:ai-routing && npm run test:scout && npm run test:workbench && npm run test:mutations && npm run test:generation && npm run typecheck && npm run lint && npm run package:check",
-    "test:classic": "node scripts/test-classic-manifest.cjs && node scripts/test-classic-base.cjs && node scripts/test-classic-workflows.cjs && node scripts/test-classic-git.cjs && node scripts/test-classic-adapter.cjs && node scripts/test-review-runtime.cjs",
+    "test:classic": "node scripts/test-classic-manifest.cjs && node scripts/test-classic-base.cjs && node scripts/test-classic-workflows.cjs && node scripts/test-classic-git.cjs && node scripts/test-classic-adapter.cjs && node scripts/test-review-runtime.cjs && node scripts/test-classic-completion.cjs",
     "test:execution": "npm run compile && node ./scripts/test-execution-engine.cjs",
     "test:evidence": "npm run compile && node ./scripts/test-runtime-coverage.cjs",
     "test:curl": "npm run compile && node ./scripts/test-curl.cjs",

@@ -8,6 +8,7 @@ export interface Profile {
     priority?: number;
     tags?: string[];
     resources?: string[];
+    targets?: string[];
     requiredVariables: string[];
 }
 
@@ -38,6 +39,15 @@ export function profiles(input: unknown, fixed: string, runner: Profile['runner'
             profile.tags?.some((t) => typeof t !== 'string' || !/^@?\w[\w.-]{0,63}(?:=[\w.-]{1,64})?$/.test(t)) ||
             !Number.isInteger(profile.priority ?? 0) ||
             Math.abs(profile.priority ?? 0) > 100 ||
+            (profile.targets !== undefined &&
+                (!Array.isArray(profile.targets) ||
+                    !profile.targets.length ||
+                    profile.targets.some(
+                        (t) =>
+                            typeof t !== 'string' ||
+                            /[\\:]/.test(t) || t.includes('\0') ||
+                            t.split('/').some((part) => !part || part === '.' || part === '..'),
+                    ))) ||
             !Array.isArray(profile.resources ?? []) ||
             profile.resources?.some((k) => !alias(k)) ||
             !Array.isArray(profile.requiredVariables) ||
@@ -46,6 +56,8 @@ export function profiles(input: unknown, fixed: string, runner: Profile['runner'
             throw Error('Invalid or conflicting profile');
         }
         names.add(profile.name.toLowerCase());
+        for (const list of [profile.targets, profile.resources, profile.tags, profile.requiredVariables])
+            {if (list) Object.freeze(list);}
         return Object.freeze(profile);
     });
 }
@@ -72,6 +84,7 @@ export function environments(input: unknown) {
             environment: string;
             requiredVariables: string[];
             production: boolean;
+            secretVariables?: string[];
             baseUrlVariable?: string;
             mock: boolean;
         }
@@ -84,6 +97,13 @@ export function environments(input: unknown) {
             !/^[\w.-]{1,64}$/.test(row.alias) ||
             !/^[\w.-]{1,64}$/.test(row.environment) ||
             result.has(row.alias.toLowerCase()) ||
+            row.secretVariables === null ||
+            row.requiredVariables === null ||
+            !Array.isArray(row.secretVariables ?? []) ||
+            (row.secretVariables ?? []).some(
+                (v: unknown) => typeof v !== 'string' || !/^KARATE_SECRET_[A-Z0-9_]{1,60}$/.test(v),
+            ) ||
+            new Set(row.secretVariables ?? []).size !== (row.secretVariables ?? []).length ||
             !Array.isArray(row.requiredVariables ?? []) ||
             (row.requiredVariables ?? []).some((v: unknown) => typeof v !== 'string' || !/^[A-Za-z_]\w*$/.test(v)) ||
             (row.baseUrlVariable !== undefined &&
@@ -96,6 +116,7 @@ export function environments(input: unknown) {
         }
         result.set(row.alias.toLowerCase(), {
             alias: row.alias,
+            ...(row.secretVariables?.length ? { secretVariables: [...row.secretVariables] } : {}),
             baseUrlVariable: row.baseUrlVariable,
             mock: row.mock === true,
             environment: row.environment,
@@ -123,7 +144,8 @@ export function resolveBase(
         url.search ||
         url.hash ||
         (mock && (url.hostname !== '127.0.0.1' || url.protocol !== 'http:'))
-    )
-        {throw Error('Invalid base URL binding');}
+    ) {
+        throw Error('Invalid base URL binding');
+    }
     return url.toString();
 }

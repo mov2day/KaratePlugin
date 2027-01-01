@@ -7,9 +7,35 @@ type Schema = Parameters<typeof synthetic>[0];
 type Media = { schema?: Schema; example?: unknown; examples?: Record<string, { value?: unknown }> };
 type Content = { content?: Record<string, Media> };
 
-function example(media?: Media) {
+function resolve<T>(spec: Spec, input: T): T {
+    let value: unknown = input;
+    const visited = new Set<string>();
+    while (value && typeof value === 'object' && '$ref' in value) {
+        const ref = value.$ref;
+        if (
+            typeof ref !== 'string' ||
+            !ref.startsWith('#/') ||
+            visited.has(ref) ||
+            visited.size >= 32 ||
+            Object.keys(value).length !== 1
+        )
+            {throw Error('Unsupported or cyclic local reference');}
+        visited.add(ref);
+        value = spec;
+        for (const segment of decodeURIComponent(ref.slice(2)).split('/')) {
+            const key = segment.replace(/~1/g, '/').replace(/~0/g, '~');
+            if (!value || typeof value !== 'object' || !Object.prototype.hasOwnProperty.call(value, key))
+                {throw Error('Missing local reference');}
+            value = (value as Record<string, unknown>)[key];
+        }
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Invalid local reference');
+    }
+    return value as T;
+}
+
+function example(spec: Spec, media?: Media) {
     if (!media) return undefined;
-    const named = Object.values(media.examples ?? {});
+    const named = Object.values(media.examples ?? {}).map((v) => resolve(spec, v));
     if (named.length > 1 || (named.length && Object.prototype.hasOwnProperty.call(media, 'example'))) {
         throw Error('Select one response example');
     }
@@ -49,13 +75,17 @@ function parametersFor(spec: Spec, parts: string[], shared: Parameter[], local: 
     const all = new Map<string, Parameter>();
     for (const group of [shared, local]) {
         const names = new Set<string>();
-        for (const param of group) {
+        for (const entry of group) {
+            const parameter = resolve(spec, entry);
+            const param = { ...parameter, schema: resolve(spec, parameter.schema) };
             if (
                 !param.name ||
                 !['path', 'query', 'header', 'cookie'].includes(param.in) ||
-                typeof param.schema?.type !== 'string' || !['string', 'number', 'integer', 'boolean'].includes(param.schema.type)
-            )
-                {throw Error('Unsupported request parameter');}
+                typeof param.schema?.type !== 'string' ||
+                !['string', 'number', 'integer', 'boolean'].includes(param.schema.type)
+            ) {
+                throw Error('Unsupported request parameter');
+            }
             const key = param.in + ':' + (param.in === 'header' ? param.name.toLowerCase() : param.name);
             if (names.has(key)) throw Error('Duplicate parameter');
             names.add(key);
@@ -102,7 +132,8 @@ function parametersFor(spec: Spec, parts: string[], shared: Parameter[], local: 
 export function mockRoutes(spec: Spec) {
     const routes = [];
     const patterns = new Set<string>();
-    for (const [pattern, methods] of Object.entries(spec.paths)) {
+    for (const [pattern, item] of Object.entries(spec.paths)) {
+        const methods = resolve(spec, item);
         const parts = pattern.split('/');
         const literal = parts.filter((p) => !p.startsWith('{')).length;
         for (const [method, operation] of Object.entries(methods)) {
@@ -121,13 +152,13 @@ export function mockRoutes(spec: Spec) {
             const codes = Object.keys(operation.responses).filter((c) => /^2\d\d$/.test(c));
             if (codes.length !== 1) throw Error('Select exactly one explicit success status');
             const code = codes[0];
-            const response = operation.responses[code];
-            if ('$ref' in response) throw Error('Resolve response references before preview');
+            const response = resolve(spec, operation.responses[code]);
+            const request = resolve(spec, operation.requestBody);
             const media = response.content?.['application/json'];
             if (!media && Object.keys(response.content ?? {}).length) throw Error('Expected JSON response');
             const schema = media?.schema;
-            const explicit = example(media);
-            const input = operation.requestBody?.content?.['application/json']?.schema;
+            const explicit = example(spec, media);
+            const input = request?.content?.['application/json']?.schema;
             if (operation.requestBody && !input) {
                 throw Error('Expected JSON request schema');
             }
@@ -147,7 +178,7 @@ export function mockRoutes(spec: Spec) {
                 body,
                 validate,
                 responseValidator,
-                required: operation.requestBody?.required,
+                required: request?.required,
                 code: Number(code),
             });
         }
@@ -161,6 +192,13 @@ export function mockRoutes(spec: Spec) {
 export class LocalMock {
     readonly id = randomUUID();
     private generation = 0;
+    get revision() {
+        return this.generation;
+    }
+    private events: { route: string; status: number | 'closed'; at: number }[] = [];
+    get history() {
+        return this.events.map((e) => ({ ...e }));
+    }
     async healthy() {
         const address = this.server.address();
         if (!address || typeof address === 'string' || this.closed) return false;
@@ -241,6 +279,7 @@ export class LocalMock {
         if (!Number.isSafeInteger(ordinal) || this.faults.has(id)) {
             throw Error('Fault already scheduled or out of range');
         }
+        this.generation++;
         this.faults.set(id, { ...fault, ordinal });
     }
     async start(port = 0) {
@@ -280,16 +319,43 @@ export class LocalMock {
         if (req.method === 'GET' && url.pathname === '/.well-known/karate-health/' + this.id) return stop(204);
         const generation = this.generation;
         const parts = url.pathname.split('/').map(decodeURIComponent);
-        const route = this.routes.find(
+        const matches = this.routes.filter(
             (r) =>
                 r.method === req.method?.toLowerCase() &&
                 r.parts.length === parts.length &&
                 r.parts.every((p, i) => p === parts[i] || (/^\{[^}]+\}$/.test(p) && parts[i])),
         );
+        const route = matches[0];
+        if (route && matches[1]?.literal === route.literal) return stop(409);
         if (!route) {
             return stop(404);
         }
+        res.once('close', () => {
+            this.events.push({
+                route: route.key,
+                status: res.writableFinished ? res.statusCode : 'closed',
+                at: Date.now(),
+            });
+            if (this.events.length > 100) this.events.shift();
+        });
         if (!route.parameters(req, url, parts)) return stop(400);
+        let raw = '';
+        req.setEncoding('utf8');
+        for await (const chunk of req) {
+            raw += chunk;
+            if (raw.length > 65536) {
+                return stop(413);
+            }
+        }
+        if (this.closed || res.destroyed) return;
+        if (generation !== this.generation) return stop(409);
+        if (raw && req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+            return stop(415);
+        }
+        const data = raw ? JSON.parse(raw) : undefined;
+        if ((route.required && !raw) || (raw && route.validate && !route.validate(data))) {
+            return stop(400);
+        }
         const count = (this.counts.get(route.key) ?? 0) + 1;
         this.counts.set(route.key, count);
         const faultId = JSON.stringify([route.key, count]);
@@ -326,23 +392,7 @@ export class LocalMock {
                     }
             }
         }
-        let raw = '';
-        req.setEncoding('utf8');
-        for await (const chunk of req) {
-            raw += chunk;
-            if (raw.length > 65536) {
-                return stop(413);
-            }
-        }
-        if (this.closed || res.destroyed) return;
         if (generation !== this.generation) return stop(409);
-        if (raw && req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
-            return stop(415);
-        }
-        const data = raw ? JSON.parse(raw) : undefined;
-        if ((route.required && !raw) || (raw && route.validate && !route.validate(data))) {
-            return stop(400);
-        }
         let key = parts.map(encodeURIComponent).join('/');
         if (route.method === 'post' && data?.id !== undefined) {
             key += '/' + encodeURIComponent(String(data.id));

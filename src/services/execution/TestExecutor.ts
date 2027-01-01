@@ -1,3 +1,4 @@
+import {classicResources, Reservation} from '../../core/ActionPolicy';
 import { exampleHeader } from './ExampleProbe';
 import * as vscode from 'vscode';
 import * as path from 'path';
@@ -35,7 +36,24 @@ export class TestExecutor {
         cancellationToken?: vscode.CancellationToken,
         runtimeSystemProperties: Record<string, string> = {},
         exactExample = false,
-        preserveInterrupted = false
+        preserveInterrupted = false,
+        bindings?: NodeJS.ProcessEnv,
+        batch?: Pick<Reservation, "ids" | "target">
+    ): Promise<TestExecutionResult> {
+        const ids = Array.isArray(options.target) ? options.target : [options.target];
+        return classicResources.use({
+            kind: 'execution', target: batch?.target || options.workingDirectory || options.type,
+            ids: batch?.ids ?? [...new Set(ids.map(id => id || options.type))], paths: []
+        }, () => this.executeReserved(options, cancellationToken, runtimeSystemProperties, exactExample, preserveInterrupted, bindings));
+    }
+
+    private async executeReserved(
+        options: TestExecutionOptions,
+        cancellationToken?: vscode.CancellationToken,
+        runtimeSystemProperties: Record<string, string> = {},
+        exactExample = false,
+        preserveInterrupted = false,
+        bindings?: NodeJS.ProcessEnv
     ): Promise<TestExecutionResult> {
         let interrupted: (() => TestExecutionResult) | undefined;
         const executionId = this.generateExecutionId();
@@ -75,6 +93,10 @@ export class TestExecutor {
             if (exactExample && project.strategy !== 'cli') {
                 throw Error('Select the standalone CLI to verify exact example selection. No build runner was launched.');
             }
+            if (bindings && (project.strategy !== 'cli' || settings.recordRuns ||
+                Object.keys(bindings).some(name=>!/^KARATE_SECRET_[A-Z0-9_]{1,60}$/.test(name)))) {
+                throw Error('Invalid local secret target');
+            }
             const reviewed = new Map<string,string>();
             for (const target of Array.isArray(options.target)?options.target:[options.target]) {
                 const file=path.resolve(workspaceRoot,target);
@@ -112,7 +134,7 @@ export class TestExecutor {
             let processResult: ProcessResult;
             let recordingSkipped: string | undefined;
             if (project.strategy === 'cli') {
-                const cli = await KarateCliExecutor.execute(resolvedOptions, this.extensionPath, project, settings, outputDirectory, cancellationToken, exactExample);
+                const cli = await KarateCliExecutor.execute(resolvedOptions, this.extensionPath, project, settings, outputDirectory, cancellationToken, exactExample, bindings);
                 processResult = cli;
                 recordingSkipped = cli.recordingSkipped;
             } else {

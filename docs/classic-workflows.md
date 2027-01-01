@@ -358,3 +358,53 @@ Background and nested helper calls are listed separately and excluded from
 budgets. The latest run in each trend group shows up to 500 HTTP samples.
 An opted-in complete recording can supply missing timings for an unambiguous
 top-level method step. Duplicate or incomplete recordings cannot supply them.
+
+### Jobs, bindings and approval
+
+In **Quality Center → Execution queue**, select a subscription to cancel it.
+A shared run continues for other subscribers. When scheduling a second run
+in the same project, select active jobs that must pass first. A cancelled
+dependency, failed execution, or blocking gate prevents the dependent launch.
+An optional profile `targets` array restricts selection to root-relative
+files or directories. A selection outside it stops before launch.
+
+For a local CLI profile with recording disabled, add a name such as
+`"secretVariables": ["KARATE_SECRET_TEST_KEY"]` to an environment alias.
+Open **Quality Center → Manage local secrets** and store the value for that
+alias. Only the binding name belongs in settings. The approved Java process
+can read the value. Treat project code as trusted and avoid printing it in
+Karate reports. Remove the binding from the menu before deleting the alias.
+Maven, Gradle and recorded runs reject these bindings.
+
+Use **Check Runtime Setup → Review host capabilities** to inspect chat access
+without sending a prompt. Docker checks use the local Linux daemon or the
+standard Docker Desktop Linux engine on macOS and Windows. A missing image,
+unsupported mount or inaccessible socket stops the check. No image is pulled.
+Cancel through the progress notification.
+
+MCP runs, generation, provider calls and applying a repair require separate
+local approvals. Generated file contents stay local. The repair provider
+receives a structural template for a single scenario. Only method and status
+changes are eligible for restoration. Other lines use position-checked
+markers. Review the local diff and save the editor change, or use **Recover
+Maintenance Edit**. Review any later edits in the conflict diff before restoring.
+
+### Reviewing results
+
+Set `karateDsl.classic.gates` per folder, for example
+`{"limits":{"coverage":80,"p95":200}}`. A global percentile requires one
+operation. For multiple operations use service or operation budgets.
+Select a run in **Quality Center → Review decision and export** for its saved
+rules, JSON, HTML, JUnit or evaluator input. Missing required data blocks
+approval. A workspace replay must match the root and source revision.
+**Investigate** compares input fingerprints against the last passing selection.
+Changes are leads to check, not a diagnosis.
+
+**Data Studio → Plan a dataset** accepts a bounded request such as
+`Generate 12 valid rows with seed 42`. Review the count and starting seed
+before generating. Values can repeat. The preview does not write files.
+**Mock Studio → Request history** shows the last 100 matched route completions
+and disconnects without raw request paths or bodies. Invalid inputs do not
+consume scheduled faults. Local OpenAPI references are resolved in memory.
+External references are unsupported. Load exports expand supported static
+Examples and literal query parameters. Review omissions before running either script.

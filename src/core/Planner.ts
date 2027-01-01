@@ -150,11 +150,16 @@ export class SharedQueue<T> {
         signal: AbortSignal,
         progress: (message: string) => void,
         work: (signal: AbortSignal, notify: (message: string) => void) => Promise<T>,
-        options: Omit<Scheduling, 'dependsOn'> = {},
+        options: Scheduling = {},
     ): Promise<T> {
-        if (signal.aborted) return Promise.reject(Error('Cancelled before execution'));
+        if (signal.aborted) {
+            for (const p of options.dependsOn ?? []) void p.catch(() => undefined);
+            return Promise.reject(Error('Cancelled before execution'));
+        }
         const id = JSON.stringify([key, identity, options.priority ?? 0, options.resources ?? []]);
         let group = this.waiting.get(id);
+        // Subscribers joining an existing job share the original prerequisite wait.
+        if (group) for (const p of options.dependsOn ?? []) void p.catch(() => undefined);
         if (!group) {
             const members = new Set<Subscriber<T>>();
             group = members;

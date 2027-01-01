@@ -1,3 +1,4 @@
+import { schemaValidator } from '../../core/SchemaValidator';
 import * as crypto from 'crypto';
 import * as http from 'http';
 import * as vscode from 'vscode';
@@ -256,7 +257,8 @@ export class KarateMcpHostService implements vscode.Disposable {
                 ? request.params.arguments as Record<string, unknown>
                 : {};
 
-            if (typeof toolName !== 'string' || !toolName.trim()) {
+            if (typeof toolName !== 'string' || !toolName.trim() || Array.isArray(args) ||
+                (request.params?.arguments !== undefined && request.params.arguments !== args)) {
                 return {
                     jsonrpc: '2.0',
                     id,
@@ -296,7 +298,7 @@ export class KarateMcpHostService implements vscode.Disposable {
                         code: -32603,
                         message: 'Tool execution failed',
                         data: {
-                            details: (error as Error).message
+                            details: 'Check the local workspace and approvals.'
                         }
                     }
                 };
@@ -314,6 +316,10 @@ export class KarateMcpHostService implements vscode.Disposable {
     }
 
     private async callTool(name: string, args: Record<string, unknown>): Promise<KarateMcpToolOutcome> {
+        const schema = this.getToolDefinitions().find(tool => tool.name === name)?.inputSchema;
+        if (!vscode.workspace.isTrusted || !schema || !schemaValidator({ strict:false, ownProperties:true }).validate(schema, args)) {
+            return {ok:false, data:{}, text:'Untrusted workspace or unsupported tool arguments.'};
+        }
         switch (name) {
             case 'generate_tests':
                 return this.toolService.generateTests(args);
@@ -340,7 +346,7 @@ export class KarateMcpHostService implements vscode.Disposable {
         return [
             {
                 name: 'generate_tests',
-                description: 'Generate Karate tests from an OpenAPI specification and write protected scaffold, data, and feature files. Returned file names are absolute paths.',
+                description: 'Generate Karate tests from an OpenAPI specification and write protected scaffold, data, and feature files. Returns workspace-relative file names. Contents stay in the local workspace.',
                 inputSchema: {
                     type: 'object',
                     properties: {
@@ -369,10 +375,9 @@ export class KarateMcpHostService implements vscode.Disposable {
                             items: {
                                 type: 'object',
                                 properties: {
-                                    fileName: { type: 'string' },
-                                    content: { type: 'string' }
+                                    fileName: { type: 'string' }
                                 },
-                                required: ['fileName', 'content']
+                                required: ['fileName']
                             }
                         }
                     },

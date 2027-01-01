@@ -185,7 +185,8 @@ export class KarateCliExecutor {
         settings: ExecutionRuntimeSettings,
         outputDirectory: string,
         cancellationToken?: vscode.CancellationToken,
-        exactExample = false
+        exactExample = false,
+        bindings?: NodeJS.ProcessEnv
     ): Promise<ProcessResult & { recordingSkipped?: string }> {
         if (exactExample && (!vscode.workspace.isTrusted || settings.karateArgs.length || settings.jvmArgs.length || !options.scenarioLine)) {
             throw Error('Exact example selection needs a trusted, standard CLI configuration.');
@@ -236,7 +237,7 @@ export class KarateCliExecutor {
         args.push('--output', outputDirectory, ...formats, ...settings.karateArgs, ...(recorder.launch?.karateArgs ?? []));
         logger.info(`Executing Karate CLI in ${project.projectRoot}; report output ${outputDirectory}`);
         if (cancellationToken?.isCancellationRequested) { throw new vscode.CancellationError(); }
-        const result = await ProcessRunner.run('java', args, project.projectRoot, cancellationToken);
+        const result = await ProcessRunner.run('java', args, project.projectRoot, cancellationToken, bindings);
         return { ...result, recordingSkipped: settings.recordRuns ? recorder.skipReason : undefined };
     }
 }

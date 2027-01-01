@@ -1,3 +1,4 @@
+import { staticExamples, tableCells } from './ScenarioManifest';
 import { parseFeature, Step } from '../generation/quality/FeatureParser';
 
 interface Proposal {
@@ -298,6 +299,7 @@ interface ExportRequest {
     body?: string;
     extractId?: string;
     useId?: string;
+    query?: string;
 }
 
 function requestPlan(steps: Step[], line: number): ExportRequest[] | undefined {
@@ -308,6 +310,15 @@ function requestPlan(steps: Step[], line: number): ExportRequest[] | undefined {
         const route = /^path\s+(['"])([a-zA-Z0-9_./-]+)\1(?:\s*,\s*(\w+))?$/.exec(steps[cursor++].text);
         if (!route || route[2].includes('..') || sensitive.test(route[2]) || (route[3] && !variables.has(route[3]))) {
             return;
+        }
+        const params: string[] = [];
+        while (steps[cursor]?.text.startsWith('param ')) {
+            const param =
+                /^param\s+([A-Za-z_][\w.-]*)\s*=\s*(?:(['"])([A-Za-z0-9_. -]*)\2|(-?\d+(?:\.\d+)?|true|false))$/.exec(
+                    steps[cursor++].text,
+                );
+            if (!param || sensitive.test(param[0]) || params.some((p) => p.startsWith(param[1] + '='))) return;
+            params.push(param[1] + '=' + encodeURIComponent(param[3] ?? param[4]));
         }
         const request = steps[cursor]?.text.match(/^request\s+(.+)$/);
         let body: string | undefined;
@@ -339,6 +350,7 @@ function requestPlan(steps: Step[], line: number): ExportRequest[] | undefined {
             status: Number(code[1]),
             body,
             useId: variables.get(route[3]),
+            ...(params.length ? { query: '?' + params.join('&') } : {}),
         };
         if (extract) {
             entry.extractId = 'id' + line + '_' + plan.length;
@@ -359,8 +371,36 @@ export function loadScripts(source: string) {
             continue;
         }
         const steps = [...(feature.background?.steps ?? []), ...scenario.steps];
-        const plan =
-            scenario.isOutline || steps.some((s) => s.doc.length) ? undefined : requestPlan(steps, scenario.startLine);
+        if (scenario.isOutline) {
+            const rows = staticExamples(feature, scenario);
+            if (!rows || rows.length > 500 || steps.some((s) => s.doc.length)) {
+                omitted.push(scenario.startLine);
+                continue;
+            }
+            for (const row of rows) {
+                const header = feature.lines.slice(row.header, row.line - 1).find((l) => l.trim().startsWith('|'));
+                const keys = header && tableCells(header.trim());
+                const cells = tableCells(feature.lines[row.line - 1].trim());
+                if (
+                    !keys ||
+                    !cells ||
+                    keys.some((k) => !/^\w+$/.test(k) || sensitive.test(k)) ||
+                    cells.some((v) => !/^[-A-Za-z0-9_.]+$/.test(v) || sensitive.test(v))
+                ) {
+                    omitted.push(row.line);
+                    continue;
+                }
+                const expanded = steps.map((s) => ({
+                    ...s,
+                    text: s.text.replace(/<(\w+)>/g, (token, key) => cells[keys.indexOf(key)] ?? token),
+                }));
+                const plan = requestPlan(expanded, row.line);
+                if (plan?.length) requests.push(...plan);
+                else omitted.push(row.line);
+            }
+            continue;
+        }
+        const plan = steps.some((s) => s.doc.length) ? undefined : requestPlan(steps, scenario.startLine);
         if (!plan?.length) {
             omitted.push(scenario.startLine);
             continue;
@@ -375,7 +415,10 @@ export function loadScripts(source: string) {
         "const base = 'http://127.0.0.1:' + __ENV.PORT;",
         'export default function () {',
         ...requests.flatMap((r, i) => {
-            const url = JSON.stringify(r.path) + (r.useId ? " + '/' + encodeURIComponent(" + r.useId + ')' : '');
+            const url =
+                JSON.stringify(r.path) +
+                (r.useId ? " + '/' + encodeURIComponent(" + r.useId + ')' : '') +
+                (r.query ? ' + ' + JSON.stringify(r.query) : '');
             const args =
                 r.body === undefined
                     ? 'null, {redirects:0}'
@@ -411,7 +454,7 @@ export function loadScripts(source: string) {
         '    var httpProtocol = http.baseUrl("http://127.0.0.1:" + Integer.parseInt(System.getenv("PORT"))).disableFollowRedirect();',
         '    var flow = scenario("Karate")',
         ...requests.map((r, i) => {
-            const url = JSON.stringify(r.path + (r.useId ? '/#{' + r.useId + '}' : ''));
+            const url = JSON.stringify(r.path + (r.useId ? '/#{' + r.useId + '}' : '') + (r.query ?? ''));
             const body = r.body === undefined ? '' : '.body(StringBody(' + JSON.stringify(r.body) + ')).asJson()';
             const check = r.extractId ? '.check(jsonPath("$.id").saveAs("' + r.extractId + '"))' : '';
             return (
@@ -437,5 +480,55 @@ export function loadScripts(source: string) {
         '  }',
         '}',
     ].join('\n');
-    return { omitted, requests, k6, gatling };
+    return {
+        omitted,
+        requests,
+        k6,
+        gatling,
+        instructions: [
+            'Review every omission. Only supported scenarios are included.',
+            'Start a disposable loopback mock and set PORT to its port number.',
+            'Save the JavaScript as smoke.js and run k6 run smoke.js.',
+            'Place KarateSmoke.java in src/test/java in a Gatling Maven project and run mvn gatling:test -Dgatling.simulationClass=KarateSmoke.',
+        ],
+    };
+}
+
+// A generated edit may replace only a literal binding or a complete static table.
+// Compare ordered effectful steps, scenario boundaries, tags and assertions again
+// after rendering the diff. Refuse a changed action, even on a different line.
+export function compareTransform(before: string, after: string, proposal: Proposal) {
+    const parse = (source: string) => {
+        const parsed = parseFeature(source);
+        const structure = parsed.scenarios.map((s) => [
+            s.name,
+            s.tags.map((t) => t.name),
+            s.isOutline,
+            s.steps
+                .filter((step) => !/^def\s+/.test(step.text))
+                .map((step) => [step.keyword, step.text, step.doc.map((d) => d.text)]),
+        ]);
+        const steps = parsed.scenarios.flatMap((s) => s.steps);
+        return {
+            structure,
+            scenarios: parsed.scenarios.length,
+            requests: steps.filter((s) => /^method\s/.test(s.text)).length,
+            assertions: steps.filter((s) => /^(?:match|assert|status)\s/.test(s.text)).length,
+        };
+    };
+    const left = parse(before),
+        right = parse(after);
+    const allowed = proposals(before, 'preview').some(
+        (p) =>
+            p.content === proposal.content &&
+            p.kind === proposal.kind &&
+            JSON.stringify(p.replacements.map((x) => x.line)) ===
+                JSON.stringify(proposal.replacements.map((x) => x.line)),
+    );
+    return {
+        equivalent: allowed && rewrite(before, proposal) === after && JSON.stringify(left) === JSON.stringify(right),
+        scenarios: left.scenarios,
+        requests: left.requests,
+        assertions: left.assertions,
+    };
 }

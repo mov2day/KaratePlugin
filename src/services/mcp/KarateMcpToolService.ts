@@ -1,3 +1,9 @@
+import { repairContext } from '../../core/RepairContext';
+import { ActionPolicy, classicResources } from '../../core/ActionPolicy';
+import { prepare } from '../../core/Patch';
+import { applyGroup } from '../Recovery';
+import { digest } from '../language/Contracts';
+import { InputSanitizer } from '../InputSanitizer';
 import { readRunBundle } from '../recorder/RunBundle';
 import { runEvidence } from '../recorder/RunEvidence';
 import * as fs from 'fs';
@@ -39,6 +45,27 @@ export class KarateMcpToolService {
         this.testExecutor = new TestExecutor(extensionPath);
     }
 
+    private async approved<T>(action: 'generate'|'run'|'suggest'|'repair', file: string, detail: string, run: () => Promise<T>) {
+        const root = this.getWorkspaceRoot();
+        const policy = new ActionPolicy(r => vscode.workspace.isTrusted && this.getWorkspaceRoot() === r);
+        const effect = action === 'generate' || action === 'repair' ? 'apply' as const : 'execute' as const;
+        policy.register('mcp.' + action, effect);
+        const snapshot = () => {
+            if (!this.resolveWorkspacePath(file, 'either') || vscode.workspace.textDocuments.some(d =>
+                d.isDirty && (file === d.fileName || this.isInsideWorkspace(d.fileName, file)))) {
+                throw Error('Save changes and review the target again');
+            }
+            return digest(JSON.stringify([fs.realpathSync(file), detail, fs.statSync(file).isFile()
+                ? digest(fs.readFileSync(file, 'utf8')) : fs.statSync(file).mtimeMs]));
+        };
+        const intent = {version: 1 as const, action: 'mcp.' + action, effect, root, target: snapshot()};
+        const grant = await policy.approve(intent, async () =>
+            await vscode.window.showWarningMessage('Karate MCP · ' + action, {
+                modal: true, detail: [root, this.workspaceRelative(file), detail].join('\n')
+            }, 'Approve') === 'Approve');
+        return policy.dispatch({...intent, target: snapshot()}, grant, run);
+    }
+
     async generateTests(args: Record<string, unknown>): Promise<KarateMcpToolOutcome> {
         const specPathValue = this.readStringArg(args, 'spec_path');
         if (!specPathValue) {
@@ -58,6 +85,7 @@ export class KarateMcpToolService {
         const scenarioTypes = this.readStringArrayArg(options, 'scenario_types');
         const httpMethods = this.readStringArrayArg(options, 'http_methods')?.map(m => m.toLowerCase());
 
+        return this.approved('generate', specPath, 'Write protected features using local generation. ' + strategy + ' ' + JSON.stringify({scenarioTypes, httpMethods}), async () => {
         const parser = new OpenAPIParser();
         let model = await parser.parseModel(specPath);
         if (httpMethods && httpMethods.length > 0) {
@@ -78,7 +106,7 @@ export class KarateMcpToolService {
             progress: () => undefined,
             notes: includeBackground ? undefined : ['MCP option include_background is obsolete; the shared Karate v2 pipeline always emits a safe Background.']
         });
-        const generatedFiles = run.createdPaths.map(fileName => ({ fileName, content: fs.readFileSync(fileName, 'utf8') }));
+        const generatedFiles = run.createdPaths.map(fileName => ({ fileName: this.workspaceRelative(fileName) }));
 
         return {
             ok: true,
@@ -87,9 +115,10 @@ export class KarateMcpToolService {
                 specPath: this.workspaceRelative(specPath),
                 totalEndpoints: model.operations.length,
                 files: generatedFiles,
-                warnings: run.warnings
+                warnings: run.warnings.length
             }
         };
+        });
     }
 
     async checkCoverage(args: Record<string, unknown>): Promise<KarateMcpToolOutcome> {
@@ -164,14 +193,19 @@ export class KarateMcpToolService {
             runId
         };
 
-        const prompt = this.buildRepairPrompt(payload, originalContent);
+        const match = this.scenarioLocator.find(originalContent, {name: scenarioName, tags: scenarioTags, line: payload.scenarioLine});
+        if (!match) {return this.invalidArgs('Select one matching scenario before repair');}
+        const masked = repairContext(originalContent.split(/\r?\n/).slice(match.startLine,match.endLine).join('\n'), errorMessage);
+        const prompt = masked.prompt;
         const registry = AIProviderRegistry.getInstance();
-        const rawRepair = await registry.complete(prompt, {
+        const rawRepair = await this.approved('suggest', featurePath,
+            'Send only the following structural summary to the configured AI provider.\n' + prompt,
+            () => registry.complete(InputSanitizer.maskEvidence(prompt), {
             maxTokens: 4096,
             temperature: 0.2,
             task: 'repair-scenario',
             systemPrompt: 'You are a Karate DSL test repair expert. Fix ONLY the broken scenario. Return the complete fixed Scenario block. Pure Karate DSL only. No markdown, no explanations.'
-        });
+        }));
 
         if (!rawRepair.trim()) {
             return {
@@ -184,7 +218,8 @@ export class KarateMcpToolService {
             };
         }
 
-        const cleanedRepair = this.cleanResponse(rawRepair);
+        const preview = this.cleanResponse(rawRepair);
+        const cleanedRepair = masked.restore(preview);
         const updatedContent = this.replaceScenario(originalContent, payload, cleanedRepair);
         if (updatedContent === originalContent) {
             return {
@@ -193,7 +228,7 @@ export class KarateMcpToolService {
                 data: {
                     featurePath: this.workspaceRelative(featurePath),
                     scenarioName,
-                    patch: cleanedRepair,
+                    patch: preview,
                     applied: false
                 }
             };
@@ -204,8 +239,19 @@ export class KarateMcpToolService {
 
         let applied = false;
         if (apply) {
-            fs.writeFileSync(featurePath, updatedContent, 'utf-8');
-            applied = true;
+            const root = this.getWorkspaceRoot();
+            const file = this.workspaceRelative(featurePath);
+            const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(featurePath));
+            const journal = prepare([{path: file, before: originalContent, after: updatedContent}]);
+            const valid = () => vscode.workspace.isTrusted && root === this.getWorkspaceRoot() &&
+                !doc.isDirty && doc.getText() === originalContent && this.resolveWorkspacePath(file,'file') === featurePath;
+            const edit = new vscode.WorkspaceEdit();
+            edit.replace(doc.uri, new vscode.Range(doc.positionAt(0), doc.positionAt(originalContent.length)), updatedContent);
+            await this.approved('repair', featurePath, 'Apply this change in the editor for review before saving?\n' + diff,
+                () => classicResources.use({kind:'edit',target:root,ids:[file],paths:[file]},
+                    () => applyGroup(this.context,root,journal,valid,edit)));
+            applied = doc.getText() === updatedContent;
+            if (!applied) {return this.invalidArgs('No change applied. Review pending edits.');}
         }
 
         return {
@@ -216,8 +262,8 @@ export class KarateMcpToolService {
             data: {
                 featurePath: this.workspaceRelative(featurePath),
                 scenarioName,
-                patch: cleanedRepair,
-                diff,
+                patch: preview,
+                diff: this.buildScenarioDiff(prompt.split('\n').slice(3).join('\n'), preview, 'selected.feature'),
                 confidence,
                 applied
             }
@@ -333,13 +379,14 @@ export class KarateMcpToolService {
             target = workspaceRoot;
         }
 
-        const result = await this.testExecutor.execute({
+        const result = await this.approved('run', target, 'Execute workspace code with the project runner. Tags ' + JSON.stringify(tags ?? []),
+            () => this.testExecutor.execute({
             type: executionType,
             target,
             tags: tags || undefined,
             buildTool: 'auto',
             workingDirectory: workspaceRoot
-        });
+        }));
         await new TestHistoryService(workspaceRoot).saveResult(result);
 
         return {
@@ -355,22 +402,9 @@ export class KarateMcpToolService {
             status: result.status,
             summary: result.summary,
             features: result.features.map(f => ({
-                name: f.name,
-                relativePath: f.relativePath,
-                status: f.status,
-                passed: f.passed,
-                failed: f.failed,
-                skipped: f.skipped,
-                scenarios: f.scenarios.map(s => ({
-                    name: s.name,
-                    status: s.status,
-                    duration: s.duration,
-                    error: s.error
-                }))
-            })),
-            error: result.error,
-            recording: result.recording,
-            recordingSkipped: result.recordingSkipped
+                status: f.status, passed: f.passed, failed: f.failed, skipped: f.skipped,
+                scenarios: f.scenarios.map(({line, status, duration}) => ({line, status, duration}))
+            }))
         };
     }
 
@@ -455,46 +489,6 @@ export class KarateMcpToolService {
         }
 
         return featureFiles;
-    }
-
-    private buildRepairPrompt(payload: CIFailurePayload, featureContent: string): string {
-        let prompt = `REPAIR CONTEXT
-Feature file:  ${payload.featurePath}
-Scenario:      ${payload.scenarioName}
-Failed step:   ${payload.failedStep}
-Error:         ${payload.errorMessage}
-`;
-
-        if (payload.httpRequest) {
-            prompt += `
-HTTP EVIDENCE (from CI run)
-Request:   ${payload.httpRequest.method} ${payload.httpRequest.url}`;
-            if (payload.httpRequest.body) {
-                prompt += `\nBody:      ${payload.httpRequest.body.substring(0, 500)}`;
-            }
-        }
-
-        if (payload.httpResponse) {
-            prompt += `\nResponse:  ${payload.httpResponse.status}`;
-            if (payload.httpResponse.body) {
-                prompt += ` — ${payload.httpResponse.body.substring(0, 500)}`;
-            }
-        }
-
-        prompt += `
-
-CURRENT FEATURE FILE:
-${featureContent}
-
-CONSTRAINT
-Fix ONLY the failed step and its immediate dependencies.
-Do NOT change any other scenario.
-Do NOT invent endpoints or fields not visible in the evidence.
-
-OUTPUT
-Return the complete fixed Scenario block. Pure Karate DSL only.`;
-
-        return prompt;
     }
 
     private cleanResponse(response: string): string {

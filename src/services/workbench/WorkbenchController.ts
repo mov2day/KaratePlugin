@@ -101,7 +101,7 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
         return { getState: () => this.state, send: message => this.onMessage(message), isRunning: () => this.running };
     }
 
-    constructor(private readonly context: vscode.ExtensionContext) {}
+    constructor(private readonly context: vscode.ExtensionContext, private readonly revision?: (root:string)=>{revision:string;rootId:string}|undefined) {}
 
     register(): vscode.Disposable[] {
         this.idleTimer = setInterval(() => this.stopIdleSessions(), 60_000);
@@ -513,6 +513,7 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
         try {
             const config = readMutationConfig(root);
             const reviewed = reviewWorkspace(root,choice.live);
+            const before=this.revision?.(root);
             if (!reviewed.ids.length) throw Error('No mutation inputs were selected.');
             const detail = (choice.live ? 'Live mode sends real requests and can change server data. ' : 'Saved mode uses captured responses. ') +
                 'Both modes may execute project code, build tools and trusted expressions repeatedly. Review your workspace and configuration before continuing. Included paths: ' +
@@ -529,6 +530,10 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
             const key = mutationKey(root);
             const now = Date.now();
             const record = replayRecord(root,result.summary.scopeId,result.entries,result.comparable,result.passed,now);
+            if(before && before.revision===this.revision?.(root)?.revision){
+                record.root=before.rootId;
+                record.revision=before.revision;
+            }
             const history = this.context.workspaceState.get<ReplayRecord[]>(key,[]);
             await this.context.workspaceState.update(key,[record,...history.filter(r=>r.id!==record.id && r.timestamp>=now-30*86400000)].slice(0,50));
             const report = vscode.Uri.file(path.join(root, '.karate-mutations', 'index.html'));

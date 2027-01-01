@@ -13,6 +13,9 @@ export interface RunRecord {
     incomplete: boolean;
     failures: { scenario: string; key: string; category: string }[];
     pinned?: boolean;
+    investigation?: boolean;
+    snapshot?: import('./ClassicEvidence').RunSnapshot;
+    decision?: string;
     contract?: string | null;
     revision?: string;
     inputs?: string;
@@ -170,13 +173,36 @@ export function recordRun(
     };
 }
 
-export function retain(records: RunRecord[], now: number) {
+export function retain(records: RunRecord[], now: number, rootId?: string) {
     const unique = new Map<string, RunRecord>();
     for (const r of records) {
         if (r.version !== 1) {
             throw Error('Unsupported history version');
         }
-        if (!unique.has(r.id) && (r.pinned || r.timestamp >= now - 30 * 86400000)) {
+        const decision = evaluate(r.evidence);
+        const failed = new Set(r.evidence.actual.filter((a) => a.outcome === 'failed').map((a) => a.id));
+        if (
+            !r.id ||
+            !Number.isSafeInteger(r.timestamp) ||
+            r.timestamp < 0 ||
+            r.cohort !== r.evidence.cohort ||
+            typeof r.incomplete !== 'boolean' ||
+            (r.decision !== undefined && r.decision !== decision.decisionId) ||
+            (r.snapshot && (r.snapshot.version !== 1 || (rootId && r.snapshot.root !== rootId))) ||
+            !Array.isArray(r.failures) ||
+            r.failures.some((f) => !failed.delete(f.scenario)) ||
+            failed.size ||
+            (r.samples &&
+                (!Array.isArray(r.samples) ||
+                    r.samples.some(
+                        (s) =>
+                            !s.operation ||
+                            (s.duration !== undefined && (!Number.isFinite(s.duration) || s.duration < 0)),
+                    )))
+        ) {
+            throw Error('Run does not match its saved evidence');
+        }
+        if (!unique.has(r.id) && (r.pinned || r.investigation || r.timestamp >= now - 30 * 86400000)) {
             unique.set(r.id, r);
         }
     }

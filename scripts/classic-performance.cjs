@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { runTests } = require('@vscode/test-electron');
-const limits = Object.freeze({ activationOverhead: 10, updateP95: 500, initialSummary: 5000 });
+const { limits } = require('./classic-release.cjs');
 const sorted = (values) => values.slice().sort((a, b) => a - b);
 
 exports.benchmark = async function (dir, probe, vscodeExecutablePath, installations, digest) {

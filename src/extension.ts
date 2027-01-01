@@ -379,7 +379,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
     );
 
     // Karate Workbench: run steps one at a time and click response fields to write assertions
-    const workbench = new WorkbenchController(context);
+    const workbench = new WorkbenchController(context, root => workspaceFacts.incomplete ? undefined : snapshot(workspaceFacts, root));
     context.subscriptions.push(...registerKarateDebugger((featurePath) => workbench.prepareDebugLaunch(featurePath)));
     workbench.onAssertionInserted = () => void reviewPrompt.success();
     workbenchHandle = workbench;

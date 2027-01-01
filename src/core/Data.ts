@@ -16,11 +16,29 @@ export function pairwise(factors: Record<string, Value[]>, exclude: Row[] = [], 
                 !/^[a-zA-Z]\w*$/.test(k) ||
                 !Array.isArray(factors[k]) ||
                 !factors[k].length ||
-                factors[k].some((v) => v !== null && !['string', 'number', 'boolean'].includes(typeof v)),
+                factors[k].some((v) =>
+                    typeof v === 'number'
+                        ? !Number.isFinite(v)
+                        : v !== null && !['string', 'boolean'].includes(typeof v),
+                ),
         ) ||
         keys.reduce((n, k) => n * factors[k].length, 1) > 4096
     ) {
         throw Error('Unsupported factor model');
+    }
+    if (
+        !Array.isArray(exclude) ||
+        exclude.length > 4096 ||
+        exclude.some(
+            (row) =>
+                !row ||
+                typeof row !== 'object' ||
+                Array.isArray(row) ||
+                !Object.keys(row).length ||
+                Object.entries(row).some(([k, v]) => !keys.includes(k) || !factors[k].includes(v)),
+        )
+    ) {
+        throw Error('Invalid factor exclusion');
     }
     let candidates: Row[] = [{}];
     for (const k of keys) {
@@ -183,8 +201,9 @@ export function synthetic(schema: Schema, seed: number, root: unknown = schema, 
                         value !== s.exclusiveMaximum &&
                         (s.type !== 'integer' || Number.isInteger(value)) &&
                         Number.isInteger(value / stride)
-                    )
-                        {return value;}
+                    ) {
+                        return value;
+                    }
                 }
                 throw Error('No representable multiple within bounds');
             }
@@ -267,8 +286,9 @@ export function partitions(schema: Schema, seed: number, precision: number, vari
             const limit = s[key];
             if (limit === undefined) continue;
             const array = key.endsWith('Items');
-            if (!Number.isSafeInteger(limit) || limit < 0 || limit > (array ? 100 : 4096))
-                {throw Error('Boundary exceeds fixture limit');}
+            if (!Number.isSafeInteger(limit) || limit < 0 || limit > (array ? 100 : 4096)) {
+                throw Error('Boundary exceeds fixture limit');
+            }
             const item = array && s.items ? synthetic(s.items, seed, schema) : null;
             for (const step of [-1, 0, 1]) {
                 const size = limit + step;
@@ -309,4 +329,26 @@ export function karateExamples(rows: Row[]) {
             ' |',
     );
     return ['Examples:', header, ...body].join('\n');
+}
+
+export function datasetPlan(request: string) {
+    const match =
+        /^(?:(?:generate|create|preview)\s+)?([1-9]\d{0,2})\s+(?:valid\s+)?(?:examples|records|rows|fixtures)(?:\s+(?:with\s+)?seed\s+(\d+))?$/i.exec(
+            request.trim(),
+        );
+    if (!match || Number(match[1]) > 100 || Number(match[2] ?? 42) > 4294967196)
+        {throw Error('Choose 1–100 records and a 32-bit seed');}
+    return { count: Number(match[1]), seed: Number(match[2] ?? 42) };
+}
+export function dataset(schema: Schema, request: string, variant?: number) {
+    const plan = datasetPlan(request);
+    const rows: unknown[] = [];
+    let size = 0;
+    for (let i = 0; i < plan.count; i++) {
+        const row = synthetic(schema, plan.seed + i, schema, variant);
+        size += Buffer.byteLength(JSON.stringify(row));
+        if (size > 1000000) throw Error('Reduce the dataset size');
+        rows.push(row);
+    }
+    return { ...plan, variant, rows };
 }

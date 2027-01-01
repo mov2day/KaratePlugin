@@ -18,6 +18,8 @@ export interface ReplayRecord {
     evidence: Evidence;
     id: string;
     eligible: boolean;
+    revision?: string;
+    root?: string;
 }
 
 // The existing CLI workload hash excludes assertion edits. Add capture identity to
