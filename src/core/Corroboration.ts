@@ -50,22 +50,38 @@ export function compareObservations(record: RunRecord, source: Corroboration['so
         rows.set(key, { scenario: obs.scenario, attempt: obs.attempt, outcome: obs.outcome });
         if (obs.attempt === 1) seen.add(obs.scenario);
     }
+    const ordered = [...rows.values()].sort((a, b) => a.scenario.localeCompare(b.scenario) || a.attempt - b.attempt);
+    const contiguous = ordered.every(
+        (row, i) =>
+            row.attempt === 1 ||
+            (ordered[i - 1]?.scenario === row.scenario && ordered[i - 1].attempt === row.attempt - 1),
+    );
     return {
         source,
-        rows: [...rows.values()],
-        complete: value.complete && expected.size > 0 && seen.size === expected.size,
+        rows: ordered,
+        complete: value.complete && contiguous && expected.size > 0 && seen.size === expected.size,
     };
 }
 
 export function linkRecorder(
     record: RunRecord,
-    bundle: { complete: boolean; runtimes: { file: string; called: boolean; line?: number; status: string }[] },
+    bundle: {
+        complete: boolean;
+        runError?: string;
+        runtimes: {
+            file: string;
+            called: boolean;
+            line?: number;
+            status: string;
+            steps?: { startedAt?: number }[];
+        }[];
+    },
     id: (file: string, line: number) => string,
 ) {
-    const attempts = new Map<string, number>();
+    const attempts = new Map<string, { at?: number; outcome: Outcome }[]>();
     const expected = new Set(record.evidence.expected);
     const observations: Observation[] = [];
-    let complete = bundle.complete;
+    let complete = bundle.complete && !bundle.runError;
     for (const item of bundle.runtimes) {
         if (item.called) continue;
         if (!item.line || !['passed', 'failed', 'skipped'].includes(item.status)) {
@@ -77,9 +93,23 @@ export function linkRecorder(
             complete = false;
             continue;
         }
-        const attempt = (attempts.get(scenario) ?? 0) + 1;
-        attempts.set(scenario, attempt);
-        observations.push({ scenario, attempt, outcome: item.status as Outcome });
+        const entries = attempts.get(scenario) ?? [];
+        entries.push({ at: item.steps?.[0]?.startedAt, outcome: item.status as Outcome });
+        attempts.set(scenario, entries);
+    }
+    for (const [scenario, entries] of attempts) {
+        if (entries.length > 1) {
+            // File order in a parallel recording is not an attempt number.
+            if (
+                entries.some((e) => !Number.isSafeInteger(e.at) || e.at! <= 0) ||
+                new Set(entries.map((e) => e.at)).size !== entries.length
+            ) {
+                complete = false;
+                continue;
+            }
+            entries.sort((a, b) => a.at! - b.at!);
+        }
+        entries.forEach((entry, index) => observations.push({ scenario, attempt: index + 1, outcome: entry.outcome }));
     }
     return compareObservations(record, 'recorder', {
         version: 1,
@@ -126,13 +156,15 @@ export function clusterEvidence(record: RunRecord, groups: Record<string, string
                 confidence: contradictions || categories.length > 1 ? 'low' : support ? 'corroborated' : 'local only',
                 check: contradictions
                     ? 'Compare attempts and verify the runner selection'
-                    : category === 'Authentication'
-                      ? 'Check the shared login and environment binding'
-                      : category === 'Timeout'
-                        ? 'Compare service availability and request timings'
-                        : category === 'Service error'
-                          ? 'Inspect service traces for the failing operation'
-                          : 'Compare setup, expected status and response shape',
+                    : category === 'Missing binding'
+                      ? 'Verify required variables in the active environment and runner'
+                      : category === 'Authentication'
+                        ? 'Check the shared login and environment binding'
+                        : category === 'Timeout'
+                          ? 'Compare service availability and request timings'
+                          : category === 'Service error'
+                            ? 'Inspect service traces for the failing operation'
+                            : 'Compare setup, expected status and response shape',
             };
         })
         .sort((a, b) => a.contradictions - b.contradictions || b.support - a.support || b.count - a.count);

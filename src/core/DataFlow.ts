@@ -1,3 +1,4 @@
+import { bindingExpression, directReference } from './BindingExpression';
 import { parseFeature } from '../generation/quality/FeatureParser';
 import { dependencies } from './Maintenance';
 
@@ -11,22 +12,29 @@ interface Unit {
 export function argumentReferences(text: string) {
     const refs = new Map<string, string>();
     if (!text) return refs;
-    if (/^[a-zA-Z_]\w*(?:\.\w+)*$/.test(text)) {
-        refs.set('__arg', text.split('.')[0]);
+    const single = directReference(text);
+    if (single) {
+        refs.set('__arg', single);
         return refs;
     }
     if (!text.startsWith('{') || !text.endsWith('}')) return;
     const tokens = text.slice(1, -1);
     const field =
-        /\s*(?:([a-zA-Z_]\w*)|"([a-zA-Z_]\w*)"|'([a-zA-Z_]\w*)')\s*:\s*(?:(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?)|([a-zA-Z_]\w*(?:\.\w+)*))\s*(,|$)/y;
+        /\s*(?:([a-zA-Z_]\w*)|"([a-zA-Z_]\w*)"|'([a-zA-Z_]\w*)')\s*:\s*(?:('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?)|([a-zA-Z_]\w*(?:\.\w+|\[\d+\])*))\s*(,|$)/y;
     const keys = new Set<string>();
     while (field.lastIndex < tokens.length) {
         const part = field.exec(tokens);
-        if (!part || part[0].includes('#(') || part[0].includes('${')) return;
+        if (!part || part[0].includes('${')) return;
         const key = part[1] || part[2] || part[3];
         if (keys.has(key)) return;
         keys.add(key);
-        if (part[4] && !['true', 'false', 'null'].includes(part[4])) refs.set(key, part[4].split('.')[0]);
+        const embedded = part[4]?.slice(1, -1);
+        if (embedded?.includes('#(')) {
+            const name = directReference(embedded);
+            if (!name) return;
+            refs.set(key, name);
+        }
+        if (part[5] && !['true', 'false', 'null'].includes(part[5])) refs.set(key, directReference(part[5])!);
     }
     return refs;
 }
@@ -93,22 +101,24 @@ export function dataFlow(entry: string, units: Unit[], fixtures: string[]) {
                                 t.edges.filter((e) => e.to === line && e.binding === name).map((e) => e.from),
                             ),
                         );
-                        const source = [...writers][0];
-                        if (writers.size !== 1) {
+
+                        if (!writers.size) {
                             unresolved.push({ file, line });
                             continue;
                         }
                         for (const step of [...(helper.background?.steps ?? []), ...matches[0].steps]) {
-                            if (step.text.match(/^def\s+(\w+)\s*=/)?.[1] === binding) break;
-                            const text = step.text.replace(/'(?:\\.|[^'])*'|"(?:\\.|[^"])*"/g, ' ');
+                            const definition = /^def\s+(\w+)\s*=/.exec(step.text);
+                            const text = bindingExpression(step.text.slice(definition?.[0].length ?? 0));
                             if (
                                 text
                                     .replace(/\.\w+|\b\w+\s*:/g, ' ')
                                     .match(/\b\w+\b/g)
                                     ?.includes(binding)
                             ) {
-                                call.inputs.push({ producer: source, consumer: step.line, binding });
+                                for (const producer of writers)
+                                    {call.inputs.push({ producer, consumer: step.line, binding });}
                             }
+                            if (definition?.[1] === binding) break;
                         }
                     }
                 }
@@ -121,13 +131,16 @@ export function dataFlow(entry: string, units: Unit[], fixtures: string[]) {
                 for (const trace of scenarios) {
                     for (const edge of trace.edges) {
                         if (!assignment[1] || edge.from !== line || edge.binding !== assignment[1]) continue;
-                        const text = feature.lines[edge.to - 1].replace(/'(?:\\.|[^'])*'|"(?:\\.|[^"])*"/g, ' ');
+                        const text = bindingExpression(feature.lines[edge.to - 1]);
+                        let mapped = false;
                         for (const ref of text.matchAll(/\b(\w+)\.(\w+)/g)) {
                             if (ref[1] !== assignment[1]) continue;
+                            mapped = true;
                             const producer = producers.get(ref[2]);
                             if (producer) call.outputs.push({ producer, consumer: edge.to, binding: ref[2] });
                             else unresolved.push({ file, line: edge.to });
                         }
+                        if (!mapped) unresolved.push({ file, line: edge.to });
                     }
                 }
             } else if (!cycle) unresolved.push({ file, line });

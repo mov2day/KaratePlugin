@@ -1,7 +1,7 @@
 import { schemaValidator } from '../core/SchemaValidator';
 import { randomUUID } from 'node:crypto';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
-import { synthetic } from '../core/Data';
+import { synthetic, VariantRequired } from '../core/Data';
 
 type Schema = Parameters<typeof synthetic>[0];
 type Media = { schema?: Schema; example?: unknown; examples?: Record<string, { value?: unknown }> };
@@ -35,9 +35,56 @@ function resolve<T>(spec: Spec, input: T): T {
     return value as T;
 }
 
-function example(spec: Spec, media?: Media) {
+export class MockChoiceRequired extends Error {
+    constructor(
+        readonly route: string,
+        readonly subject: string,
+        readonly labels: string[],
+    ) {
+        super('Select one ' + subject + ' for ' + route);
+    }
+    get id() {
+        return JSON.stringify([this.route, this.subject]);
+    }
+}
+function select(route: string, subject: string, labels: string[], choices: ReadonlyMap<string, number>) {
+    if (!labels.length) throw Error('Missing ' + subject + ' for ' + route);
+    if (labels.length === 1) return labels[0];
+    const request = new MockChoiceRequired(route, subject, labels);
+    const index = choices.get(request.id);
+    if (index === undefined) throw request;
+    if (!Number.isInteger(index) || !labels[index]) throw Error('Invalid mock selection');
+    return labels[index];
+}
+
+function mediaType(content: Content | undefined, route: string, subject: string, choices: ReadonlyMap<string, number>) {
+    const keys = Object.keys(content?.content ?? {});
+    if (!keys.length) return undefined;
+    const supported = keys.filter((key) => /^application\/(?:[a-z0-9._-]+\+)?json$/i.test(key));
+    return select(route, subject, supported, choices);
+}
+
+function generatedBody(schema: Schema, spec: Spec, route: string, choices: ReadonlyMap<string, number>) {
+    const selected = new Map<string, number>();
+    for (;;) {
+        try {
+            return synthetic(schema, 42, spec, selected);
+        } catch (error) {
+            if (!(error instanceof VariantRequired) || selected.has(error.field)) throw error;
+            const subject = 'response variant for ' + error.field;
+            const labels = error.options.map((s, i) => i + 1 + ' · ' + (s.type ?? s.$ref ?? 'schema'));
+            const label = select(route, subject, labels, choices);
+            selected.set(error.field, labels.indexOf(label));
+        }
+    }
+}
+
+function example(spec: Spec, route: string, choices: ReadonlyMap<string, number>, media?: Media) {
     if (!media) return undefined;
-    const named = Object.values(media.examples ?? {}).map((v) => resolve(spec, v));
+    const names = Object.keys(media.examples ?? {});
+    const named = names.length
+        ? [resolve(spec, media.examples![select(route, 'response example', names, choices)])]
+        : [];
     if (named.length > 1 || (named.length && Object.prototype.hasOwnProperty.call(media, 'example'))) {
         throw Error('Select one response example');
     }
@@ -56,7 +103,8 @@ function example(spec: Spec, media?: Media) {
     return JSON.parse(text);
 }
 function validator(spec: Spec, schema: Schema) {
-    const ajv = schemaValidator({ strict: false });
+    const ajv = schemaValidator({ strict: false, multipleOfPrecision: 12 }, spec.openapi?.startsWith('3.1.'));
+    if (typeof schema === 'boolean') return ajv.compile(schema);
     return ajv.compile({ ...spec, ...schema });
 }
 interface Parameter {
@@ -70,7 +118,7 @@ type Operation = {
     responses: Record<string, Content>;
     requestBody?: Content & { required?: boolean };
 };
-export type Spec = { paths: Record<string, Record<string, Operation>> };
+export type Spec = { openapi?: string; paths: Record<string, Record<string, Operation>> };
 export type Fault = { route: string; ordinal: number; action: '429' | '503' | 'disconnect' | 'delay' | 'malformed' };
 
 function parametersFor(spec: Spec, parts: string[], shared: Parameter[], local: Parameter[]) {
@@ -131,7 +179,7 @@ function parametersFor(spec: Spec, parts: string[], shared: Parameter[], local: 
     return (req: IncomingMessage, url: URL, segments: string[]) => checks.every((check) => check(req, url, segments));
 }
 
-export function mockRoutes(spec: Spec) {
+export function mockRoutes(spec: Spec, choices: ReadonlyMap<string, number> = new Map()) {
     const routes = [];
     const patterns = new Set<string>();
     for (const [pattern, item] of Object.entries(spec.paths)) {
@@ -152,27 +200,34 @@ export function mockRoutes(spec: Spec) {
                 operation.parameters ?? [],
             );
             const codes = Object.keys(operation.responses).filter((c) => /^2\d\d$/.test(c));
-            if (codes.length !== 1) throw Error('Select exactly one explicit success status');
-            const code = codes[0];
+            const key = method.toUpperCase() + ' ' + pattern;
+            const code = select(key, 'success status', codes, choices);
             const response = resolve(spec, operation.responses[code]);
             const request = resolve(spec, operation.requestBody);
-            const media = response.content?.['application/json'];
-            if (!media && Object.keys(response.content ?? {}).length) throw Error('Expected JSON response');
+            const outputType = mediaType(response, key, 'response media type', choices);
+            const inputType = mediaType(request, key, 'request media type', choices);
+            const media = outputType ? response.content?.[outputType] : undefined;
             const schema = media?.schema;
-            const explicit = example(spec, media);
-            const input = request?.content?.['application/json']?.schema;
-            if (operation.requestBody && !input) {
-                throw Error('Expected JSON request schema');
-            }
-            const validate = input && validator(spec, input);
-            const responseValidator = schema && validator(spec, schema);
+            const explicit = example(spec, key, choices, media);
+            const input = inputType ? request?.content?.[inputType]?.schema : undefined;
+            if (operation.requestBody && input === undefined) throw Error('Expected JSON request schema');
+            const validate = input === undefined ? undefined : validator(spec, input);
+            const responseValidator = schema === undefined ? undefined : validator(spec, schema);
             const body =
-                code === '204' ? null : explicit !== undefined ? explicit : schema ? synthetic(schema, 42, spec) : null;
+                code === '204'
+                    ? null
+                    : explicit !== undefined
+                      ? explicit
+                      : schema && typeof schema === 'object'
+                        ? generatedBody(schema, spec, key, choices)
+                        : null;
             if (code !== '204' && responseValidator && !responseValidator(body)) {
                 throw Error('Response does not match schema');
             }
             routes.push({
-                key: method.toUpperCase() + ' ' + pattern,
+                key,
+                inputType: inputType?.toLowerCase() ?? 'application/json',
+                outputType: outputType?.toLowerCase() ?? 'application/json',
                 method,
                 parameters,
                 parts,
@@ -370,7 +425,7 @@ export class LocalMock {
         }
         if (this.closed || res.destroyed) return;
         if (generation !== this.generation) return stop(409);
-        if (raw && req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+        if (raw && req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== route.inputType) {
             return stop(415);
         }
         const data = raw ? JSON.parse(raw) : undefined;
@@ -439,7 +494,7 @@ export class LocalMock {
         if (route.code === 204) {
             return stop(204);
         }
-        res.writeHead(route.code, { 'Content-Type': 'application/json' });
+        res.writeHead(route.code, { 'Content-Type': route.outputType });
         res.end(JSON.stringify(body));
     }
 }
@@ -457,6 +512,7 @@ export function renderMock(routes: ReturnType<typeof mockRoutes>) {
             '  * def responseStatus = ' + route.code,
         );
         if (route.code !== 204) {
+            lines.push("  * def responseHeaders = { 'Content-Type': '" + route.outputType + "' }");
             lines.push('  * def response = ' + json);
         }
         lines.push('');

@@ -1,6 +1,7 @@
 import { Evidence, evaluate, externalReports } from './Quality';
 import { ReplayRecord, replayGate } from './MutationEvidence';
 import { measurements, trends } from './Performance';
+import type { Corroboration } from './Corroboration';
 import type { RunRecord } from './RunEvidence';
 
 export type GatePolicy = Pick<Evidence, 'limits' | 'warnings' | 'budgets'>;
@@ -21,8 +22,9 @@ export function gatePolicy(value: unknown): GatePolicy {
         typeof value !== 'object' ||
         Array.isArray(value) ||
         Object.keys(value).some((k) => !['limits', 'warnings', 'budgets'].includes(k))
-    )
-        {throw Error('Invalid gate policy');}
+    ) {
+        throw Error('Invalid gate policy');
+    }
     const policy = value as GatePolicy;
     externalReports({ version: 1, expected: [], actual: [], ...policy });
     return structuredClone(policy);
@@ -83,13 +85,14 @@ export function runGate(
 
 // A changed input is a diagnostic lead only. Never treat a different
 // revision as a comparable performance, mutation or flakiness baseline.
-export function changesSincePass(records: RunRecord[], selected: RunRecord) {
+export function changesSincePass(records: RunRecord[], selected: RunRecord, ci?: Corroboration) {
     const current = selected.snapshot;
-    if (!current) return;
+    if (!current?.files || !current.selection) return;
     const previous = records
         .filter(
             (r) =>
-                r.snapshot?.root === current.root &&
+                !!r.snapshot?.files &&
+                r.snapshot.root === current.root &&
                 r.snapshot?.selection === current.selection &&
                 r.timestamp < selected.timestamp &&
                 !r.incomplete &&
@@ -106,10 +109,25 @@ export function changesSincePass(records: RunRecord[], selected: RunRecord) {
             ? []
             : [{ id, kind: (a ?? b)!.kind, change: !a ? 'added' : !b ? 'removed' : 'changed' }];
     });
+    const bindings = new Set(
+        (selected.failures ?? []).filter((f) => f.category === 'Missing binding').map((f) => f.scenario),
+    );
+    const contrary = new Set(
+        [selected.recorder, ci].flatMap((source) =>
+            (source?.rows ?? [])
+                .filter((row) => bindings.has(row.scenario) && row.outcome === 'passed')
+                .map((row) => row.scenario),
+        ),
+    );
     const leads = [
         {
             cause: 'Configuration',
-            support: changed.filter((c) => c.kind === 'configuration').length + Number(current.runtime !== old.runtime),
+            support:
+                changed.filter((c) => c.kind === 'configuration').length +
+                Number(current.runtime !== old.runtime) +
+                bindings.size,
+            affectedBindings: bindings.size,
+            conflictingAttempts: contrary.size,
             check: 'Compare runner, profile and configuration presence.',
         },
         {
@@ -128,7 +146,19 @@ export function changesSincePass(records: RunRecord[], selected: RunRecord) {
             check: 'Compare the failing assertion and request with the previous source.',
         },
     ]
-        .map((row) => ({ ...row, contrary: row.support === 0 ? 'Inputs unchanged from passing run' : undefined }))
-        .sort((a, b) => b.support - a.support);
+        .map((row) => ({
+            ...row,
+            contrary: row.conflictingAttempts
+                ? 'A matching scenario also passed in the supplied attempts'
+                : row.support === 0
+                  ? 'Inputs unchanged from passing run'
+                  : undefined,
+            confidence: !row.support || row.conflictingAttempts ? 'low' : 'supported',
+        }))
+        .sort(
+            (a, b) =>
+                Number((b.affectedBindings ?? 0) > (b.conflictingAttempts ?? 0)) -
+                    Number((a.affectedBindings ?? 0) > (a.conflictingAttempts ?? 0)) || b.support - a.support,
+        );
     return { reference: previous.id, changed, leads };
 }

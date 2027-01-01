@@ -3,7 +3,7 @@ import { mutationKey, replayRecord, ReplayRecord } from '../../core/MutationEvid
 import { readMutationConfig, reviewWorkspace, runWorkspace } from './MutationWorkspace';
 import type { Contract } from './MutationContract';
 import { responseSchemas } from './MutationContract';
-import { prepareReplay, testMutations } from './MutationTesting';
+import { mutationHints, prepareReplay, testMutations } from './MutationTesting';
 import type { DebugLaunch } from '../../debug/KarateDebugAdapter';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -554,7 +554,8 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
         const assertion = row?.detail?.assertion;
         if (!report || report.runId !== runId || report.methods.length !== 1 || row?.outcome !== 'Survived' || !assertion) { return; }
         const ctx = await this.assertionContext();
-        if (!ctx || report !== this.state.mutations || this.running) { return; }
+        if (!ctx || report !== this.state.mutations || this.running ||
+            this.mutationDocument?.document !== ctx.document || this.mutationDocument.version !== ctx.document.version) { return; }
         const version = ctx.document.version;
         const contract = this.selectedContract;
         try {
@@ -630,7 +631,7 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
                 kind: 'replay', target: document.uri.toString(), paths: [],
                 ids: captures.map(capture => version + '/' + capture.methodLine)
             }, () => entry.session.withReplay(replay => testMutations(input, replay, contract, rules, true)));
-            if (document.version === version && this.current && this.sessions.get(this.current) === entry) {
+            if (!document.isClosed && document.version === version && this.current && this.sessions.get(this.current) === entry) {
                 this.selectedContract = contract;
                 mutations.runId = ++this.mutationRun;
                 this.mutationDocument = {document,version};
@@ -864,10 +865,10 @@ export class WorkbenchController implements vscode.Disposable, vscode.CodeLensPr
         for (const editor of vscode.window.visibleTextEditors) {
             const report = owner && owner.document === editor.document && owner.version === editor.document.version &&
                 editor.document.uri.fsPath === this.current ? this.state.mutations : undefined;
-            const marks = (report?.coverage ?? []).filter(c => c.line > 0 && c.line <= editor.document.lineCount)
+            const marks = (report ? mutationHints(report, editor.document.lineCount) : [])
                 .map(c => ({
                     range: editor.document.lineAt(c.line - 1).range,
-                    renderOptions: { after: { contentText: c.kills + ' caught · ' + c.errors + ' replay errors' } }
+                    renderOptions: { after: { contentText: c.label } }
                 }));
             editor.setDecorations(this.mutationHints, marks);
         }

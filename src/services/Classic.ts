@@ -327,7 +327,7 @@ async function evidenceHistory(
                     ? {
                           ...analysis,
                           snapshot: r.snapshot,
-                          differences: changesSincePass(records, r),
+                          differences: changesSincePass(records, r, ci),
                           baseline: analysis.baseline ?? 'No comparable passing run',
                       }
                     : r.evidence,
@@ -1494,8 +1494,8 @@ export function registerClassic(context: vscode.ExtensionContext, facts: Workspa
     command('karate-dsl.recoverMaintenance', (root) => recover(context, root));
 }
 
-import { LocalMock, mockRoutes, renderMock } from './LocalMock';
-import { synthetic, pairwise, partitions, karateExamples, dataset, datasetPlan } from '../core/Data';
+import { LocalMock, MockChoiceRequired, mockRoutes, renderMock } from './LocalMock';
+import { VariantRequired, synthetic, pairwise, partitions, karateExamples, dataset, datasetPlan } from '../core/Data';
 import { load, JSON_SCHEMA } from 'js-yaml';
 
 function activeInput() {
@@ -1522,18 +1522,27 @@ async function dataStudio() {
         }
         return;
     }
-    const alternatives = model.oneOf ?? model.anyOf;
-    const variant = alternatives
-        ? await ui.showQuickPick(
-              alternatives.map((s, i) => ({
-                  label: 'Variant ' + (i + 1),
-                  description: Array.isArray(s.type) ? s.type.join(' or ') : (s.type ?? s.$ref ?? 'schema'),
-                  i,
-              })),
-              { title: 'Select a schema branch' },
-          )
-        : undefined;
-    if (alternatives && !variant) return;
+    async function preview(build: (choices: Map<string,number>) => unknown) {
+        const choices = new Map<string,number>();
+        for (;;) {
+            try {
+                await show(JSON.stringify(build(choices),null,2),'json');
+                return;
+            } catch (error) {
+                if (!(error instanceof VariantRequired) || choices.has(error.field)) throw error;
+                const variant = await ui.showQuickPick(
+                    error.options.map((s,i) => ({
+                        label: 'Variant ' + (i+1),
+                        description: Array.isArray(s.type) ? s.type.join(' or ') : (s.type ?? s.$ref ?? 'schema'),
+                        i,
+                    })),
+                    { title: 'Select a schema branch for ' + error.field },
+                );
+                if (!variant) return;
+                choices.set(error.field,variant.i);
+            }
+        }
+    }
     const mode = await ui.showQuickPick(['Valid example', 'Boundary and negative cases', 'Plan a dataset']);
     if (!mode) return;
     if (mode === 'Plan a dataset') {
@@ -1558,7 +1567,7 @@ async function dataStudio() {
                 'Preview',
             )) === 'Preview'
         ) {
-            await show(JSON.stringify(dataset(model, request, variant?.i), null, 2), 'json');
+            await preview(choices => dataset(model, request, choices));
         }
         return;
     }
@@ -1569,7 +1578,7 @@ async function dataStudio() {
     });
     if (seed !== undefined) {
         if (mode === 'Valid example') {
-            await show(JSON.stringify(synthetic(model, Number(seed), model, variant?.i), null, 2), 'json');
+            await preview(choices => synthetic(model, Number(seed), model, choices));
             return;
         }
         const precision = await ui.showInputBox({
@@ -1578,7 +1587,7 @@ async function dataStudio() {
             validateInput: (v) => (/^[0-8]$/.test(v) ? undefined : 'Choose 0–8'),
         });
         if (precision !== undefined) {
-            await show(JSON.stringify(partitions(model, Number(seed), Number(precision), variant?.i), null, 2), 'json');
+            await preview(choices => partitions(model, Number(seed), Number(precision), choices));
         }
     }
 }
@@ -1598,10 +1607,23 @@ function mocks(context: vscode.ExtensionContext) {
         }
         const current = sessions.get(root);
         if (!current) {
-            const routes = mockRoutes(activeInput() as Parameters<typeof mockRoutes>[0]);
+            const spec = activeInput() as Parameters<typeof mockRoutes>[0];
+            const choices = new Map<string,number>();
+            let routes: ReturnType<typeof mockRoutes>;
+            for (;;) {
+                try {
+                    routes = mockRoutes(spec,choices);
+                    break;
+                } catch (error) {
+                    if (!(error instanceof MockChoiceRequired) || choices.has(error.id)) throw error;
+                    const choice = await ui.showQuickPick(error.labels.map((label,i)=>({label,i})), {title:error.message});
+                    if (!choice) return;
+                    choices.set(error.id,choice.i);
+                }
+            }
             const ok = await ui.showWarningMessage(
                 'Start an isolated loopback mock for 30 minutes?',
-                { modal: true, detail: [root, ...routes.map((r) => r.key + ' → ' + r.code)].join('\n') },
+                { modal: true, detail: [root, ...routes.map((r) => r.key + ' → ' + r.code + ' · ' + r.outputType)].join('\n') },
                 'Start',
                 'Preview Karate feature',
             );

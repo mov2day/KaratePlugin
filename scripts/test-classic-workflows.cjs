@@ -1237,3 +1237,176 @@ test('all exported gate formats include a common opaque cohort identifier',()=>{
         assert.doesNotMatch(text,/PRIVATE/);
     }
 });
+
+test('Data Studio preserves intersected references and nested branch selections across a dataset',()=>{
+    const {synthetic,dataset,partitions,VariantRequired}=require('../out/core/Data');
+    const schema={
+        $schema:'https://json-schema.org/draft/2020-12/schema',
+        $defs:{price:{type:'number',minimum:0.3,multipleOf:0.1},
+            product:{type:'object',required:['amount'],properties:{amount:{$ref:'#/$defs/price'}}}},
+        type:'object',required:['items'],properties:{items:{type:'array',minItems:2,items:{
+            oneOf:[{allOf:[{$ref:'#/$defs/product'},{properties:{amount:{maximum:0.4}}}]},{type:'string'}]
+        }}}
+    };
+    assert.throws(()=>synthetic(schema,1),e=>e instanceof VariantRequired && e.field==='$/items/*');
+    const choices=new Map([['$/items/*',0]]);
+    const result=dataset(schema,'3 rows seed 10',choices);
+    assert.deepEqual(result,dataset(schema,'3 rows seed 10',choices));
+    assert.deepEqual(result.rows[0],{items:[{amount:0.3},{amount:0.3}]});
+    assert.equal(typeof synthetic(schema,1,schema,new Map([['$/items/*',1]])).items[0],'string');
+    const cases=partitions(schema,1,1,choices).cases;
+    assert.ok(cases.some(c=>c.field==='items/*/amount' && c.rule==='minimum' && c.violations.includes('/items/0/amount/minimum')));
+    assert.ok(cases.some(c=>c.field==='items/*/amount' && c.rule==='maximum' && c.valid));
+    assert.throws(()=>synthetic({allOf:[{type:'number',minimum:5},{minimum:0,maximum:4}]},42));
+    assert.throws(()=>synthetic({allOf:[{$ref:'#'}]},1),/Cycle/);
+});
+
+test('call bindings trace embedded references, indexed Examples and bracket outputs without running expressions',()=>{
+    const {dataFlow,argumentReferences}=require('../out/core/DataFlow');
+    const main={file:'main.feature',source:[
+        'Feature: demo','Scenario: demo',"* def items = [{id:'PRIVATE'}]",
+        "* def result = call read('create.feature') { order: '#(items[0].id)' }",
+        "* path result['tracking']","* path result[compute()]"
+    ].join('\n'),links:[{line:4,target:'create.feature'}]};
+    const helper={file:'create.feature',source:[
+        'Feature: demo','Scenario: demo',"* request { id: '#(order)' }","* method post","* def tracking = response.id"
+    ].join('\n'),links:[]};
+    const flow=dataFlow(main.file,[main,helper],[]);
+    assert.deepEqual(flow.calls[0].inputs,[{producer:3,consumer:3,binding:'order'}]);
+    assert.deepEqual(flow.calls[0].outputs,[{producer:5,consumer:5,binding:'tracking'}]);
+    assert.deepEqual(flow.unresolved,[{file:main.file,line:6}]);
+    assert.equal(argumentReferences("{ a: '#(eval(secret))' }"),undefined);
+    assert.doesNotMatch(JSON.stringify(flow),/PRIVATE|compute/);
+});
+
+test('mock choices pin status, named example, response branch and vendor JSON media',async t=>{
+    const {MockChoiceRequired,renderMock}=require('../out/services/LocalMock');
+    const mime='application/vnd.shipment+json';
+    const schema={type:'object',required:['id'],properties:{id:{type:'integer'}}};
+    const media={schema,examples:{a:{value:{id:1}},b:{value:{id:2}}}};
+    const post={requestBody:{required:true,content:{[mime]:{schema}}},responses:{
+        200:{content:{'application/json':{example:null}}},
+        201:{content:{'application/json':{example:null},[mime]:media}}
+    }};
+    const spec={openapi:'3.1.0',paths:{'/items':{post},'/sample':{get:{responses:{
+        200:{content:{[mime]:{schema:{oneOf:[{type:'integer'},{type:'boolean'}]}}}}
+    }}}}};
+    const choices=new Map();
+    for(const subject of ['success status','response media type','response example','response variant for $']){
+        assert.throws(()=>mockRoutes(spec,choices),error=>{
+            assert.ok(error instanceof MockChoiceRequired);
+            assert.equal(error.subject,subject);
+            choices.set(error.id,1);
+            return true;
+        });
+    }
+    const routes=mockRoutes(spec,choices);
+    assert.equal(typeof routes.find(r=>r.key==='GET /sample').body,'boolean');
+    assert.match(renderMock(routes),/application\/vnd.shipment\+json/);
+    const mock=new LocalMock(routes);
+    t.after(()=>mock.dispose());
+    const base=await mock.start();
+    const send=(type,id)=>fetch(base+'/items',{method:'POST',headers:{'content-type':type},body:JSON.stringify({id})});
+    assert.equal((await send('application/json',5)).status,415);
+    assert.equal((await send(mime,'invalid')).status,400);
+    const result=await send(mime+'; charset=utf-8',5);
+    assert.equal(result.status,201);
+    assert.equal(result.headers.get('content-type'),mime);
+    assert.deepEqual(await result.json(),{id:2});
+    assert.throws(()=>mockRoutes({paths:{'/blocked':{get:{responses:{200:{content:{[mime]:{schema:false,example:42}}}}}}}}));
+});
+
+test('parallel warm-ups require a provable cutoff even when every duration is available',()=>{
+    const {runtimeHttp}=require('../out/core/HttpEvidence');
+    const {measurements,distributions}=require('../out/core/Performance');
+    const values=times=>{
+        const steps=times.map((startedAt,i)=>{
+            const step={status:'passed'};
+            runtimeHttp.set(step,{startedAt,duration:i+1,status:200,url:'https://example.test/items',method:'GET',provenance:'recorder'});
+            return step;
+        });
+        return recordRun({options:{parallel:4},id:'run',timestamp:42,status:'success',summary:{totalScenarios:1,failed:0},features:[
+            {relativePath:'x',scenarios:[{line:1,status:'passed',steps}]}
+        ]},'scope',['["x",1]'],false,s=>s,s=>s,1).samples;
+    };
+    for(const times of [[1,1,2],[undefined,3,2]]) {
+        const samples=values(times);
+        assert.ok(samples.every(s=>s.order==='unknown'));
+        assert.deepEqual(measurements(samples)[0].values,[]);
+        assert.equal(distributions(samples)[0].count,0);
+    }
+    assert.deepEqual(measurements(values([4,1,4]))[0].values,[1,3]);
+});
+
+test('performance comparisons require the same project and inputs even for identical cohort labels',()=>{
+    const {trends}=require('../out/core/Performance');
+    const selected={id:'now',timestamp:5,cohort:'A',snapshot:{root:'a'},revision:'rev',inputs:'one',evidence:pass,failures:[]};
+    const prior={...selected,id:'prior',timestamp:3};
+    for (const change of [{snapshot:{root:'b'}},{revision:'other'},{inputs:'changed'},{timestamp:5}]) {
+        assert.equal(trends([{...prior,...change,pinned:true}],selected).baseline,null);
+    }
+    const older={...prior,id:'old',timestamp:1};
+    assert.equal(trends([older,prior],selected).baseline,'prior');
+    assert.equal(trends([{...older,pinned:true},prior],selected).baseline,'old');
+});
+
+test('inline mutation hints separate errors and skipped checks from caught and surviving changes',()=>{
+    const {mutationHints}=require('../out/services/workbench/MutationTesting');
+    const hints=mutationHints({methods:[3,7],coverage:[{line:4,kills:0,errors:1}],skipped:[5,5,12],
+        rows:[{outcome:'Survived',detail:{value:'PRIVATE'}},{outcome:'Inconclusive'}]},10);
+    assert.deepEqual(hints,[
+        {line:4,label:'0 caught · 1 replay errors'},
+        {line:5,label:'Skipped during replay'},
+        {line:3,label:'1 survived · 1 inconclusive'}
+    ]);
+});
+
+test('retry evidence orders attempts by source, rejects gaps and never invents recorder chronology',()=>{
+    const {compareObservations,linkRecorder}=require('../out/core/Corroboration');
+    const record={id:'run',cohort:'A',evidence:pass};
+    const input={version:1,run:'run',cohort:'A',complete:true,observations:[
+        {scenario:'a',attempt:2,outcome:'passed'},{scenario:'a',attempt:1,outcome:'failed'}
+    ]};
+    const ci=compareObservations(record,'ci',input);
+    assert.deepEqual(ci.rows.map(r=>r.outcome),['failed','passed']);
+    assert.equal(ci.complete,true);
+    input.observations[0].attempt=3;
+    assert.equal(compareObservations(record,'ci',input).complete,false);
+    const attempt=(status,startedAt)=>({called:false,line:2,file:'demo.feature',status,steps:[{startedAt}]});
+    const link=(a,b)=>linkRecorder(record,{complete:true,runtimes:[attempt('passed',a),attempt('failed',b)]},()=> 'a');
+    assert.deepEqual(link(20,10).rows,ci.rows);
+    assert.equal(link(10,10).complete,false);
+    assert.deepEqual(link(undefined,10).rows,[]);
+});
+
+test('history rejects malformed timing evidence, duplicate inputs and invalid retention flags',()=>{
+    const r={version:1,id:'saved',timestamp:1,cohort:'A',incomplete:false,failures:[],evidence:{...pass,cohort:'A'}};
+    const sample={operation:'op',source:'remote',outcome:'success',status:200,duration:1};
+    const file={id:'a',kind:'feature',digest:'digest'};
+    const snapshot={version:1,root:'root',selection:'set',engine:'cli',runtime:'v2',files:[file]};
+    assert.equal(retain([{...r,samples:[sample],snapshot}],3,'root').length,1);
+    for(const patch of [{samples:[{...sample,order:'invented'}]},{samples:[{...sample,status:999}]},
+        {snapshot:{...snapshot,files:[file,file]}},{pinned:'false'},{investigation:1}]){
+        assert.throws(()=>retain([{...r,...patch}],3,'root'));
+    }
+});
+
+test('explicit missing bindings outrank unrelated feature edits and contrary attempts lower confidence',()=>{
+    const {changesSincePass}=require('../out/core/ClassicEvidence');
+    const hash=s=>require('crypto').createHash('sha256').update(s).digest('hex');
+    const id=hash(JSON.stringify(['a.feature',1]));
+    const failing=recordRun({id:'b',timestamp:2,status:'failed',summary:{totalScenarios:1,failed:1},features:[
+        {relativePath:'a.feature',scenarios:[{line:1,status:'failed',steps:[
+            {keyword:'*',line:4,status:'failed',errorMessage:'Missing required environment variable PRIVATE_MARKER'}
+        ]}]}
+    ]},'a',[id],false,s=>s,hash);
+    failing.snapshot={root:'root',selection:'set',files:['x','y','z'].map(id=>({kind:'feature',id,digest:id}))};
+    const previous={id:'a',timestamp:1,cohort:'a',evidence:{...pass,cohort:'a',expected:[id],actual:[{id,outcome:'passed'}]},
+        snapshot:{root:'root',selection:'set',files:[]}};
+    assert.equal(changesSincePass([],failing),undefined);
+    assert.equal(changesSincePass([previous],failing).leads[0].cause,'Configuration');
+    const ci={source:'ci',complete:true,rows:[{scenario:id,outcome:'passed',attempt:1}]};
+    const analysis=changesSincePass([previous],failing,ci);
+    assert.equal(analysis.leads.find(l=>l.cause==='Configuration').confidence,'low');
+    assert.doesNotMatch(JSON.stringify([failing,analysis]),/PRIVATE_MARKER/);
+});

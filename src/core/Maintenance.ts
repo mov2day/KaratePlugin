@@ -1,3 +1,4 @@
+import { bindingExpression } from './BindingExpression';
 import { staticExamples, tableCells } from './ScenarioManifest';
 import { parseFeature, Step } from '../generation/quality/FeatureParser';
 
@@ -264,7 +265,7 @@ export function dependencies(source: string) {
             }
         }
         for (const step of [...(feature.background?.steps ?? []), ...s.steps]) {
-            const expr = step.text.replace(/'(?:\\.|[^'])*'|"(?:\\.|[^"])*"/g, ' ');
+            const expr = bindingExpression(step.text);
             const def = /^def\s+(\w+)\s*=/.exec(expr);
             if (/\bread\s*\(/.test(expr) && !/\bread\s*\(\s*(['"])[^'"]+\1\s*\)/.test(step.text)) {
                 dynamic.push(step.line);

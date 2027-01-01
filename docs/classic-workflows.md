@@ -144,8 +144,7 @@ scenario tags. Dynamic or unverified execution counts remain incomplete.
 ### Operation budgets
 
 Set `warmupRequests` on a selective profile to exclude the first N requests per
-operation in report order. With parallel runners this order may differ from
-wall-clock order. Open **Regression evidence → Open gate input** and copy the
+operation. Parallel runs need recorder timestamps to distinguish warm-up from measured traffic. Open **Regression evidence → Open gate input** and copy the
 service and optional operation digests from `operations` into `budgets`.
 For example, replace the placeholder below with the service digest.
 
@@ -199,7 +198,11 @@ substitutions or entities. Existing target files block apply.
 
 Mock Studio accepts one explicit success status and one inline JSON response
 example per operation. If a schema is supplied, the example must validate.
-Use only synthetic examples. Resolve ambiguous responses before starting.
+Use only synthetic examples. Mock Studio prompts for success status, supported
+JSON media type, named example and response schema variant when needed. A route
+accepts one selected JSON request type, including vendor types ending in `+json`.
+The live response and the Karate preview both use the selected response type.
+Cancel a choice to leave the mock stopped.
 Schedule multiple faults by counting matching requests from the moment each
 fault is added. Reopen Mock Studio to see remaining counts. Reset clears them.
 
@@ -219,7 +222,15 @@ Choose **Investigate** in Regression Evidence to see the run and cohort IDs,
 affected scenario IDs and any matching Flight Recorder outcomes. The join uses
 the recorded file and line within the same execution. Unmatched runtime rows
 leave the comparison incomplete. Called helpers are excluded from scenario
-counts. **Edit failure groups** changes only the grouping for this run.
+counts. Repeated recorder entries require distinct step start times. If the
+attempt order is ambiguous, the comparison stays incomplete. CI attempt numbers
+must start at one with no gaps. **Edit failure groups** changes only the grouping
+for this run.
+
+When a matching earlier pass exists, the comparison ranks explicit missing
+environment bindings above unrelated feature edits. A passing retry reduces
+confidence. Only the diagnostic category is stored, without the binding name
+or the exception text.
 
 To compare a CI observation, open an equivalent summary in the editor and
 select **Compare CI summary** for the same run. Replace the three placeholders
@@ -278,8 +289,14 @@ a gate improvement from a changed set of mutations.
 
 ### Data variants and Examples
 
-Choose a top-level oneOf or anyOf branch in Data Studio. Validation still uses
-the original schema, so overlapping oneOf branches can prevent generation.
+Data Studio prompts for each `oneOf`, `anyOf` or multi-type choice it encounters.
+A path like `$/items/*/address` means that all items use the selected address
+variant. Dataset previews include those selections and the seed. Local references
+and nested `allOf` constraints are resolved before generation. Validation uses
+the original schema, so overlapping `oneOf` branches can prevent generation.
+Boundary previews exercise nested objects and the first item of populated arrays,
+including absent and null values, and list validation failures by path.
+A field path uses JSON Pointer escaping for slashes and tildes.
 A pairwise factor report can also open a typed Examples table. Review values
 before copying it to your feature.
 
@@ -352,8 +369,11 @@ Timeouts and unsuccessful HTTP steps do not. Exact contract paths take precedenc
 over templates. A unique matching template groups IDs within one origin and verb.
 Unresolved routes stay separate by literal path. Missing required measurements
 return unknown. For recorded runs with a complete set of step start times, warm-up exclusion
-uses those timestamps, with report order for ties. Otherwise it uses report order
-for the whole operation, which can differ from parallel execution order.
+uses those timestamps. Sequential runs fall back to report order. In parallel
+runs, missing timestamps or a tie across the cutoff produce an unknown warm-up
+order. Those samples remain visible but contribute no latency to the budget.
+Comparisons require the same root, revision, inputs, contract and cohort.
+A pinned passing baseline takes precedence over the newest earlier pass.
 Background and nested helper calls are listed separately and excluded from
 budgets. The latest run in each trend group shows up to 500 HTTP samples.
 An opted-in complete recording can supply missing timings for an unambiguous
@@ -439,3 +459,19 @@ Choose that alias after starting and seeding Mock Studio. Use `karate.properties
 A maintenance preview binds the source revision, root-relative paths, before and after digests, affected callers and rollback reference. The approval dialog shows the affected scenario count. Saving a different input while the diff is open invalidates the approval. Dynamic calls expand the impact estimate. The count describes potentially affected scenarios and does not imply they were re-executed.
 
 **Trace data dependencies** follows quoted argument names and simple property paths. Multiple Examples blocks can contribute separate producers. Expressions that require evaluation stay unresolved. The exported graph contains references and source coordinates, without the input values.
+
+### Bindings and reruns
+
+Data flow follows direct expressions such as `'#(items[0].id)'` into a helper
+and fixed lookups like `result['tracking']` back to a producer. Computed keys
+and executable arguments remain unresolved. The exported graph contains
+locations and identifiers. It omits argument values and response bodies.
+
+The editor run commands check the workspace root, runner and selection.
+A saved folder run checks nested feature, fixture and build inputs again
+after approval. Save dirty inputs first and review again if an input changed.
+Generated build and report folders are excluded from this scan.
+
+Mutation hints show survivors and inconclusive changes at the first captured
+request, per-assertion catches and errors, and skipped checks at their source
+lines. Editing or closing the source clears the hints and invalidates its draft.

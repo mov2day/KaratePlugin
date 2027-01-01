@@ -155,3 +155,23 @@ export async function testMutations(input: ReturnType<typeof prepareReplay>, rep
     }));
     return { checks: checks.length, coverage, skipped, setup, methods, rows, scores, limited: changes.length > SAMPLE_LIMIT, contract: contract?.name };
 }
+
+// No response values, expressions or exception messages enter editor hints.
+export function mutationHints(report: MutationReport, lineCount: number) {
+    const labels = new Map<number, string[]>();
+    function add(line: number, label: string) {
+        if (!Number.isSafeInteger(line) || line < 1 || line > lineCount) return;
+        labels.set(line, [...(labels.get(line) ?? []), label]);
+    }
+    for (const check of report.coverage) {
+        add(check.line, check.kills + ' caught · ' + check.errors + ' replay errors');
+    }
+    for (const line of new Set(report.skipped)) add(line, 'Skipped during replay');
+    // Chained reports mutate the first captured response. Later methods only supply context.
+    if (report.methods.length) {
+        const survived = report.rows.filter(row => row.outcome === 'Survived').length;
+        const inconclusive = report.rows.filter(row => row.outcome === 'Inconclusive').length;
+        add(report.methods[0], survived + ' survived · ' + inconclusive + ' inconclusive');
+    }
+    return [...labels].map(([line, parts]) => ({ line, label: parts.join(' · ') }));
+}

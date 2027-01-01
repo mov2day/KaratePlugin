@@ -1,4 +1,4 @@
-import { reviewHistoricalRun } from './services/LegacyProfiles';
+import { executeEditorSelection, reviewHistoricalRun } from './services/LegacyProfiles';
 import { impacted, Queue } from './core/Planner';
 import { LocalMock, mockRoutes } from './services/LocalMock';
 import { proposals, rewrite, loadScripts } from './core/Maintenance';
@@ -1039,12 +1039,12 @@ async function activateExtension(context: vscode.ExtensionContext) {
                 }, async (progress, token) => {
                     progress.report({ increment: 10, message: 'Starting execution...' });
 
-                    const result = await testExecutor.execute({
+                    const result = await executeEditorSelection({
                         type: 'feature',
                         target: featureUri.fsPath,
                         buildTool: readExecutionSettings(featureUri.fsPath).defaultBuildTool,
                         workingDirectory: featureFolderPath
-                    }, token);
+                    }, approved => testExecutor.execute(approved, token));
 
                     progress.report({ increment: 90, message: 'Execution complete' });
 
@@ -1125,14 +1125,14 @@ async function activateExtension(context: vscode.ExtensionContext) {
                 }, async (progress, token) => {
                     progress.report({ increment: 10, message: 'Starting execution...' });
 
-                    const result = await testExecutor.execute({
+                    const result = await executeEditorSelection({
                         type: 'scenario',
                         target,
                         scenarioLine: scenarioLineFromEditorLine(scenarioLine),
                         scenarioName: detectedScenarioName,
                         buildTool: readExecutionSettings(featureUri.fsPath).defaultBuildTool,
                         workingDirectory: featureFolderPath
-                    }, token);
+                    }, approved => testExecutor.execute(approved, token));
 
                     progress.report({ increment: 90, message: 'Execution complete' });
 
@@ -1186,12 +1186,12 @@ async function activateExtension(context: vscode.ExtensionContext) {
                         type: 'folder',
                         target: folderPath,
                         buildTool: readExecutionSettings(folderPath).defaultBuildTool,
-                        environment: profile?.environment,
+                        ...(profile ? { environment: profile.environment } : {}),
                         parallel: profile?.parallel || vscode.workspace.getConfiguration('karateDsl', vscode.Uri.file(folderPath)).get('execution.parallelThreads') || 1,
                         workingDirectory: executionWorkspaceRoot
                     };
                     const execute = (approved:TestExecutionOptions) => testExecutor.execute(approved,token);
-                    const result = profile ? await reviewHistoricalRun(executionWorkspaceRoot,options,execute) : await execute(options);
+                    const result = profile ? await reviewHistoricalRun(executionWorkspaceRoot,options,execute) : await executeEditorSelection(options,execute);
 
                     await attachFlakinessSummary(result, executionWorkspaceRoot);
 
@@ -1238,13 +1238,13 @@ async function activateExtension(context: vscode.ExtensionContext) {
                     title: `Running tests with tags: ${tagList.join(', ')}...`,
                     cancellable: true
                 }, async (progress, token) => {
-                    const result = await testExecutor.execute({
+                    const result = await executeEditorSelection({
                         type: 'tags',
                         target: folderPath,
                         tags: tagList,
                         buildTool: readExecutionSettings(folderPath).defaultBuildTool,
                         workingDirectory: executionWorkspaceRoot
-                    }, token);
+                    }, approved => testExecutor.execute(approved, token));
 
                     await attachFlakinessSummary(result, executionWorkspaceRoot);
 

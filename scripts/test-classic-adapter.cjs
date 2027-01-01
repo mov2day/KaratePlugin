@@ -246,6 +246,25 @@ const runner = {
     await assert.rejects(reviewHistoricalRun(root, options, async () => admitted++));
     await assert.rejects(reviewHistoricalRun(root, { ...options, target: os.tmpdir() }, async () => admitted++));
     assert.equal(admitted, 1);
+    const {executeEditorSelection} = require('../out/services/LegacyProfiles');
+    const {readExecutionSettings} = require('../out/services/execution/ExecutionSettings');
+    const direct = {type:'feature',target:options.target,workingDirectory:root,buildTool:readExecutionSettings(options.target).defaultBuildTool};
+    const run = async () => ++admitted;
+    await executeEditorSelection(direct,run);
+    await executeEditorSelection({...direct,type:'folder',target:root,parallel:1},run);
+    await assert.rejects(executeEditorSelection({...direct,environment:'other'},run));
+    await assert.rejects(executeEditorSelection({...direct,runnerClass:'other'},run));
+    await assert.rejects(executeEditorSelection({...direct,target:os.tmpdir()},run));
+    const nested = p.join(root,'nested');
+    fs.mkdirSync(nested);
+    const data = p.join(nested,'data.json');
+    fs.writeFileSync(data,'{}');
+    vscode.window.showWarningMessage = async () => {
+        fs.writeFileSync(data,'{"changed":true}');
+        return 'Run';
+    };
+    await assert.rejects(reviewHistoricalRun(root,{type:'folder',target:nested,workingDirectory:root},run));
+    assert.equal(admitted,3);
     vscode.workspace.isTrusted = false;
     await assert.rejects(editor.execute(options), /trust/);
     vscode.workspace.isTrusted = true;

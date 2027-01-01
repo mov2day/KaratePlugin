@@ -55,7 +55,7 @@ function sampleTable(record: RunRecord) {
     if (!samples.length) return '';
     const choice = (v: string | undefined, options: string[]) => (v && options.includes(v) ? v : 'unknown');
     const rows = samples.slice(-500).map((s) => {
-        const phase = s.setup ? 'setup or helper' : s.warmup ? 'warm-up' : 'scenario';
+        const phase = s.order === 'unknown' ? 'unknown warm-up order' : s.setup ? 'setup or helper' : s.warmup ? 'warm-up' : 'scenario';
         const cells = [
             label(s.operation),
             choice(s.source, ['loopback', 'remote']),
@@ -65,7 +65,7 @@ function sampleTable(record: RunRecord) {
             choice(s.transport, ['response', 'timeout']),
             choice(s.verdict, ['passed', 'failed', 'skipped']),
             Number.isFinite(s.duration) ? s.duration : 'unknown',
-            s.setup || s.warmup || s.source === 'unknown' || s.outcome !== 'success' || !Number.isFinite(s.duration)
+            s.setup || s.warmup || s.order === 'unknown' || s.source === 'unknown' || s.outcome !== 'success' || !Number.isFinite(s.duration)
                 ? 'excluded'
                 : 'included',
         ];

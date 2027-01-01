@@ -14,7 +14,7 @@ export interface Sample {
     resolution?: 'literal' | 'contract' | 'unresolved';
     warmup?: boolean;
     setup?: boolean;
-    order?: 'recorder' | 'report';
+    order?: 'recorder' | 'report' | 'unknown';
 }
 
 export function distributions(samples: Sample[]) {
@@ -27,7 +27,14 @@ export function distributions(samples: Sample[]) {
     }
     return [...groups.values()].map((group) => {
         const values = group
-            .filter((s) => !s.setup && !s.warmup && s.outcome === 'success' && s.duration !== undefined)
+            .filter(
+                (s) =>
+                    !s.setup &&
+                    !s.warmup &&
+                    s.order !== 'unknown' &&
+                    s.outcome === 'success' &&
+                    s.duration !== undefined,
+            )
             .map((s) => s.duration!);
         return {
             service: group[0].service,
@@ -54,7 +61,12 @@ export function measurements(samples: Sample[]) {
             operation: sample.operation,
             values: [] as number[],
         };
-        if (!sample.warmup && sample.outcome === 'success' && sample.duration !== undefined) {
+        if (
+            sample.order !== 'unknown' &&
+            !sample.warmup &&
+            sample.outcome === 'success' &&
+            sample.duration !== undefined
+        ) {
             group.values.push(sample.duration);
         }
         groups.set(key, group);
@@ -62,12 +74,26 @@ export function measurements(samples: Sample[]) {
     return [...groups.values()];
 }
 
+export function sameInputs(a: RunRecord, b: RunRecord) {
+    return (
+        a.cohort === b.cohort &&
+        a.revision === b.revision &&
+        a.inputs === b.inputs &&
+        a.contract === b.contract &&
+        a.snapshot?.root === b.snapshot?.root &&
+        a.snapshot?.runtime === b.snapshot?.runtime &&
+        a.snapshot?.environment === b.snapshot?.environment &&
+        a.snapshot?.engine === b.snapshot?.engine &&
+        a.snapshot?.selection === b.snapshot?.selection
+    );
+}
+
 export function trends(records: RunRecord[], selected: RunRecord) {
     const expected = new Set(selected.evidence.expected);
     const series = records.filter(
         (r) =>
-            r.cohort === selected.cohort &&
-            r.timestamp <= selected.timestamp &&
+            sameInputs(r, selected) &&
+            (r.id === selected.id || r.timestamp < selected.timestamp) &&
             !r.incomplete &&
             !r.evidence.infrastructure &&
             (!r.evidence.cohort || r.evidence.cohort === r.cohort) &&
@@ -75,8 +101,13 @@ export function trends(records: RunRecord[], selected: RunRecord) {
             r.evidence.expected.every((id) => expected.has(id)) &&
             evaluate(r.evidence).exit < 2,
     );
+    series.sort((a, b) => b.timestamp - a.timestamp);
     const previous = series.filter(
-        (r) => r.id !== selected.id && !r.failures.length && evaluate(r.evidence).exit === 0,
+        (r) =>
+            r.id !== selected.id &&
+            r.timestamp < selected.timestamp &&
+            !r.failures.length &&
+            evaluate(r.evidence).exit === 0,
     );
     const baseline = previous.find((r) => r.pinned) ?? previous[0];
     const earlier = distributions(baseline?.samples ?? []);
