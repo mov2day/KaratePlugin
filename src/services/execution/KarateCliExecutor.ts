@@ -1,3 +1,4 @@
+import { proveExampleSelection } from './ExampleProbe';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -183,10 +184,23 @@ export class KarateCliExecutor {
         project: ResolvedExecutionProject,
         settings: ExecutionRuntimeSettings,
         outputDirectory: string,
-        cancellationToken?: vscode.CancellationToken
+        cancellationToken?: vscode.CancellationToken,
+        exactExample = false,
+        bindings?: NodeJS.ProcessEnv
     ): Promise<ProcessResult & { recordingSkipped?: string }> {
+        if (exactExample && (!vscode.workspace.isTrusted || settings.karateArgs.length || settings.jvmArgs.length || !options.scenarioLine)) {
+            throw Error('Exact example selection needs a trusted, standard CLI configuration.');
+        }
         const jar = await this.ensureKarateJar(extensionPath, settings, project.projectRoot);
         await this.ensureJavaVersion(jar.version);
+        if (exactExample) {
+            const controller = new AbortController();
+            const subscription = cancellationToken?.onCancellationRequested(() => controller.abort());
+            try {
+                if (cancellationToken?.isCancellationRequested) { throw new vscode.CancellationError(); }
+                await proveExampleSelection(jar.jarPath,controller.signal);
+            } finally { subscription?.dispose(); }
+        }
         const { ConfigDiscovery } = await import('./ConfigDiscovery');
         const karateConfig = await ConfigDiscovery.discoverAsync(project.projectRoot, project.configDir);
         logger.info(`Config discovery: configJs=${karateConfig.configJsPath}, runners=${karateConfig.runnerClasses.length}, classpath=${karateConfig.classpathEntries.length}`);
@@ -222,7 +236,8 @@ export class KarateCliExecutor {
         const formats = jar.version.startsWith('2') || jar.customPath ? reportFormatArguments(settings.karateArgs) : [];
         args.push('--output', outputDirectory, ...formats, ...settings.karateArgs, ...(recorder.launch?.karateArgs ?? []));
         logger.info(`Executing Karate CLI in ${project.projectRoot}; report output ${outputDirectory}`);
-        const result = await ProcessRunner.run('java', args, project.projectRoot, cancellationToken);
+        if (cancellationToken?.isCancellationRequested) { throw new vscode.CancellationError(); }
+        const result = await ProcessRunner.run('java', args, project.projectRoot, cancellationToken, bindings);
         return { ...result, recordingSkipped: settings.recordRuns ? recorder.skipReason : undefined };
     }
 }

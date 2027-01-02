@@ -2,13 +2,28 @@
 
 Write, run and debug Karate tests in your editor. Trace API changes to the scenarios they affect and test your assertions against modified responses.
 
-[![Version](https://img.shields.io/badge/version-2.5.0-1688c9.svg)](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator)
+[![Version](https://img.shields.io/badge/version-2.6.0-1688c9.svg)](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator)
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.108.0+-2c9b69.svg)](https://code.visualstudio.com/)
 [![License](https://img.shields.io/badge/license-MIT-5c6370.svg)](LICENSE)
 
 [Install for VS Code](https://marketplace.visualstudio.com/items?itemName=MuthuKumarKoodalingam.karate-test-generator) · [Install from Open VSX](https://open-vsx.org/extension/MuthuKumarKoodalingam/karate-test-generator) · [Explore the demos](https://mov2day.github.io/KaratePlugin/)
 
-## What’s new in 2.5.0
+## What’s new in 2.6.0 Classic
+
+Run just the tests affected by a change, compare quality trends and investigate failures in your editor. Use local mocks, synthetic datasets and reviewed refactorings without an AI account.
+
+| Command Palette | First step |
+| --- | --- |
+| Check Runtime Setup | Review Java, your Karate JAR and detected build files. |
+| Run Selective Regression | Choose Git changes, a contract operation or one scenario. Review the module and environment before starting. |
+| Quality Center | Filter run evidence by operation, environment and gate outcome. Review a failure or rerun one example. |
+| Mock Studio | Open a synthetic OpenAPI document and start a loopback service. |
+| Data Studio | Open a JSON schema or a factor model to preview reproducible fixtures. |
+| Maintenance Studio | Open a saved feature to review repeated setup, trace dependencies or generate a one-user load script. |
+
+[Classic workflows, input examples and limitations](https://github.com/mov2day/KaratePlugin/blob/main/docs/classic-workflows.md)
+
+## Editor tools introduced in 2.5.0
 
 | In the Karate editor | What you can do |
 | --- | --- |

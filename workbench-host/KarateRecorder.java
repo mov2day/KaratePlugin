@@ -320,6 +320,13 @@ public class KarateRecorder {
             rec.put("name", "null".equals(name) ? "" : name);
             rec.put("file", featureFile(call(scenario, "getFeature")));
             rec.put("line", call(scenario, "getLine"));
+            try {
+                if (Boolean.TRUE.equals(call(scenario, "isOutlineExample"))) {
+                    rec.put("exampleIndex", call(scenario, "getExampleIndex"));
+                }
+            } catch (NoSuchMethodException ignored) {
+                // Older runners cannot prove row identity.
+            }
             List<String> tags = new ArrayList<>();
             Object effective = call(scenario, "getTagsEffective");
             if (effective instanceof Iterable) {

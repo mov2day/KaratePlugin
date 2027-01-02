@@ -58,6 +58,15 @@ export class WorkspaceEntityStore {
     }
 
     initialize(): void {
+        for (const target of [this.rootPath, ...ENTITY_KINDS.map(k => this.entityDirectory(k)),
+            this.lockDirectory(), this.migrationDirectory(), this.backupDirectory(), path.join(this.rootPath, WorkspaceEntityStore.MANIFEST_FILE)]) {
+            if (fs.lstatSync(target, {throwIfNoEntry:false})?.isSymbolicLink()) {throw Error('Redirected workspace store');}
+        }
+        const manifestFile = path.join(this.rootPath, WorkspaceEntityStore.MANIFEST_FILE);
+        if (fs.existsSync(manifestFile)) {
+            const version = JSON.parse(fs.readFileSync(manifestFile,'utf8')).schemaVersion;
+            if (version !== WORKSPACE_SCHEMA_VERSION && version !== 1) {throw Error('Unsupported workspace schema');}
+        }
         fs.mkdirSync(this.rootPath, { recursive: true });
         for (const kind of ENTITY_KINDS) {
             fs.mkdirSync(this.entityDirectory(kind), { recursive: true });
@@ -144,7 +153,17 @@ export class WorkspaceEntityStore {
             }
 
             const backupTarget = path.join(this.backupDirectory(), 'history-v1');
-            if (!fs.existsSync(backupTarget)) this.copyDirectory(legacyDirectory, backupTarget);
+            if (!fs.lstatSync(legacyDirectory).isDirectory()) {throw Error('Invalid history directory');}
+            if (!fs.existsSync(backupTarget)) {
+                const stage = fs.mkdtempSync(path.join(this.backupDirectory(), 'history-stage-'));
+                try {
+                    this.copyDirectory(legacyDirectory, stage);
+                    fs.renameSync(stage, backupTarget);
+                } finally {
+                    fs.rmSync(stage,{recursive:true,force:true});
+                }
+            }
+            if (!fs.lstatSync(backupTarget).isDirectory()) {throw Error('Redirected history backup');}
 
             const files = fs.readdirSync(legacyDirectory).filter(file => file.endsWith('.json')).sort();
             // A journal is intentionally ignored by Git and can be lost when a workspace is
@@ -158,7 +177,18 @@ export class WorkspaceEntityStore {
                 onProgress?.(index + 1, files.length);
                 if (previouslyMigrated.has(file)) return;
                 try {
-                    const value = JSON.parse(fs.readFileSync(path.join(legacyDirectory, file), 'utf8')) as Record<string, unknown>;
+                    const original = path.join(legacyDirectory,file);
+                    if (!fs.lstatSync(original).isFile()) {throw Error('Invalid history file');}
+                    const copy = path.join(backupTarget,file);
+                    if (!fs.existsSync(copy)) {fs.copyFileSync(original,copy,fs.constants.COPYFILE_EXCL);}
+                    if (!fs.lstatSync(copy).isFile()) {throw Error('Invalid history backup');}
+                    const bytes = fs.readFileSync(original,'utf8');
+                    if (bytes !== fs.readFileSync(copy,'utf8')) {
+                        // A repaired record needs its own preimage. Never replace the first copy.
+                        const revision = path.join(this.backupDirectory(), 'revision-'+randomUUID());
+                        this.writeAtomic(revision,bytes);
+                    }
+                    const value = JSON.parse(bytes) as Record<string, unknown>;
                     if (!value || typeof value !== 'object' || !Number.isFinite(value.timestamp) ||
                         !value.summary || typeof value.summary !== 'object' || Array.isArray(value.summary)) {
                         throw new Error('Invalid run history record');
@@ -271,7 +301,8 @@ export class WorkspaceEntityStore {
             const from = path.join(source, entry.name);
             const to = path.join(destination, entry.name);
             if (entry.isDirectory()) this.copyDirectory(from, to);
-            else fs.copyFileSync(from, to);
+            else if (entry.isFile()) {fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);}
+            else {throw Error('Only regular history files can be backed up');}
         }
     }
 }

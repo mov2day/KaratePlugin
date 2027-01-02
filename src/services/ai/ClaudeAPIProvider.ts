@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import axios from 'axios';
+import { httpClient as loadHttpClient } from '../optionalDependencies';
 import { AIModelDescriptor, AIProvider, CompletionOptions } from './AIProvider';
 import { logger } from '../../utils/logger';
 import { classifyModel, orderModelCandidates } from './ModelSelection';
@@ -38,7 +38,7 @@ export class ClaudeAPIProvider implements AIProvider {
             return [];
         }
         try {
-            const response = await axios.get(ClaudeAPIProvider.MODELS_URL, {
+            const response = await loadHttpClient().get(ClaudeAPIProvider.MODELS_URL, {
                 headers: {
                     'x-api-key': apiKey,
                     'anthropic-version': ClaudeAPIProvider.API_VERSION
@@ -138,7 +138,7 @@ export class ClaudeAPIProvider implements AIProvider {
         if (opts?.systemPrompt) body.system = opts.systemPrompt;
         if (opts?.temperature !== undefined) body.temperature = opts.temperature;
 
-        const response = await axios.post(ClaudeAPIProvider.API_URL, body, {
+        const response = await loadHttpClient().post(ClaudeAPIProvider.API_URL, body, {
             headers: {
                 'Content-Type': 'application/json',
                 'x-api-key': apiKey,

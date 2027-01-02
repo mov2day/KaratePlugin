@@ -1,4 +1,4 @@
-import SwaggerParser from '@apidevtools/swagger-parser';
+import { openApiReader } from './optionalDependencies';
 import * as fs from 'fs';
 import { OpenAPIEndpoint } from '../types';
 import { logger } from '../utils/logger';
@@ -16,7 +16,7 @@ export class OpenAPIParser {
             logger.info(`Parsing OpenAPI spec: ${filePath}`);
 
             // Parse and validate the OpenAPI spec
-            const api = await SwaggerParser.validate(filePath) as any;
+            const api = await openApiReader().validate(filePath) as any;
 
             const endpoints: OpenAPIEndpoint[] = [];
 
@@ -51,13 +51,13 @@ export class OpenAPIParser {
      * Parse an OpenAPI spec into the source-neutral generation model.
      */
     async parseModel(filePath: string): Promise<GenerationModel> {
-        const api = await SwaggerParser.validate(filePath) as any;
+        const api = await openApiReader().validate(filePath) as any;
         const name = nodePath.basename(filePath, nodePath.extname(filePath));
         return buildOpenApiModel(api, name);
     }
 
     async parseBaseUrl(filePath: string): Promise<string | undefined> {
-        const api = await SwaggerParser.parse(filePath) as any;
+        const api = await openApiReader().parse(filePath) as any;
         const server = (api.servers || []).find((item: any) => item?.url);
         const rawUrl = server?.url?.replace(/\{([^}]+)\}/g, (_: string, name: string) => server.variables?.[name]?.default ?? `{${name}}`);
         if (!rawUrl) {

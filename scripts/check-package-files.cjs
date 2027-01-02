@@ -62,6 +62,7 @@ const required = [
   'package.json',
   'out/extension.js',
   'out/mutations.cjs',
+  'out/quality.cjs',
   'lib/scout-runtime/playwright-core/index.js',
   'resources/scout-companion/manifest.json',
   'resources/scout-companion/browser-scripts.js',

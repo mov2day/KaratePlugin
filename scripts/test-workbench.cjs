@@ -430,6 +430,18 @@ describe('ClasspathResolver', () => {
     assert.ok(!result.entries.includes('/k/karate-2.1.4.jar'));
   });
 
+  test('a renamed configured JAR already on the project classpath is not added twice', async () => {
+    const dir = tempCopy(path.join(fixtures, 'plain'));
+    const karateJar = path.join(dir,'vendor runtime.jar');
+    fs.writeFileSync(karateJar,'');
+    const result = await classpath.resolveClasspath({ projectRoot: dir, strategy: 'cli', karateJar, additionalClasspath: ['vendor runtime.jar'] });
+    assert.equal(result.usedProjectKarate,true);
+    assert.deepEqual(result.entries.filter(entry=>entry===karateJar),[karateJar]);
+    const other = await classpath.resolveClasspath({ projectRoot:dir,strategy:'cli',karateJar,additionalClasspath:['other.jar'] });
+    assert.equal(other.usedProjectKarate,false);
+    assert.equal(other.entries.at(-1),karateJar);
+  });
+
   test('gradle strategy runs the init script and picks the project that owns the directory', async () => {
     const dir = tempCopy(path.join(fixtures, 'plain'));
     let seen;

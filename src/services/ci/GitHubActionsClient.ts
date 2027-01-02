@@ -1,4 +1,5 @@
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
+import { httpClient as loadHttpClient } from '../optionalDependencies';
 import { logger } from '../../utils/logger';
 
 export interface WorkflowRunSummary {
@@ -48,7 +49,7 @@ export class GitHubActionsClient {
     private readonly api: AxiosInstance;
 
     constructor(private readonly token: string) {
-        this.api = axios.create({
+        this.api = loadHttpClient().create({
             baseURL: 'https://api.github.com',
             timeout: 30_000,
             headers: {

@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   verify:
+    outputs:
+      digest: ${{ steps.candidate.outputs.digest }}
     runs-on: ubuntu-latest
 
     steps:
@@ -48,6 +50,13 @@ jobs:
 
       - name: Package the verified extension
         run: npm run package -- --out candidate.vsix
+      - name: Verify the packaged quality CLI and record the candidate digest
+        id: candidate
+        run: |
+          unzip -p candidate.vsix extension/out/quality.cjs > "$RUNNER_TEMP/quality.cjs"
+          npm run compile
+          node scripts/qualify-classic.cjs "$RUNNER_TEMP/quality.cjs"
+          echo "digest=$(sha256sum candidate.vsix | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: karate-candidate
@@ -56,10 +65,14 @@ jobs:
 
   installed-editor:
     needs: verify
+    env:
+      KW_TEST_EDITOR: ${{ matrix.editor }}
+      CANDIDATE_SHA256: ${{ needs.verify.outputs.digest }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        editor: ['1.108.2', stable]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -69,10 +82,101 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: scripts/fixtures/classic-load-pom.xml
+      - name: Fetch pinned runtime for installed row checks
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2.1.4 --repo karatelabs/karate --pattern 'karate-2.1.4.jar' --dir "$RUNNER_TEMP"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const file = require('node:path').join(process.env.RUNNER_TEMP, 'karate-2.1.4.jar');
+          const hash = require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+          if (hash !== '1f743f4acc56526b39bd88c84bfe4491c46d5e94f4ab5a38c437c9400dbc2488') throw Error('Karate JAR digest mismatch');
+          fs.appendFileSync(process.env.GITHUB_ENV, 'KARATE_TEST_JAR=' + file + '\n');
+          NODE
+      - name: Fetch previous release for upgrade and rollback
+        if: runner.os == 'Linux' && matrix.editor == '1.108.2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2.5.0 --repo mov2day/KaratePlugin --pattern 'karate-test-generator-v2.5.0.vsix' --dir "$RUNNER_TEMP"
+          echo "f0893d9a7fd01b376b9da9641f3d0fa42156407b74070a191ba05fa7424586ba  $RUNNER_TEMP/karate-test-generator-v2.5.0.vsix" | sha256sum -c -
+          echo "KW_BENCHMARK=1" >> "$GITHUB_ENV"
+          echo "KW_PACKAGED_LOAD=$RUNNER_TEMP/installed-load.json" >> "$GITHUB_ENV"
+          echo "KW_PREVIOUS_VSIX=$RUNNER_TEMP/karate-test-generator-v2.5.0.vsix" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           name: karate-candidate
       - if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/test-installed.cjs
+      - name: Compile and run exports from the installed candidate
+        if: runner.os == 'Linux' && matrix.editor == '1.108.2'
+        run: node scripts/test-classic-load.cjs "$KW_PACKAGED_LOAD"
       - if: runner.os != 'Linux'
         run: node scripts/test-installed.cjs
+
+  classic-load-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: scripts/fixtures/classic-load-pom.xml
+      - run: npm ci
+      - run: npm run compile
+      - name: Run generated k6 and Gatling scripts against a loopback fixture
+        run: node scripts/test-classic-load.cjs
+
+  classic-worker:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Audit locked dependencies
+        run: npm audit --package-lock-only
+
+      - name: Install
+        run: npm ci
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Fetch Karate 2 jar for Workbench tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2.1.4 --repo karatelabs/karate --pattern 'karate-2.1.4.jar' --dir "$RUNNER_TEMP"
+          echo "1f743f4acc56526b39bd88c84bfe4491c46d5e94f4ab5a38c437c9400dbc2488  $RUNNER_TEMP/karate-2.1.4.jar" | sha256sum -c -
+          echo "KARATE_TEST_JAR=$RUNNER_TEMP/karate-2.1.4.jar" >> "$GITHUB_ENV"
+
+      - run: npm run compile
+      - run: node scripts/check-classic-row.cjs
+      - run: docker pull eclipse-temurin:21-jre-jammy
+      - run: node scripts/test-classic-worker.cjs

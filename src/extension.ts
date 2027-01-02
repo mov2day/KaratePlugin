@@ -1,4 +1,13 @@
-import { contract } from './services/language/Contracts';
+import { executeEditorSelection, reviewHistoricalRun } from './services/LegacyProfiles';
+import { impacted, Queue } from './core/Planner';
+import { LocalMock, mockRoutes } from './services/LocalMock';
+import { proposals, rewrite, loadScripts } from './core/Maintenance';
+import { prepare, restorePlan } from './core/Patch';
+import { recordRun, investigate, retain, RunRecord } from './core/RunEvidence';
+import { reports, evaluate } from './core/Quality';
+import { snapshot } from './services/ProjectSnapshot';
+import { registerClassic } from './services/Classic';
+import { contract, digest } from './services/language/Contracts';
 import { registerIntelligence } from './services/language/Providers';
 import * as vscode from 'vscode';
 import { insertAssertions } from './commands/insertAssertions';
@@ -65,12 +74,34 @@ import { registerKarateDebugger } from './debug/registerKarateDebugger';
 import { ReviewPrompt } from './services/growth/ReviewPrompt';
 
 let workbenchHandle: WorkbenchController | undefined;
+let factsHandle: WorkspaceFactsService | undefined;
+let explorerHandle: KarateTestController | undefined;
 let executorHandle: TestExecutor | undefined;
 
 /** The extension's exports are for the end-to-end tests only; they are not a supported API. */
 export async function activate(context: vscode.ExtensionContext) {
     await activateExtension(context);
-    return { workbenchTesting: workbenchHandle?.testing(), executionTesting: executorHandle };
+    return {
+        workbenchTesting: workbenchHandle?.testing(),
+        executionTesting: executorHandle,
+        explorerTesting: () => explorerHandle?.discoveredRows(),
+        classicTesting: process.env.KW_CLASSIC_FIXTURE === '1' ? {
+            evidenceTrace: () => TestExecutor.evidenceTrace.slice(),
+            runDecisions: (root: string) => {
+                const key = digest(root);
+                return retain(context.workspaceState.get<RunRecord[]>('classic.records.1.' + key, []), Date.now(), key)
+                    .map(r => ({origin: r.snapshot?.origin, decision: evaluate(r.evidence), stored: r.decision}));
+            },
+            runExplorer: (uri: vscode.Uri, line?: number) => explorerHandle?.fixtureRun(uri, line),
+            snapshot: async (root: string) => {
+                if (!factsHandle) throw Error('Project index unavailable');
+                await factsHandle.ready;
+                return snapshot(factsHandle,root);
+            },
+            impacted, Queue, LocalMock, mockRoutes, proposals, rewrite, loadScripts,
+            prepare, restorePlan, recordRun, investigate, reports, evaluate,
+        } : undefined,
+    };
 }
 
 async function activateExtension(context: vscode.ExtensionContext) {
@@ -87,7 +118,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
     // Complete the one-time history migration before any management UI can read run state.
     for (const folder of vscode.workspace.workspaceFolders || []) {
         const legacyHistory = path.join(folder.uri.fsPath, '.karate-test-history');
-        if (!fs.existsSync(legacyHistory)) continue;
+        if (!vscode.workspace.isTrusted || !fs.existsSync(legacyHistory)) continue;
         const store = new WorkspaceEntityStore(folder.uri.fsPath);
         await vscode.window.withProgress({
             location: vscode.ProgressLocation.Notification,
@@ -100,6 +131,8 @@ async function activateExtension(context: vscode.ExtensionContext) {
             if (result.corrupted.length > 0) {
                 vscode.window.showWarningMessage(`Karate history migration skipped ${result.corrupted.length} corrupted record(s) in ${folder.name}.`);
             }
+        }).then(undefined, () => {
+            void vscode.window.showWarningMessage('History migration stopped for ' + folder.name + '. Original history retained.');
         });
     }
 
@@ -320,6 +353,8 @@ async function activateExtension(context: vscode.ExtensionContext) {
 
     const formatter = new KarateFormattingProvider();
     const workspaceFacts = new WorkspaceFactsService(context);
+    factsHandle = workspaceFacts;
+    registerClassic(context,workspaceFacts,testExecutor);
     registerIntelligence(context, workspaceFacts);
     // Free Karate language mode (highlighting, folding, completion) when the official extension is absent
     context.subscriptions.push(
@@ -351,7 +386,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
     );
 
     // Karate Workbench: run steps one at a time and click response fields to write assertions
-    const workbench = new WorkbenchController(context);
+    const workbench = new WorkbenchController(context, root => workspaceFacts.incomplete ? undefined : snapshot(workspaceFacts, root));
     context.subscriptions.push(...registerKarateDebugger((featurePath) => workbench.prepareDebugLaunch(featurePath)));
     workbench.onAssertionInserted = () => void reviewPrompt.success();
     workbenchHandle = workbench;
@@ -361,7 +396,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
     const decorationProvider = new TestStatusDecorationProvider(context);
 
     // Register Test Explorer integration
-    const testController = new KarateTestController(context, testExecutor);
+    explorerHandle = new KarateTestController(context, testExecutor);
     context.subscriptions.push(decorationProvider);
 
     // Initialize AI-Powered Test Maintenance
@@ -1005,12 +1040,12 @@ async function activateExtension(context: vscode.ExtensionContext) {
                 }, async (progress, token) => {
                     progress.report({ increment: 10, message: 'Starting execution...' });
 
-                    const result = await testExecutor.execute({
+                    const result = await executeEditorSelection({
                         type: 'feature',
                         target: featureUri.fsPath,
                         buildTool: readExecutionSettings(featureUri.fsPath).defaultBuildTool,
                         workingDirectory: featureFolderPath
-                    }, token);
+                    }, approved => testExecutor.execute(approved, token));
 
                     progress.report({ increment: 90, message: 'Execution complete' });
 
@@ -1091,14 +1126,14 @@ async function activateExtension(context: vscode.ExtensionContext) {
                 }, async (progress, token) => {
                     progress.report({ increment: 10, message: 'Starting execution...' });
 
-                    const result = await testExecutor.execute({
+                    const result = await executeEditorSelection({
                         type: 'scenario',
                         target,
                         scenarioLine: scenarioLineFromEditorLine(scenarioLine),
                         scenarioName: detectedScenarioName,
                         buildTool: readExecutionSettings(featureUri.fsPath).defaultBuildTool,
                         workingDirectory: featureFolderPath
-                    }, token);
+                    }, approved => testExecutor.execute(approved, token));
 
                     progress.report({ increment: 90, message: 'Execution complete' });
 
@@ -1143,7 +1178,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
                     title: replayOptions ? `Rerunning tests in ${path.basename(folderPath)}...` : `Running all tests in ${path.basename(folderPath)}...`,
                     cancellable: true
                 }, async (progress, token) => {
-                    const result = await testExecutor.execute(replayOptions ? {
+                    const options: TestExecutionOptions = replayOptions ? {
                         ...replayOptions,
                         environment: profile?.environment || replayOptions.environment,
                         parallel: profile?.parallel || replayOptions.parallel,
@@ -1152,10 +1187,12 @@ async function activateExtension(context: vscode.ExtensionContext) {
                         type: 'folder',
                         target: folderPath,
                         buildTool: readExecutionSettings(folderPath).defaultBuildTool,
-                        environment: profile?.environment,
+                        ...(profile ? { environment: profile.environment } : {}),
                         parallel: profile?.parallel || vscode.workspace.getConfiguration('karateDsl', vscode.Uri.file(folderPath)).get('execution.parallelThreads') || 1,
                         workingDirectory: executionWorkspaceRoot
-                    }, token);
+                    };
+                    const execute = (approved:TestExecutionOptions) => testExecutor.execute(approved,token);
+                    const result = profile ? await reviewHistoricalRun(executionWorkspaceRoot,options,execute) : await executeEditorSelection(options,execute);
 
                     await attachFlakinessSummary(result, executionWorkspaceRoot);
 
@@ -1202,13 +1239,13 @@ async function activateExtension(context: vscode.ExtensionContext) {
                     title: `Running tests with tags: ${tagList.join(', ')}...`,
                     cancellable: true
                 }, async (progress, token) => {
-                    const result = await testExecutor.execute({
+                    const result = await executeEditorSelection({
                         type: 'tags',
                         target: folderPath,
                         tags: tagList,
                         buildTool: readExecutionSettings(folderPath).defaultBuildTool,
                         workingDirectory: executionWorkspaceRoot
-                    }, token);
+                    }, approved => testExecutor.execute(approved, token));
 
                     await attachFlakinessSummary(result, executionWorkspaceRoot);
 

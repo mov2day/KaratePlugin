@@ -2,7 +2,7 @@
   "name": "karate-test-generator",
   "displayName": "Karate Runner & Workbench: Free Karate for Cursor & VS Code",
   "description": "Format, run and debug Karate tests in VS Code, Cursor, Windsurf and VSCodium. Preview OpenAPI assertions, review contract changes and test assertions with response mutations. Free under MIT.",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "publisher": "MuthuKumarKoodalingam",
   "license": "MIT",
   "icon": "resources/icon.png",
@@ -73,6 +73,15 @@
   ],
   "contributes": {
     "commands": [
+      { "command": "karate-dsl.recoverMaintenance", "title": "Karate Workbench: Recover Maintenance Edit" },
+      { "command": "karate-dsl.regressionEvidence", "title": "Karate Workbench: Regression Evidence" },
+      { "command": "karate-dsl.maintenanceStudio", "title": "Karate Workbench: Maintenance Studio" },
+      { "command": "karate-dsl.dataStudio", "title": "Karate Workbench: Data Studio" },
+      { "command": "karate-dsl.mockStudio", "title": "Karate Workbench: Mock Studio" },
+      { "command": "karate-dsl.qualityGates", "title": "Karate Workbench: Evaluate Quality Gates from JSON" },
+      { "command": "karate-dsl.selectiveRegression", "title": "Karate Workbench: Run Selective Regression" },
+      { "command": "karate-dsl.runtimeSetup", "title": "Karate Workbench: Check Runtime Setup" },
+      { "command": "karate-dsl.qualityCenter", "title": "Karate Workbench: Quality Center" },
       {
         "command": "karate-dsl.previewAssertions",
         "title": "Karate: Preview Response Assertions from OpenAPI"
@@ -551,6 +560,56 @@
           "type": "array",
           "default": [],
           "description": "List of health check rules to disable"
+        },
+        "karateDsl.classic.gates": {
+          "type":"object","scope":"resource","default":{},"additionalProperties":false,
+          "description":"Policy for selective runs. Use the same limits, warnings and operation budgets as the quality CLI.",
+          "properties":{"limits":{"type":"object"},"warnings":{"type":"array"},"budgets":{"type":"array"}}
+        },
+        "karateDsl.classic.environments": {
+          "type": "array",
+          "scope": "resource",
+          "default": [],
+          "description": "Root-specific Karate environment aliases and required environment variable names.",
+          "items": {
+            "type": "object",
+            "required": ["alias", "environment"],
+            "additionalProperties": false,
+            "properties": {
+              "alias": {"type": "string"},
+              "environment": {"type": "string"},
+              "production": {"type": "boolean"},
+              "secretVariables": {"type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^KARATE_SECRET_[A-Z0-9_]{1,60}$"},"description":"Names only. Bind locally in Quality Center. Passed only to the approved CLI run."},
+              "baseUrlVariable": {"type": "string", "pattern": "^[A-Za-z_]\\w*$", "description": "Environment variable holding a credential-free URL for karate.properties['classic.baseUrl']."},
+              "isolateMock": {"type":"boolean","description":"With mock enabled, copy seed data and pending faults to a disposable server for each job."},
+              "mock": {"type": "boolean", "description": "Bind classic.baseUrl to the current Mock Studio session in this workspace root."},
+              "requiredVariables": {"type": "array", "items": {"type": "string"}}
+            }
+          }
+        },
+        "karateDsl.classic.profiles": {
+          "type": "array",
+          "scope": "resource",
+          "default": [],
+          "description": "Selective regression profiles. Use environment variable names only, never credentials.",
+          "items": {
+            "type": "object",
+            "required": ["name", "environment"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {"type": "string"},
+              "environment": {"type": "string"},
+              "runner": {"enum": ["auto", "cli", "gradle", "maven"]},
+              "parallel": {"type": "integer", "minimum": 1, "maximum": 32},
+              "targets": {"type":"array","minItems":1,"items":{"type":"string"},"description":"Allowed root-relative feature paths or directories for this profile."},
+              "warmupRequests": {"type":"integer","minimum":0,"maximum":10000,"description":"Exclude this many initial requests per operation in report order from latency percentiles."},
+              "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
+              "priority": {"type":"integer","minimum":-100,"maximum":100},
+              "tags": {"type":"array","items":{"type":"string"}},
+              "resources": {"type":"array","items":{"type":"string"}},
+              "requiredVariables": {"type": "array", "items": {"type": "string"}}
+            }
+          }
         },
         "karateDsl.execution.defaultBuildTool": {
           "scope": "resource",
@@ -1235,7 +1294,8 @@
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src --ext ts",
-    "verify": "npm run build:webview && node ./scripts/check-webview-assets.cjs && node ./scripts/check-webview-protocol.cjs && node ./scripts/check-management-webview-contract.cjs && node ./scripts/check-contributions.cjs && node ./scripts/test-telemetry-collector.cjs && node ./scripts/test-management-search.cjs && npm run test:execution && node ./scripts/test-curl.cjs && node ./scripts/test-runtime-coverage.cjs && npm run test:language && node scripts/test-formatter.cjs && node scripts/test-intelligence.cjs && node scripts/test-management-startup.cjs && npm run test:grammar && npm run test:debug && npm run test:recorder && npm run test:ai-routing && npm run test:scout && npm run test:workbench && npm run test:mutations && npm run test:generation && npm run typecheck && npm run lint && npm run package:check",
+    "verify": "npm run build:webview && node ./scripts/check-webview-assets.cjs && node ./scripts/check-webview-protocol.cjs && node ./scripts/check-management-webview-contract.cjs && node ./scripts/check-contributions.cjs && node ./scripts/test-telemetry-collector.cjs && node ./scripts/test-management-search.cjs && npm run test:execution && npm run test:classic && node ./scripts/test-curl.cjs && node ./scripts/test-runtime-coverage.cjs && npm run test:language && node scripts/test-formatter.cjs && node scripts/test-intelligence.cjs && node scripts/test-management-startup.cjs && npm run test:grammar && npm run test:debug && npm run test:recorder && npm run test:ai-routing && npm run test:scout && npm run test:workbench && npm run test:mutations && npm run test:generation && npm run typecheck && npm run lint && npm run package:check",
+    "test:classic": "node scripts/test-classic-manifest.cjs && node scripts/test-classic-base.cjs && node scripts/test-classic-workflows.cjs && node scripts/test-classic-git.cjs && node scripts/test-classic-adapter.cjs && node scripts/test-review-runtime.cjs && node scripts/test-classic-completion.cjs",
     "test:execution": "npm run compile && node ./scripts/test-execution-engine.cjs",
     "test:evidence": "npm run compile && node ./scripts/test-runtime-coverage.cjs",
     "test:curl": "npm run compile && node ./scripts/test-curl.cjs",
@@ -1294,7 +1354,7 @@
     },
     "minimatch@3": "3.1.5",
     "minimatch@>=7": "^11.0.10",
-    "glob": "^14.0.6",
+    "glob": "^15.0.20",
     "underscore": "^1.13.8",
     "picomatch@2": "2.3.2"
   }

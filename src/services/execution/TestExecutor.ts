@@ -1,3 +1,5 @@
+import {classicResources, Reservation} from '../../core/ActionPolicy';
+import { exampleHeader } from './ExampleProbe';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -6,13 +8,14 @@ import { TestExecutionOptions, TestExecutionResult } from '../../types';
 import { BuildToolExecutor } from './BuildToolExecutor';
 import { KarateCliExecutor } from './KarateCliExecutor';
 import { ResultParser } from './ResultParser';
-import { logger } from '../../utils/logger';
+import { logger, withoutRunLogs } from '../../utils/logger';
 import { ProjectExecutionResolver } from './ProjectExecutionResolver';
 import { readExecutionSettings } from './ExecutionSettings';
 import { ProcessResult } from './ProcessRunner';
 import { ConfigDiscovery } from './ConfigDiscovery';
 import { karateV2Preflight } from './KarateV2Preflight';
 import { RUN_BUNDLE_FILE, karateSupportsRecorder, planBuildToolRecorder } from '../recorder/RunRecorder';
+import { attachRecordedTimings } from '../recorder/RecordedTiming';
 import { readRunBundle } from '../recorder/RunBundle';
 import { missingFromReport } from './ReportCompleteness';
 import { UnreadableResults, invalidReport, missingReport } from './MissingReport';
@@ -23,6 +26,17 @@ import { pruneRecordings } from '../recorder/RunHistory';
  * Coordinates different execution modes and parsers
  */
 export class TestExecutor {
+    static readonly evidenceTrace: string[] = [];
+    static traceEvidence(stage: string) {
+        this.evidenceTrace.push(stage);
+        if (this.evidenceTrace.length > 64) this.evidenceTrace.shift();
+    }
+    private static observer?: (options:TestExecutionOptions,properties:Record<string,string>) =>
+        ReturnType<typeof import('../RunLedger').captureRun>;
+    static observe(observer:NonNullable<typeof TestExecutor.observer>){
+        TestExecutor.observer=observer;
+        return {dispose(){if(TestExecutor.observer===observer)TestExecutor.observer=undefined;}};
+    }
     constructor(private extensionPath: string) { }
 
     /**
@@ -31,8 +45,53 @@ export class TestExecutor {
     async execute(
         options: TestExecutionOptions,
         cancellationToken?: vscode.CancellationToken,
-        runtimeSystemProperties: Record<string, string> = {}
+        runtimeSystemProperties: Record<string, string> = {},
+        exactExample = false,
+        preserveInterrupted = false,
+        bindings?: NodeJS.ProcessEnv,
+        batch?: Pick<Reservation, "ids" | "target">
     ): Promise<TestExecutionResult> {
+        if (vscode.workspace.isTrusted === false) { throw Error('Workspace trust is required to run Karate'); }
+        if (cancellationToken?.isCancellationRequested) { throw new vscode.CancellationError(); }
+        options = structuredClone(options);
+        runtimeSystemProperties = {...runtimeSystemProperties};
+        const ids = Array.isArray(options.target) ? options.target : [options.target];
+        return classicResources.use({
+            kind: 'execution', target: batch?.target || options.workingDirectory || options.type,
+            ids: batch?.ids ?? [...new Set(ids.map(id => id || options.type))], paths: []
+        }, async () => {
+            let capture: Awaited<ReturnType<typeof import('../RunLedger').captureRun>>;
+            if (!batch && TestExecutor.observer) {
+                try {
+                    capture = await TestExecutor.observer(options, runtimeSystemProperties);
+                    TestExecutor.traceEvidence(capture ? 'captured' : 'unsupported root');
+                }
+                catch (error) { TestExecutor.traceEvidence('capture failed ' + (error instanceof Error ? error.name : 'unknown')); logger.warn('Quality evidence unavailable. Check the project index, saved dependencies and gate settings.'); }
+            }
+            if (vscode.workspace.isTrusted === false) { throw Error('Workspace trust changed before launch'); }
+            if (cancellationToken?.isCancellationRequested) { throw new vscode.CancellationError(); }
+            const result = await withoutRunLogs(() => this.executeReserved(options, cancellationToken, runtimeSystemProperties,
+                exactExample, preserveInterrupted || !!capture, bindings, capture?.reviewed));
+            logger.info('Karate execution ' + result.status + ' · ' + result.summary.totalScenarios + ' scenarios');
+            if (capture) {
+                try { await capture.finish(result, !!cancellationToken?.isCancellationRequested); TestExecutor.traceEvidence("saved"); }
+                catch (error) { TestExecutor.traceEvidence('save failed ' + (error instanceof Error ? error.name : 'unknown')); logger.warn('Quality history unavailable. Original run results preserved.'); }
+            }
+            if (!preserveInterrupted && cancellationToken?.isCancellationRequested) { throw new vscode.CancellationError(); }
+            return result;
+        });
+    }
+
+    private async executeReserved(
+        options: TestExecutionOptions,
+        cancellationToken?: vscode.CancellationToken,
+        runtimeSystemProperties: Record<string, string> = {},
+        exactExample = false,
+        preserveInterrupted = false,
+        bindings?: NodeJS.ProcessEnv,
+        reviewed = new Map<string,string>()
+    ): Promise<TestExecutionResult> {
+        let interrupted: (() => TestExecutionResult) | undefined;
         const executionId = this.generateExecutionId();
         const startTime = Date.now();
 
@@ -67,6 +126,25 @@ export class TestExecutor {
                 const blocked = karateV2Preflight(jar.version, jar.bundled, texts);
                 if (blocked) {throw new Error(blocked);}
             }
+            if (exactExample && project.strategy !== 'cli') {
+                throw Error('Select the standalone CLI to verify exact example selection. No build runner was launched.');
+            }
+            if (bindings && (project.strategy !== 'cli' || settings.recordRuns ||
+                Object.keys(bindings).some(name=>!/^KARATE_SECRET_[A-Z0-9_]{1,60}$/.test(name)))) {
+                throw Error('Invalid local secret target');
+            }
+
+            for (const target of Array.isArray(options.target)?options.target:[options.target]) {
+                const file=path.resolve(workspaceRoot,target);
+                if(!reviewed.has(file)&&file.endsWith('.feature')&&fs.existsSync(file)&&fs.statSync(file).isFile()&&fs.statSync(file).size<=5000000)
+                    {reviewed.set(file,fs.readFileSync(file,'utf8'));}
+            }
+            for(const [file,text] of reviewed){
+                if(fs.readFileSync(file,'utf8')!==text){throw Error('Feature changed since selection');}
+            }
+            const rowFile = exactExample && typeof options.target === 'string' ? path.resolve(options.target) : undefined;
+            const source = rowFile ? fs.readFileSync(rowFile, 'utf8') : '';
+            const header = exactExample ? exampleHeader(source, options.scenarioLine ?? 0) : undefined;
             const resolvedOptions: TestExecutionOptions = {
                 ...options,
                 buildTool: project.strategy,
@@ -77,10 +155,25 @@ export class TestExecutor {
             };
             const outputDirectory = path.join(project.projectRoot, 'target', 'karate-plugin-runs', executionId);
             fs.mkdirSync(outputDirectory, { recursive: true });
+            if (preserveInterrupted) {
+                interrupted = () => {
+                    const result = this.createErrorResult(executionId, startTime, resolvedOptions, 'Execution interrupted');
+                    try {
+                        // Never fall back to shared build directories or infer an unverified example row.
+                        const dir = ResultParser.findCucumberJsonDirectory(outputDirectory, startTime);
+                        if (dir && !exactExample) {
+                            const partial = ResultParser.parseCucumberJson(dir, project.projectRoot, true,reviewed);
+                            result.features = partial.features;
+                            result.summary = partial.summary;
+                        }
+                    } catch { /* A missing or unreadable report cannot supply observations. */ }
+                    return result;
+                };
+            }
             let processResult: ProcessResult;
             let recordingSkipped: string | undefined;
             if (project.strategy === 'cli') {
-                const cli = await KarateCliExecutor.execute(resolvedOptions, this.extensionPath, project, settings, outputDirectory, cancellationToken);
+                const cli = await KarateCliExecutor.execute(resolvedOptions, this.extensionPath, project, settings, outputDirectory, cancellationToken, exactExample, bindings);
                 processResult = cli;
                 recordingSkipped = cli.recordingSkipped;
             } else {
@@ -148,7 +241,7 @@ export class TestExecutor {
                         return unread(missingReport(project.strategy, processResult.exitCode, bundle), tail && `\n\nLast lines of output:${tail}`);
                     }
                     logger.info(`Cucumber JSON report directory: ${cucumberDir}`);
-                    parsedResult = ResultParser.parseCucumberJson(cucumberDir, project.projectRoot);
+                    parsedResult = ResultParser.parseCucumberJson(cucumberDir, project.projectRoot,false,reviewed);
                     const missing = missingFromReport(parsedResult, cucumberDir, startTime, bundle,
                         project.strategy !== 'cli' && ['features', 'folder', 'tags'].includes(options.type));
                     if (missing) {
@@ -166,6 +259,21 @@ export class TestExecutor {
                 return fail(`The ${project.strategy} process failed even though its report contained no failed scenario.${this.outputTail(processResult.output)}`);
             }
 
+            if (exactExample) {
+                const feature = parsedResult.features?.[0];
+                const scenario = feature?.scenarios[0];
+                if (!rowFile || !options.scenarioLine || !scenario || !feature?.absolutePath ||
+                    parsedResult.features?.length !== 1 || feature.scenarios.length !== 1 ||
+                    parsedResult.summary!.totalScenarios !== 1 ||
+                    (scenario.line !== options.scenarioLine && scenario.line !== header) ||
+                    fs.realpathSync(feature.absolutePath) !== fs.realpathSync(rowFile) ||
+                    fs.readFileSync(rowFile, 'utf8') !== source) {
+                    return fail('The example report could not be matched to the reviewed row.');
+                }
+                scenario.line = options.scenarioLine;
+            }
+
+            if (bundle) {attachRecordedTimings(parsedResult, bundle, reviewed);}
             // Build final result
             const duration = Date.now() - startTime;
             const result: TestExecutionResult = {
@@ -175,7 +283,8 @@ export class TestExecutor {
                 summary: parsedResult.summary!,
                 features: parsedResult.features!,
                 duration,
-                status: parsedResult.status!
+                status: parsedResult.status!,
+                ...(parsedResult.error ? {error:parsedResult.error} : {})
             };
             withRecording(result);
             if (!bundle && !settings.recordRuns) {
@@ -193,6 +302,7 @@ export class TestExecutor {
             return result;
 
         } catch (error) {
+            if (interrupted && cancellationToken?.isCancellationRequested) return interrupted();
             if (error instanceof vscode.CancellationError) throw error;
             logger.error('Test execution failed', error as Error);
 

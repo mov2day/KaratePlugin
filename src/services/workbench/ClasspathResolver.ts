@@ -135,7 +135,17 @@ export async function resolveClasspath(request: ClasspathRequest): Promise<Class
     // Source folders first: edits to features, config and data are seen without a rebuild.
     const sources = existing(request.projectRoot, ['src/test/java', 'src/test/resources']);
     const entries = Array.from(new Set([...sources, ...resolved, ...additional]));
-    const usedProjectKarate = entries.some(entry => KARATE_JAR.test(path.basename(entry)));
+    // A project may vendor the configured standalone JAR under a different name.
+    // Compare canonical paths before falling back to dependency naming conventions.
+    const canonical = (file: string) => {
+        const absolute = path.resolve(request.projectRoot, file);
+        try { return fs.realpathSync.native(absolute); }
+        catch { return absolute; }
+    };
+    const configured = canonical(request.karateJar);
+    const usedProjectKarate = entries.some(entry =>
+        KARATE_JAR.test(path.basename(entry)) || canonical(entry) === configured
+    );
     if (!usedProjectKarate) {
         entries.push(request.karateJar);
     }

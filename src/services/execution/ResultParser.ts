@@ -1,3 +1,5 @@
+import { exampleIdentities, reviewedSteps } from './ExampleIdentity';
+import { readKarateTiming, setupHttp } from '../../core/HttpEvidence';
 import * as fs from 'fs';
 import * as path from 'path';
 import { TestExecutionResult, TestSummary, FeatureResult, ScenarioResult, StepResult } from '../../types';
@@ -363,35 +365,48 @@ export class ResultParser {
     }
 
     /** Parses Karate 2 Cucumber JSON (`-f cucumber:json`) into the same result shape as the Karate 1 summary. */
-    static parseCucumberJson(directory: string, workingDirectory: string): TestExecutionResult {
+    static parseCucumberJson(directory: string, workingDirectory: string, interrupted = false, reviewed?: ReadonlyMap<string,string>): TestExecutionResult {
         const features: FeatureResult[] = [];
         const unreadable: string[] = [];
         for (const file of fs.readdirSync(directory).filter(name => name.endsWith('.json')).sort()) {
+            if (interrupted && !fs.lstatSync(path.join(directory, file)).isFile()) { continue; }
             let parsed: unknown;
             try { parsed = JSON.parse(fs.readFileSync(path.join(directory, file), 'utf-8')); } catch { unreadable.push(file); continue; }
             // Even a feature without scenarios has an entry, so an empty list is a damaged file.
             if (Array.isArray(parsed) && !parsed.length) { unreadable.push(file); }
             for (const featureData of (Array.isArray(parsed) ? parsed : [parsed]) as any[]) {
                 if (!featureData || !Array.isArray(featureData.elements)) { unreadable.push(file); continue; }
+                const absolutePath = this.resolveFeaturePath(String(featureData.uri || ''), workingDirectory);
+                const {lines: expectedSteps, setup} = reviewedSteps(reviewed?.get(absolutePath));
+                const identities = exampleIdentities(directory,file,featureData.uri,absolutePath,featureData.elements,reviewed);
                 const scenarios: ScenarioResult[] = [];
                 for (const element of featureData.elements) {
-                    if (element.type === 'background') { continue; }
-                    const steps: StepResult[] = (element.steps || []).map((step: any): StepResult => {
-                        const status = step.result?.status === 'passed' ? 'passed' : step.result?.status === 'skipped' ? 'skipped' : 'failed';
-                        return {
-                            keyword: String(step.keyword || '').trim(),
-                            text: step.name || '',
-                            line: step.line || 0,
-                            status,
-                            duration: Math.round((step.result?.duration || 0) / 1e6),
-                            errorMessage: step.result?.error_message || undefined
+                    if (element?.type === 'background') continue;
+                    if (!element || !Number.isSafeInteger(element.line) || element.line<1) { unreadable.push(file); continue; }
+                    const rawSteps = Array.isArray(element.steps) ? element.steps : [];
+                    const invalid = !rawSteps.length || rawSteps.some((s:{result?:{status?:string}})=>!['passed','failed','skipped'].includes(s?.result?.status??''));
+                    if (interrupted && invalid && !rawSteps.some((s: {result?: {status?: string}}) => s?.result?.status === 'failed')) continue;
+                    const steps:StepResult[]=rawSteps.map((step:{keyword?:string;name?:string;line?:number;result?:{status?:string;duration?:number;error_message?:string};embeddings?:unknown})=>{
+                        const status=step?.result?.status;
+                        const parsed:StepResult={
+                            keyword:String(step?.keyword??'').trim(),text:String(step?.name??''),line:step?.line??0,
+                            status:status==='failed'||status==='passed'?status:'skipped',
+                            duration:Math.round((step?.result?.duration??0)/1e6),errorMessage:step?.result?.error_message
                         };
+                        if (setup.has(parsed.line ?? 0) || parsed.keyword.startsWith('>')) {setupHttp.add(parsed);}
+                        readKarateTiming(parsed,step?.embeddings);
+                        return parsed;
                     });
-                    const failedStep = steps.find(step => step.status === 'failed');
-                    const status: ScenarioResult['status'] = failedStep ? 'failed' : (steps.length > 0 && steps.every(step => step.status === 'skipped') ? 'skipped' : 'passed');
+                    const failedStep=steps.find(step=>step.status==='failed');
+                    const line = identities.get(element) ?? element.line;
+                    const expected = expectedSteps.get(line);
+                    const observed = steps.filter(s => !s.keyword.startsWith('>')).map(s => s.line);
+                    const truncated = expected && (expected.length !== observed.length || expected.some((n, i) => n !== observed[i]));
+                    const status: ScenarioResult['status'] = failedStep ? 'failed' :
+                        invalid || truncated || steps.some(step => step.status === 'skipped') ? 'skipped' : 'passed';
                     scenarios.push({
                         name: element.name || 'Unnamed Scenario',
-                        line: element.line || 0,
+                        line,
                         status,
                         steps,
                         duration: steps.reduce((sum, step) => sum + step.duration, 0),
@@ -402,7 +417,6 @@ export class ResultParser {
                 const passed = scenarios.filter(s => s.status === 'passed').length;
                 const failed = scenarios.filter(s => s.status === 'failed').length;
                 const skipped = scenarios.filter(s => s.status === 'skipped').length;
-                const absolutePath = this.resolveFeaturePath(String(featureData.uri || ''), workingDirectory);
                 features.push({
                     name: featureData.name || path.basename(absolutePath, '.feature'),
                     relativePath: path.relative(workingDirectory, absolutePath) || String(featureData.uri || ''),
@@ -417,7 +431,7 @@ export class ResultParser {
             }
         }
         // Totals from only some of the files would hide whatever the others held, so there is no result at all.
-        if (unreadable.length) {
+        if (unreadable.length && !interrupted) {
             throw new Error(this.partialReport([...new Set(unreadable)], features));
         }
         const totalScenarios = features.reduce((sum, f) => sum + f.scenarios.length, 0);
@@ -440,7 +454,8 @@ export class ResultParser {
             },
             features,
             duration,
-            status: failed > 0 ? 'failed' : 'success'
+            status: interrupted || (!failed && skipped>0) ? 'error' : failed > 0 ? 'failed' : 'success',
+            ...(skipped ? {error:'Incomplete Cucumber step evidence'} : {})
         };
     }
 

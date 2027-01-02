@@ -19,6 +19,7 @@ export class ProcessRunner {
                 ?? ['./mvnw', './gradlew', '.\\mvnw.cmd', '.\\gradlew.bat'].find(wrapper =>
                     path.isAbsolute(cwd) && path.join(cwd, wrapper) === executable);
             if (!command) throw new Error('Unsupported test executable');
+            if (cancellationToken?.isCancellationRequested) throw new vscode.CancellationError();
             let stdout = '';
             let stderr = '';
             const child: ChildProcess = spawn(command, args, {
@@ -27,9 +28,19 @@ export class ProcessRunner {
                 detached: process.platform !== 'win32',
                 env: environment ? { ...process.env, ...environment } : process.env
             });
+            let cancelled = false;
+            let force: NodeJS.Timeout | undefined;
             const cancellation = cancellationToken?.onCancellationRequested(() => {
+                cancelled = true;
                 this.terminate(child);
-                reject(new vscode.CancellationError());
+                // Keep queue locks until the runner has actually stopped writing reports.
+                if (process.platform !== 'win32') {
+                    force = setTimeout(() => {
+                        if (child.pid && child.exitCode === null && child.signalCode === null) {
+                            try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already stopped */ }
+                        }
+                    }, 3000);
+                }
             });
             child.stdout?.on('data', data => {
                 const value = data.toString();
@@ -42,11 +53,14 @@ export class ProcessRunner {
                 logger.warn(value);
             });
             child.on('error', error => {
+                clearTimeout(force);
                 cancellation?.dispose();
                 reject(error);
             });
             child.on('close', code => {
+                clearTimeout(force);
                 cancellation?.dispose();
+                if (cancelled) { reject(new vscode.CancellationError()); return; }
                 resolve({ success: code === 0, output: `${stdout}\n${stderr}`.trim(), exitCode: code });
             });
         });

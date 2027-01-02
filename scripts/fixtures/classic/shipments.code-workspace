@@ -1,0 +1,6 @@
+{
+  "folders": [
+    { "name": "shipping", "path": "Shipping API" },
+    { "name": "returns", "path": "Returns" }
+  ]
+}

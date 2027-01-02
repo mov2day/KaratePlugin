@@ -1,4 +1,5 @@
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
+import { httpClient as loadHttpClient } from '../optionalDependencies';
 import { logger } from '../../utils/logger';
 
 /**
@@ -39,7 +40,7 @@ export class JiraClient {
             logger.info('JiraClient: using Basic auth (Cloud)');
         }
 
-        this.axiosInstance = axios.create({
+        this.axiosInstance = loadHttpClient().create({
             baseURL: this.baseUrl,
             headers: {
                 'Authorization': authHeader,

@@ -24,6 +24,7 @@ interface Options {
     trust: boolean;
     launch: (feature: string) => Promise<SessionOptions>;
     progress?: (file: string) => void;
+    reviewed?: string;
 }
 
 function local(root: string, file: string) {
@@ -85,6 +86,15 @@ function fingerprint(value: unknown): string {
     return createHash('sha256').update(canonical).digest('hex');
 }
 
+export function reviewWorkspace(folder: string, live: boolean) {
+    const root = fs.realpathSync(folder);
+    const config = readMutationConfig(root);
+    const files = discover(root, config.include ?? ['.']);
+    const content = (file: string) => fs.existsSync(file) ? fingerprint(fs.readFileSync(local(root, file), 'utf8')) : null;
+    const ids = files.map(file => fingerprint([file, content(file), live ? null : content(file + '.captures.json')]));
+    return {ids, target: fingerprint([live, root, config, config.spec && content(local(root, config.spec)), ids])};
+}
+
 export async function runWorkspace(folder: string, options: Options) {
     const root = fs.realpathSync(folder);
     const config = readMutationConfig(root);
@@ -92,6 +102,9 @@ export async function runWorkspace(folder: string, options: Options) {
         throw new Error('Live execution requires explicit trust and an include list in karate-mutation.json.');
     }
     const files = discover(root, config.include ?? ['.']);
+    if (options.reviewed && reviewWorkspace(folder,options.live).target !== options.reviewed) {
+        throw Error('Mutation inputs changed. Review the selection again.');
+    }
     const spec = config.spec && fs.readFileSync(local(root, config.spec), 'utf8');
     const entries: RunEntry[] = [];
     const targets: string[] = [];
@@ -194,7 +207,7 @@ export async function runWorkspace(folder: string, options: Options) {
                             // Preserve duplicate mutations but ignore traversal order, values and replay outcomes.
                             mutations: report.rows.map(row => JSON.stringify([row.path, row.operation, row.category])).sort()
                         }));
-                        entries.push({ file, line, report });
+                        entries.push({ file, line, scenarioLine: scenario.line + 1, verb: methodVerb(scenario.steps[frame.index].text), report });
                     }
                 });
             } catch {
@@ -203,11 +216,14 @@ export async function runWorkspace(folder: string, options: Options) {
             } finally { await session?.stop(); }
         }
     }
+    if (options.reviewed && reviewWorkspace(folder,options.live).target !== options.reviewed) {
+        throw Error('Mutation inputs changed during replay. Results discarded.');
+    }
     const dir = path.join(root, '.karate-mutations');
     if (fs.existsSync(dir)) { local(root, dir); }
     const scopeId = fingerprint({
         version: 6, mode: options.live ? 'live' : 'saved', targets: targets.sort(),
         dependencies: config.dependencies ?? false, rules: config.rules ?? [], limit: SAMPLE_LIMIT
     });
-    return writeReports(dir, entries, scopeId, config.gates, comparable);
+    return { ...writeReports(dir, entries, scopeId, config.gates, comparable), comparable };
 }

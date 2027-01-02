@@ -1,3 +1,5 @@
+import { exchangeFor } from '../../core/HttpEvidence';
+import { InputSanitizer } from '../InputSanitizer';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as vscode from 'vscode';
@@ -103,8 +105,26 @@ export class TestHistoryService {
     private forWorkspaceStorage(result: TestExecutionResult): TestExecutionResult {
         const options = result.options;
         return {
-            ...result,
-            features: result.features?.map(feature => ({ ...feature, absolutePath: '', relativePath: this.featureRelativePath(feature) })),
+            id: result.id, timestamp: result.timestamp, duration: result.duration, status: result.status, summary: result.summary,
+            features: result.features?.map(feature => ({
+                name: InputSanitizer.maskEvidence(feature.name || ''), absolutePath: '', relativePath: this.featureRelativePath(feature),
+                duration: feature.duration, status: feature.status, passed: feature.passed, failed: feature.failed, skipped: feature.skipped,
+                scenarios: (feature.scenarios ?? []).map(s => ({
+                    name: InputSanitizer.maskEvidence(s.name || ''), line: s.line, status: s.status, duration: s.duration,
+                    steps: (s.steps ?? []).map(step => {
+                        const http = exchangeFor(step) ?? step.httpResponse;
+                        const duration = http?.duration;
+                        const status = http?.status;
+                        return {
+                            keyword: step.keyword, text: '[omitted]', line: step.line, status: step.status, duration: step.duration,
+                            httpResponse: http ? {
+                                status: typeof status==='number' && Number.isInteger(status) && status>=100 && status<=599 ? status : undefined,
+                                duration: typeof duration==='number' && Number.isFinite(duration) && duration>=0 ? duration : undefined
+                            } : undefined
+                        };
+                    })
+                }))
+            })),
             options: {
                 ...options,
                 target: Array.isArray(options.target)
@@ -130,15 +150,15 @@ export class TestHistoryService {
 
     /** Rehydrate persisted run targets only at the execution-service boundary. */
     private forExecution(result: TestExecutionResult): TestExecutionResult {
-        const options = result.options;
+        const options = result.options ?? { type:'feature' as const, target:'', workingDirectory:this.workspaceRoot };
         return {
             ...result,
-            features: result.features?.map(feature => ({ ...feature, absolutePath: this.toAbsolutePath(feature.relativePath) })),
+            features: (Array.isArray(result.features)?result.features:[]).filter(f=>typeof f?.relativePath==='string').map(feature => ({ ...feature, absolutePath: this.toAbsolutePath(feature.relativePath) })),
             options: {
                 ...options,
                 target: Array.isArray(options.target)
                     ? options.target.map(target => this.toAbsolutePath(target))
-                    : this.toAbsolutePath(options.target),
+                    : options.target ? this.toAbsolutePath(options.target) : '',
                 workingDirectory: options.workingDirectory ? this.toAbsolutePath(options.workingDirectory) : undefined,
                 configDir: options.configDir ? this.toAbsolutePath(options.configDir) : undefined
             }

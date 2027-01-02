@@ -43,16 +43,29 @@ export class WorkbenchSession {
     private readonly pending = new Map<number, Pending>();
     private buffer = '';
     private exited = false;
+    private readonly closed: Promise<void>;
+    private escalation?: NodeJS.Timeout;
     private readonly timeoutMs: number;
     private exitHandlers: Array<() => void> = [];
 
     private constructor(private readonly child: ChildProcess, private readonly options: SessionOptions) {
         this.timeoutMs = options.requestTimeoutMs ?? 120_000;
-        child.stdout?.on('data', data => this.onStdout(data.toString()));
+        // Preserve multi-byte values when a protocol message spans two pipe reads.
+        child.stdout?.setEncoding('utf8');
+        child.stderr?.setEncoding('utf8');
+        child.stdout?.on('data', data => this.onStdout(data));
         child.stderr?.on('data', data => options.onLog?.(data.toString()));
         child.stdin?.on('error', () => undefined);
         child.on('error', error => this.onExit(new WorkbenchError(`Could not start Java: ${error.message}`, 'spawn')));
-        child.on('close', () => this.onExit(new WorkbenchError('The Karate session ended.', 'exited')));
+        this.closed = new Promise(resolve => child.once('close', () => {
+            // The leader may exit before a descendant that ignored SIGTERM.
+            if (this.escalation && child.pid) {
+                try { process.kill(-child.pid, 0); }
+                catch { clearTimeout(this.escalation); }
+            }
+            this.onExit(new WorkbenchError('The Karate session ended.', 'exited'));
+            resolve();
+        }));
     }
 
     private static launch(options: SessionOptions): WorkbenchSession {
@@ -103,6 +116,7 @@ export class WorkbenchSession {
         } finally {
             this.worker = undefined;
             worker.kill();
+            await worker.closed;
         }
     }
 
@@ -112,6 +126,7 @@ export class WorkbenchSession {
             return await worker.runReplay(run);
         } finally {
             worker.kill();
+            await worker.closed;
         }
     }
 
@@ -145,15 +160,21 @@ export class WorkbenchSession {
     }
 
     async stop(): Promise<void> {
-        if (this.exited) {
-            return;
+        if (!this.exited) {
+            let timer: NodeJS.Timeout | undefined;
+            try {
+                await Promise.race([
+                    this.request({ cmd: 'stop' }),
+                    new Promise(resolve => { timer = setTimeout(resolve, 1500); })
+                ]);
+            } catch {
+                // A clean shutdown can close the pipe before the acknowledgement.
+            } finally {
+                clearTimeout(timer);
+                this.kill();
+            }
         }
-        try {
-            await Promise.race([this.request({ cmd: 'stop' }), new Promise(resolve => setTimeout(resolve, 1500))]);
-        } catch {
-            // The host may close before replying.
-        }
-        this.kill();
+        await this.closed;
     }
 
     kill(reason?: Error): void {
@@ -168,9 +189,13 @@ export class WorkbenchSession {
         try {
             if (process.platform !== 'win32' && pid) {
                 process.kill(-pid, 'SIGTERM');
-                setTimeout(() => {
+                this.escalation = setTimeout(() => {
+                    // A live leader with the same PID after exit belongs to a new group.
+                    if (this.child.exitCode !== null || this.child.signalCode !== null) {
+                        try { process.kill(pid, 0); return; } catch { /* leader is gone */ }
+                    }
                     try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
-                }, 2000).unref();
+                }, 2000);
             } else {
                 this.child.kill();
             }
