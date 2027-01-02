@@ -50,15 +50,18 @@ export function runGate(
 ): Evidence {
     if (run.evidence.cohort !== run.cohort) throw Error('Run does not own this evidence');
     const previous = records.find((r) => r.id === trends(records, run).baseline);
-    const replay =
+    const candidates =
         run.snapshot && run.revision
             ? replays
                   .filter(
                       (r) =>
                           r.root === run.snapshot!.root && r.revision === run.revision && r.timestamp <= run.timestamp && ownsSelection(run,r),
                   )
-                  .sort((a, b) => b.timestamp - a.timestamp)[0]
-            : undefined;
+                  .sort((a, b) => b.timestamp - a.timestamp)
+            : [];
+    // Tied timestamps give no authoritative ordering. Never use array order to approve a gate.
+    const replay = candidates.length > 1 && candidates[0].timestamp === candidates[1].timestamp
+        ? undefined : candidates[0];
     const verified =
         replay && !replay.evidence.infrastructure && !replay.evidence.incomplete && evaluate(replay.evidence).exit < 2;
     const mutation = verified

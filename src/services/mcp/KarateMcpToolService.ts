@@ -1,3 +1,4 @@
+import { reviewedInputs } from '../ReviewedInputs';
 import { repairContext } from '../../core/RepairContext';
 import { ActionPolicy, classicResources } from '../../core/ActionPolicy';
 import { prepare } from '../../core/Patch';
@@ -49,14 +50,17 @@ export class KarateMcpToolService {
         const root = this.getWorkspaceRoot();
         const policy = new ActionPolicy(r => vscode.workspace.isTrusted && this.getWorkspaceRoot() === r);
         const effect = action === 'generate' || action === 'repair' ? 'apply' as const : 'execute' as const;
-        policy.register('mcp.' + action, effect);
+        policy.register('mcp.generate', 'apply');
+        policy.register('mcp.repair', 'apply');
+        policy.register('mcp.run', 'execute');
+        policy.register('mcp.suggest', 'execute');
         const snapshot = () => {
             if (!this.resolveWorkspacePath(file, 'either') || vscode.workspace.textDocuments.some(d =>
                 d.isDirty && (file === d.fileName || this.isInsideWorkspace(d.fileName, file)))) {
                 throw Error('Save changes and review the target again');
             }
-            return digest(JSON.stringify([fs.realpathSync(file), detail, fs.statSync(file).isFile()
-                ? digest(fs.readFileSync(file, 'utf8')) : fs.statSync(file).mtimeMs]));
+            const inputs = reviewedInputs(fs.realpathSync(root), [file], true);
+            return digest(JSON.stringify([fs.realpathSync(file), detail, inputs]));
         };
         const intent = {version: 1 as const, action: 'mcp.' + action, effect, root, target: snapshot()};
         const grant = await policy.approve(intent, async () =>

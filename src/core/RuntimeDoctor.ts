@@ -32,3 +32,11 @@ export function inspectRuntime(facts: RuntimeFacts) {
     }
     return { major: major || undefined, notes };
 }
+
+// Extract only a distribution version. Repository URLs can contain credentials.
+export function wrapperVersion(tool: 'gradle' | 'maven', properties: string) {
+    const urls = properties.split(/\r?\n/).filter(line => /^\s*distributionUrl\s*=/.test(line));
+    if (urls.length !== 1) return undefined;
+    return (tool === 'gradle' ? /\/gradle-(\d+(?:\.\d+){1,2})-(?:bin|all)\.zip\s*$/ :
+        /\/apache-maven-(\d+(?:\.\d+){1,2})-bin\.zip\s*$/).exec(urls[0])?.[1];
+}

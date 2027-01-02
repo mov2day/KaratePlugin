@@ -171,7 +171,9 @@ async function adapters() {
             return 'Approve';
         };
         await assert.rejects(attempt());
+        await assert.rejects(adapter.approved('run', root, 'folder', async () => ++count));
         host.window.showWarningMessage = async () => 'Approve';
+        await assert.rejects(adapter.approved('unregistered', file, 'run', async () => ++count));
         assert.equal(await attempt(), 1);
         assert.equal((await mcp.callTool('generate_tests', { spec_path: 'a', options: { extra: true } })).ok, false);
         host.workspace.isTrusted = false;
@@ -207,6 +209,15 @@ async function main() {
         /Dependency/,
     );
     assert.equal(executed, false);
+    const schedule = (dependsOn) => queue.submit('project', 'same', new AbortController().signal,
+        () => {}, async () => 'passed', { dependsOn });
+    let unblock;
+    const wait = new Promise(resolve => { unblock = resolve; });
+    const first = schedule([wait]);
+    const second = schedule([Promise.reject(Error('failed'))]);
+    unblock();
+    await assert.rejects(second, /Dependency/);
+    assert.equal(await first, 'passed');
     const alias = { alias: 'qa', environment: 'dev' };
     for (const secretVariables of [null, ['BAD'], ['KARATE_SECRET_X', 'KARATE_SECRET_X']])
         assert.throws(() => environments([{ ...alias, secretVariables }]));

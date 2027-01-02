@@ -20,6 +20,16 @@ exports.run = async function () {
     const expected = require('../fixtures/classic/expected.json');
     const rows = await api.explorerTesting();
     assert.deepEqual(rows.sort(), expected.sort());
+    const indexed = [];
+    for (const folder of folders) {
+        const index = await api.classicTesting.snapshot(folder.uri.fsPath);
+        assert.equal(index.version, 1);
+        for (const feature of index.features) for (const scenario of feature.scenarios) {
+            indexed.push([folder.name, feature.file, scenario.declaration,
+                scenario.declaration === scenario.line ? null : scenario.line]);
+        }
+    }
+    assert.deepEqual(indexed.sort(), expected.sort(), 'Installed project index and explorer must agree');
     const root = folders.find(folder => folder.name === 'returns');
     if (process.env.KARATE_TEST_JAR) {
         const folder = folders.find(f => f.name === 'shipping');

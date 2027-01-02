@@ -1,5 +1,7 @@
 # Classic 2.6.0 qualification ledger
 
+See the [38-ticket implementation map](classic-implementation.md) for individual checks and limits.
+
 Release decision is **hold**. The baseline and implementation are under review.
 The following table lists remaining work before ticket acceptance. No ticket
 has been independently signed off. See [workflows](classic-workflows.md) for

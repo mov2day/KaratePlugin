@@ -3,7 +3,7 @@ import { legacyProfiles } from './LegacyProfiles';
 import { selectEvidence, QualityFilter } from '../core/QualitySelection';
 import { gitHistoryIndex } from './GitHistoryIndex';
 import { executeModules } from './execution/ModuleBatch';
-import { inspectRuntime } from '../core/RuntimeDoctor';
+import { inspectRuntime, wrapperVersion } from '../core/RuntimeDoctor';
 import { qualityView } from '../core/QualityView';
 import { compareObservations, linkRecorder } from '../core/Corroboration';
 import { resolveRecordedRows } from './recorder/RecordedTiming';
@@ -16,7 +16,7 @@ import { prepare, patchPreview } from '../core/Patch';
 import { randomUUID } from 'crypto';
 import { containerFeature, workerImage } from './ContainerWorker';
 import { isolatedFeature } from './RestrictedWorker';
-import { trends, recommendations } from '../core/Performance';
+import { trends, recommendations, activeDismissals, dismissalScope } from '../core/Performance';
 import { profiles, environments, resolveTags, resolveBase } from '../core/Profile';
 import { ProjectExecutionResolver } from './execution/ProjectExecutionResolver';
 import { ConfigDiscovery } from './execution/ConfigDiscovery';
@@ -42,7 +42,8 @@ import {
     secretKey,
     submitJob,
 } from './ClassicJobs';
-import { impacted, NodeFacts } from '../core/Planner';
+import { impactSnapshot, previousImpact } from '../core/ProjectIndex';
+import { impacted } from '../core/Planner';
 import { changesSincePass } from '../core/ClassicEvidence';
 import { exchangeFor } from '../core/HttpEvidence';
 import { latency, reports, externalReports, evaluate } from '../core/Quality';
@@ -81,6 +82,7 @@ const policy = new ActionPolicy(
 policy.register('regression.run', 'execute');
 policy.register('maintenance.apply', 'apply');
 policy.register('mock.start', 'execute');
+policy.register('runtime.java', 'execute');
 const execute = promisify(execFile);
 const show = async (content: string, language = 'markdown') =>
     ui.showTextDocument(await workspace.openTextDocument({ content, language }), { preview: false });
@@ -270,15 +272,16 @@ async function evidenceHistory(
         return;
     }
     if (action === 'Recommendations') {
-        const dismissKey = 'classic.dismiss.' + digest(JSON.stringify([index.rootId, r.cohort, r.contract]));
+        const dismissKey = 'classic.dismiss.' + digest(dismissalScope(index.rootId, r));
         const previous = context.workspaceState.get<Record<string, number>>(dismissKey, {});
-        const dismissed = Object.fromEntries(
-            Object.entries(previous).filter(([, expiry]) => typeof expiry === 'number' && expiry > Date.now()),
-        );
-        const items = recommendations(r).filter((x) => !Object.prototype.hasOwnProperty.call(dismissed, x.key));
+        const dismissed = activeDismissals(previous, Date.now());
+        const items = recommendations(r, records).filter((x) => !Object.prototype.hasOwnProperty.call(dismissed, x.key));
         const picked = await ui.showQuickPick(
             [
-                ...items.map((x) => ({ label: x.reason + ' · ' + x.count, description: x.action, id: x.key })),
+                ...items.map((x) => ({ label: x.reason + ' · ' + x.severity,
+                    description: x.count + ' observations · ' + x.effort + ' effort' +
+                        (x.affectedScenarios ? ' · ' + x.affectedScenarios + ' scenarios' : ''),
+                    detail: x.action, id: x.key })),
                 { label: 'Restore dismissed recommendations', description: 'This cohort only', id: '' },
             ],
             { title: 'Select a finding to inspect or dismiss' },
@@ -298,6 +301,9 @@ async function evidenceHistory(
                         reason: row.reason,
                         action: row.action,
                         occurrences: row.count,
+                        severity: row.severity,
+                        estimatedEffort: row.effort,
+                        affectedScenarios: row.affectedScenarios,
                         failures: r.failures.filter((f) => f.key === picked.id).map((f) => f.scenario),
                         mutation: r.evidence.mutations?.find((m) => 'mutation:' + m.id === picked.id),
                         requests: r.samples?.filter((s) => s.operation === picked.id).length,
@@ -422,15 +428,51 @@ async function history(root: string) {
     }
 }
 
+function javaOnPath() {
+    for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+        if (!path.isAbsolute(dir)) continue;
+        const file = path.join(dir, process.platform === 'win32' ? 'java.exe' : 'java');
+        try {
+            fs.accessSync(file, fs.constants.X_OK);
+            if (fs.statSync(file).isFile()) return fs.realpathSync(file);
+        } catch { /* Missing or inaccessible PATH entry */ }
+    }
+}
+
+function wrapperInfo(root: string, tool: 'gradle' | 'maven') {
+    const relative = tool === 'gradle' ? 'gradle/wrapper/gradle-wrapper.properties' : '.mvn/wrapper/maven-wrapper.properties';
+    const file = path.join(root, relative);
+    try {
+        const stat = fs.statSync(file);
+        if (stat.isFile() && stat.size <= 65536 && fs.realpathSync(file) === file) {
+            const version = wrapperVersion(tool, fs.readFileSync(file, 'utf8'));
+            if (version) return tool + ' ' + version + ' declared in ' + relative + ' · local cache unverified';
+        }
+    } catch { /* Offline inspection only */ }
+    return tool + ' version unknown · check ' + relative + ' and the offline cache';
+}
+
 async function setup(context: vscode.ExtensionContext, root: string) {
     const settings = readExecutionSettings(root);
     const jar = KarateCliExecutor.resolveJar(context.extensionPath, settings, root);
     let java = '';
-    try {
-        const probe = await execute('java', ['-version'], { timeout: 5000 });
-        java = probe.stderr + '\n' + probe.stdout;
-    } catch {
-        /* Missing or timed out */
+    const executable = javaOnPath();
+    if (executable) {
+        const probeIntent = () => {
+            const stat = fs.statSync(executable);
+            return { version: 1 as const, action: 'runtime.java', effect: 'execute' as const, root,
+                target: digest(JSON.stringify([javaOnPath(), executable, stat.size, stat.ctimeMs, stat.ino])) };
+        };
+        try {
+            const intent = probeIntent();
+            const grant = await policy.approve(intent, async () =>
+                await ui.showWarningMessage('Check the local Java version?', {
+                    modal: true, detail: executable + ' -version\n' + root
+                }, 'Check Java') === 'Check Java');
+            const probe = await policy.dispatch(probeIntent(), grant, () =>
+                execute(executable, ['-version'], { timeout: 5000, maxBuffer: 65536 }));
+            java = probe.stderr + '\n' + probe.stdout;
+        } catch { /* Declined, changed or unavailable. Keep static inspection available. */ }
     }
     const choices = [
         'pom.xml',
@@ -457,7 +499,10 @@ async function setup(context: vscode.ExtensionContext, root: string) {
             modal: true,
             detail: [
                 root,
-                'Java on PATH · ' + (check.major ?? 'unavailable'),
+                'Java · ' + (executable ?? 'missing from PATH') + ' · ' + (check.major ?? 'unverified'),
+                ...(['maven','gradle'] as const).filter(tool => choices.includes(tool === 'gradle'
+                    ? (process.platform === 'win32' ? 'gradlew.bat' : 'gradlew')
+                    : (process.platform === 'win32' ? 'mvnw.cmd' : 'mvnw'))).map(tool => wrapperInfo(root,tool)),
                 'JAR ' + jar.version + ' · ' + jar.jarPath,
                 'Configuration · ' + (settings.configPath || 'project discovery'),
                 ...check.notes,
@@ -579,8 +624,8 @@ async function regression(
     }
     const relative = (file: string) => path.relative(root, file).split(path.sep).join('/');
     const key = 'classic.index.1.' + digest(root);
-    let previous = context.workspaceState.get<NodeFacts[]>(key, []);
     const index = snapshot(facts, root);
+    let previous = previousImpact(context.workspaceState.get(key), index.rootId, digest);
     const current = index.features;
     const byName = new Map(current.map((n) => [n.file, n]));
     if (rerun && rerun.revision !== index.revision) throw Error('Stale rerun');
@@ -688,16 +733,6 @@ async function regression(
         }
     }
     const targets = impacted(current, previous, changes);
-    if (
-        changes.length &&
-        previous.some((p) => p.unknown) &&
-        targets.length < current.filter((n) => n.runnable).length
-    ) {
-        const seen = new Set(targets.map((t) => t.file));
-        for (const f of current) {
-            if (f.runnable && !seen.has(f.file)) targets.push({ file: f.file, reason: 'Unresolved base dependency' });
-        }
-    }
     if (!targets.length) {
         await ui.showWarningMessage('No runnable scope. Check indexing and the selected project.');
         return;
@@ -1225,8 +1260,8 @@ async function regression(
                         }
                         await saveRun(context, root, record, gate, stale);
                         const decision = evaluate(record.evidence);
-                        if (!record.incomplete && result.status !== 'error') {
-                            await context.workspaceState.update(key, current);
+                        if (!stale && !record.incomplete && result.status !== 'error') {
+                            await context.workspaceState.update(key, impactSnapshot(index, digest));
                         }
                         const message = shared.aborted
                             ? 'Cancelled'
@@ -1745,6 +1780,7 @@ function mocks(context: vscode.ExtensionContext) {
 }
 
 import { dataFlow } from '../core/DataFlow';
+import { duplicateBlocks } from '../core/DuplicateScanner';
 import { proposals, rewrite, loadScripts, compareTransform } from '../core/Maintenance';
 async function maintenance(context: vscode.ExtensionContext, root: string, facts: WorkspaceFactsService) {
     const doc = ui.activeTextEditor?.document;
@@ -1786,6 +1822,7 @@ async function maintenance(context: vscode.ExtensionContext, root: string, facts
     }));
     const choice = await ui.showQuickPick(
         [
+            { label: 'Find repeated setup', description: 'Exact and approximate matches in this project', proposal: undefined },
             { label: 'Trace data dependencies', description: 'Source references only', proposal: undefined },
             { label: 'Export loopback load scripts', description: 'k6 and Gatling', proposal: undefined },
             ...choices,
@@ -1796,7 +1833,7 @@ async function maintenance(context: vscode.ExtensionContext, root: string, facts
         return;
     }
     if (!choice.proposal) {
-        if (choice.label.startsWith('Trace')) {
+        if (choice.label.startsWith('Trace') || choice.label === 'Find repeated setup') {
             await facts.ready;
             const relative = (file: string) => path.relative(root, file).split(path.sep).join('/');
             const scoped = [...facts.index.units.values()].filter(
@@ -1804,6 +1841,10 @@ async function maintenance(context: vscode.ExtensionContext, root: string, facts
             );
             if (doc.version !== version || !scoped.some((u) => u.file === doc.fileName && u.source === source)) {
                 throw Error('Index changed');
+            }
+            if (choice.label === 'Find repeated setup') {
+                const groups = duplicateBlocks(scoped.map(u => ({file: relative(u.file), source: u.source})));
+                return show(JSON.stringify({ partial: facts.incomplete, ...groups }, null, 2), 'json');
             }
             const units = scoped.map((u) => ({
                 file: relative(u.file),

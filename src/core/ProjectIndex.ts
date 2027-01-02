@@ -83,3 +83,43 @@ export function projectIndex(
         revision: hash(JSON.stringify([rootId, contract, features])),
     };
 }
+
+// Retain only the reverse-traversal inputs. Tags, operations and fixture contents
+// are rebuilt from the live index, never read from a previous workspace session.
+export function impactSnapshot(index: ReturnType<typeof projectIndex>, hash: (text: string) => string) {
+    const nodes = index.features.map(({ file, digest, calls, unknown, runnable, scenarios }) => ({
+        file, digest, calls, unknown, runnable, callers: scenarios.map(({ id, line }) => ({ id, line })),
+    }));
+    const { rootId, revision } = index;
+    return { version: 1, rootId, revision, nodes, checksum: hash(JSON.stringify([rootId, revision, nodes])) };
+}
+
+export function previousImpact(value: unknown, root: string, hash: (text: string) => string): NodeFacts[] {
+    if (value === undefined) return [];
+    // A damaged or unowned graph must broaden selection even if Git has a matching filename.
+    const unavailable = [{ file: '', digest: '', calls: [], unknown: true, runnable: false }];
+    const safe = (file: unknown) => typeof file === 'string' && !/[\\:\0]/.test(file) &&
+        file.split('/').every((part) => part && part !== '.' && part !== '..');
+    try {
+        const saved = value as ReturnType<typeof impactSnapshot>;
+        const { nodes, revision, rootId } = saved;
+        if (saved.version !== 1 || rootId !== root || !revision || !Array.isArray(nodes) ||
+            saved.checksum !== hash(JSON.stringify([rootId, revision, nodes]))) return unavailable;
+        const seen = new Set<string>();
+        const ids = new Set<string>();
+        for (const n of nodes) {
+            if (!safe(n.file) || seen.has(n.file) || typeof n.digest !== 'string' || !n.digest ||
+                typeof n.unknown !== 'boolean' || typeof n.runnable !== 'boolean' ||
+                !Array.isArray(n.calls) || !n.calls.every(safe) || !Array.isArray(n.callers)) return unavailable;
+            seen.add(n.file);
+            for (const { id, line } of n.callers) {
+                if (!Number.isSafeInteger(line) || line < 1 || ids.has(id) ||
+                    id !== hash(JSON.stringify([n.file, line]))) return unavailable;
+                ids.add(id);
+            }
+        }
+        return nodes;
+    } catch {
+        return unavailable;
+    }
+}

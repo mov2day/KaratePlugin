@@ -492,3 +492,13 @@ Maintenance Studio can extract a repeated GET with a literal path, optional
 path argument, status and two direct response bindings. Each caller makes its
 own request. Review the helper and caller changes together. If the preview
 expires, save any edits and choose **Rebuild preview** to select a fresh proposal.
+
+## Reviewing a project before execution
+
+Check Runtime Setup asks before invoking the resolved Java executable. Declining leaves the Java version unverified. Maven and Gradle wrapper versions come from local distribution declarations. No wrapper runs or downloads during this inspection. Check the local cache before attempting an offline build.
+
+MCP run approvals include the contents of supported project inputs in selected folders. Save dirty files and repeat the review after changes. Queued runs share work only when their prerequisites also match. If an earlier saved impact graph cannot be validated, review the broader selection. A completed, current run refreshes the saved graph.
+
+In Maintenance Studio, choose **Find repeated setup** to inspect exact and approximate matches across the current root. Each match includes file, scope and line range. Approximate groups permit different scalar definitions or path arguments while keeping route, method, status and response bindings fixed. Unsupported expressions split blocks. Extraction requires a separate proposal and preview.
+
+In Regression Evidence, choose **Recommendations**. Blocking findings appear first. Within a severity, the list favors more affected scenarios, stronger direct evidence and lower estimated effort. The effort label is a rule of thumb. Surviving mutations count only matching earlier runs. Dismissals last 30 days within the root, cohort and contract.

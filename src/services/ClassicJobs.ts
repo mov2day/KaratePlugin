@@ -13,6 +13,7 @@ interface Job {
     finished: Promise<boolean>;
     cancel: () => void;
 }
+const prerequisites = new WeakMap<Job, Promise<void>>();
 const jobs = new Map<string, Job>();
 
 export async function dependencies(root: string) {
@@ -89,11 +90,15 @@ export async function submitJob(
     notify(job.message);
     let ok = false;
     try {
-        const dependencies = parents.map((p) =>
-            p.finished.then((success) => {
+        const dependencies = parents.map((p) => {
+            const existing = prerequisites.get(p);
+            if (existing) return existing;
+            const required = p.finished.then((success) => {
                 if (!success) throw Error('Required job did not pass');
-            }),
-        );
+            });
+            prerequisites.set(p, required);
+            return required;
+        });
         ok = await scheduler.submit(
             root,
             digest(JSON.stringify([scope, parents.map((p) => p.id)])),

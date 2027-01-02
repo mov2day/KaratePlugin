@@ -135,7 +135,16 @@ export function trends(records: RunRecord[], selected: RunRecord) {
     };
 }
 
-export function recommendations(record: RunRecord) {
+export function dismissalScope(root: string, record: RunRecord) {
+    return JSON.stringify([root, record.cohort, record.contract]);
+}
+
+export function activeDismissals(previous: Record<string, number>, now: number) {
+    return Object.fromEntries(Object.entries(previous).filter(([, expiry]) => Number.isFinite(expiry) && expiry > now));
+}
+
+export function recommendations(record: RunRecord, history: RunRecord[] = []) {
+    const callers = new Map<string, Set<string>>();
     const rows = new Map<string, { key: string; reason: string; action: string; count: number; rank: number }>();
     function add(key: string, reason: string, action: string, rank: number) {
         const existing = rows.get(key);
@@ -154,6 +163,9 @@ export function recommendations(record: RunRecord) {
         );
     }
     for (const failure of record.failures) {
+        const affected = callers.get(failure.key) ?? new Set<string>();
+        affected.add(failure.scenario);
+        callers.set(failure.key, affected);
         add(
             failure.key,
             failure.category,
@@ -178,5 +190,24 @@ export function recommendations(record: RunRecord) {
             );
         }
     }
-    return [...rows.values()].sort((a, b) => a.rank - b.rank || b.count - a.count);
+    // Historical observations can corroborate an active finding but cannot reopen a resolved one.
+    const seen = new Set([record.id]);
+    for (const prior of history) {
+        if (seen.has(prior.id) || prior.timestamp >= record.timestamp || prior.incomplete ||
+            prior.evidence.infrastructure || !sameInputs(record, prior)) continue;
+        seen.add(prior.id);
+        for (const mutation of prior.evidence.mutations ?? []) {
+            const row = rows.get('mutation:' + mutation.id);
+            if (row && mutation.result === 'survived') row.count++;
+        }
+    }
+    return [...rows.values()].map(row => ({
+        ...row,
+        priority: [0, 1, 1, 2][row.rank],
+        severity: ['blocking', 'high', 'high', 'medium'][row.rank],
+        affectedScenarios: callers.get(row.key)?.size,
+        effort: row.reason === 'Authentication' || row.rank === 0 ? 'small' : 'medium',
+    })).sort((a,b) => a.priority - b.priority ||
+        (b.affectedScenarios ?? 0) - (a.affectedScenarios ?? 0) || b.count - a.count ||
+        Number(a.effort === 'medium') - Number(b.effort === 'medium') || a.key.localeCompare(b.key));
 }

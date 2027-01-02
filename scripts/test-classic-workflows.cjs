@@ -311,6 +311,18 @@ test('operation summaries separate sources, missing samples, timeouts and warm-u
     const survivor = { id: 'm', result: 'survived' };
     assert.equal(recommendations({ ...now, evidence: { mutations: [survivor, survivor] } }).length, 1);
 });
+test('local ranking counts unique callers and comparable survivors, with contract-specific expiry', () => {
+    const {recommendations, activeDismissals, dismissalScope} = require('../out/core/Performance');
+    const run = {id:'a', timestamp:5, cohort:'qa', contract:'one', evidence:{mutations:[{id:'m',result:'survived'}]},
+        failures:['x','y','x'].map((scenario,i)=>({scenario,key:i===2?'single':'shared',category:'Assertion'}))};
+    const prior = {...run,id:'b',timestamp:3};
+    const rows = recommendations(run,[run,prior,prior,{...prior,id:'c',contract:'two'}]);
+    assert.deepEqual(rows.map(r=>r.key),['shared','single','mutation:m']);
+    assert.equal(rows[0].affectedScenarios,2);
+    assert.equal(rows[2].count,2);
+    assert.notEqual(dismissalScope('A',run),dismissalScope('A',{...run,contract:'two'}));
+    assert.deepEqual(activeDismissals(JSON.parse('{"old":1,"active":3}'),1),{active:3});
+});
 test('decimal boundaries retain precision and expose collateral validation failures', () => {
     const { partitions } = require('../out/core/Data');
     const data = partitions({ type: 'number', minimum: 1.25, maximum: 1.5 }, 42, 2);
@@ -400,8 +412,20 @@ test('export is atomic per scenario and preserves JSON types and response IDs', 
     assert.equal(loadScripts(source + '\n* eval unknown()').requests.length, 0);
     assert.equal(loadScripts(source.replace('qty', 'password')).requests.length, 0);
 });
+test('project duplicate groups separate exact and approximate blocks without exposing literals', () => {
+    const {duplicateBlocks} = require('../out/core/DuplicateScanner');
+    const unit = (file, id, status = 200) => ({file, source: [
+        'Feature: test', '@region=PRIVATE', 'Scenario: lookup', '* path "orders", ' + id, '* method get',
+        '* status ' + status, '* def a = response.id', '* def b = response.name'
+    ].join('\n')});
+    const rows = duplicateBlocks([unit('a',1),unit('b',2),unit('c',1),unit('d',3,404),unit('e','next()')]);
+    assert.deepEqual(rows.exact.map(g=>g.map(x=>x.file)), [['a','c']]);
+    assert.equal(rows.approximate.length,1);
+    assert.deepEqual(rows.approximate[0].map(x=>x.file).sort(), ['a','b','c']);
+    assert.doesNotMatch(JSON.stringify(rows), /PRIVATE|orders|response/);
+});
 test('project snapshots bind operations and assertions to rows without persisting payloads', () => {
-    const { projectIndex } = require('../out/core/ProjectIndex');
+    const { projectIndex, impactSnapshot, previousImpact } = require('../out/core/ProjectIndex');
     const hash = (s) => require('crypto').createHash('sha256').update(s).digest('hex');
     const input = {
         file: 'a.feature',
@@ -415,6 +439,16 @@ test('project snapshots bind operations and assertions to rows without persistin
         snapshot.features[0].scenarios.map((x) => x.operations),
         [['GET /a'], []],
     );
+    const graph = JSON.parse(JSON.stringify(impactSnapshot(snapshot, hash)));
+    assert.deepEqual(previousImpact(graph, 'A', hash), graph.nodes);
+    assert.equal(previousImpact(graph, 'B', hash)[0].unknown, true);
+    assert.equal(previousImpact({...graph, version: 2}, 'A', hash)[0].file, '');
+    graph.nodes[0].callers[0].id = 'orphan';
+    graph.checksum = hash(JSON.stringify(['A', graph.revision, graph.nodes]));
+    assert.equal(previousImpact(graph, 'A', hash)[0].file, '');
+    const { impacted } = require('../out/core/Planner');
+    const current = ['a','b'].map(file => ({file, runnable:true, calls:[], unknown:false}));
+    assert.equal(impacted(current, previousImpact(graph, 'A', hash), ['a']).length, 2);
     assert.deepEqual(snapshot.features[0].scenarios[1].assertions, [5]);
     assert.deepEqual(snapshot.features[0].unresolved, [3]);
     assert.doesNotMatch(JSON.stringify(snapshot), /PRIVATE/);
@@ -954,7 +988,12 @@ test('reservations are atomic, immutable, separated for replay and released afte
     await pool.use(edit, async () => {});
 });
 test('offline runtime checks re-evaluate the selected JAR and disclose only recognized Java versions', () => {
-    const { inspectRuntime } = require('../out/core/RuntimeDoctor');
+    const { inspectRuntime, wrapperVersion } = require('../out/core/RuntimeDoctor');
+    const gradle = 'distributionUrl=https://PRIVATE@localhost/gradle-8.8-bin.zip';
+    assert.equal(wrapperVersion('gradle',gradle),'8.8');
+    assert.equal(wrapperVersion('maven',gradle),undefined);
+    assert.equal(wrapperVersion('gradle',gradle+'\n'+gradle),undefined);
+    assert.equal(wrapperVersion('maven','distributionUrl=/apache-maven-3.9.9-bin.zip'),'3.9.9');
     const facts = {
         java: '',
         jarVersion: '2.1.4',
@@ -1426,6 +1465,15 @@ test('mutation gate requires exact scenario and method ownership',()=>{
         return evaluate(runGate([],run,[replay],{limits:{mutation:100}})).exit;
     };
     assert.equal(check([capture]),0);
+    const tied = ['Killed','Survived'].map(outcome => {
+        const report = {...capture.report,rows:[{...capture.report.rows[0],outcome}]};
+        return {...replayRecord('root','a'.repeat(64),[{...capture,report}],true,true,5),root:'root',revision:'rev'};
+    });
+    for (const pair of [tied,[...tied].reverse()]) {
+        assert.equal(evaluate(runGate([],run,pair,{limits:{mutation:100}})).exit,2);
+        const {replayGate}=require('../out/core/MutationEvidence');
+        assert.equal(replayGate(pair,{...pair[0],timestamp:6}).baseline,undefined);
+    }
     for(const delta of [{file:'other.feature'},{scenarioLine:3},{line:5},{verb:'post'},{verb:undefined}])
         assert.equal(check([{...capture,...delta}]),2);
     assert.equal(check([capture,{...capture,line:7}]),2);

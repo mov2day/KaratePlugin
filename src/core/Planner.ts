@@ -31,7 +31,7 @@ export function impacted(current: NodeFacts[], previous: NodeFacts[], changes: s
     }
     const fallback = !changes.length
         ? 'No changes mapped'
-        : current.some((n) => n.unknown)
+        : [...current, ...previous].some((n) => n.unknown)
           ? 'Dynamic or missing reference'
           : changes.some(
                   (c) =>
@@ -141,6 +141,8 @@ interface Subscriber<T> {
 // An identity must include the complete, reviewed execution scope. Only jobs
 // waiting for a slot may accept new subscribers. Running jobs are immutable.
 export class SharedQueue<T> {
+    private readonly barriers = new WeakMap<Promise<unknown>, number>();
+    private nextBarrier = 0;
     private readonly waiting = new Map<string, Set<Subscriber<T>>>();
     constructor(private readonly scheduler: Queue) {}
 
@@ -156,7 +158,11 @@ export class SharedQueue<T> {
             for (const p of options.dependsOn ?? []) void p.catch(() => undefined);
             return Promise.reject(Error('Cancelled before execution'));
         }
-        const id = JSON.stringify([key, identity, options.priority ?? 0, options.resources ?? []]);
+        const dependencies = (options.dependsOn ?? []).map((p) => {
+            if (!this.barriers.has(p)) this.barriers.set(p, ++this.nextBarrier);
+            return this.barriers.get(p)!;
+        });
+        const id = JSON.stringify([key, identity, options.priority ?? 0, options.resources ?? [], dependencies]);
         let group = this.waiting.get(id);
         // Subscribers joining an existing job share the original prerequisite wait.
         if (group) for (const p of options.dependsOn ?? []) void p.catch(() => undefined);

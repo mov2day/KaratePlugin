@@ -80,7 +80,7 @@ export function replayRecord(
 
 export function replayGate(records: ReplayRecord[], selected: ReplayRecord) {
     const current = selected.evidence;
-    const previous = records
+    const candidates = records
         .filter(
             (r) =>
                 r.timestamp < selected.timestamp &&
@@ -88,7 +88,9 @@ export function replayGate(records: ReplayRecord[], selected: ReplayRecord) {
                 r.evidence.cohort === current.cohort &&
                 evaluate(r.evidence).exit === 0,
         )
-        .sort((a, b) => b.timestamp - a.timestamp)[0];
+        .sort((a, b) => b.timestamp - a.timestamp);
+    const previous = candidates.length > 1 && candidates[0].timestamp === candidates[1].timestamp
+        ? undefined : candidates[0];
     const input: Evidence = {
         ...current,
         limits: { mutation: 0, drop: 0 },
